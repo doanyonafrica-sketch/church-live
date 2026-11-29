@@ -1,2 +1,5 @@
 .env
 node_modules/
+windows/relais.env
+relais.log
+relais.ancien.log

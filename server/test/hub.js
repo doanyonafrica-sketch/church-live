@@ -13,6 +13,11 @@ const types=w=>w.q.map(m=>m.type);
   const SECRET='S'.repeat(24),TURN='unsecret-turn',CODE='ABCD2345EFGH',dir=fs.mkdtempSync(path.join(os.tmpdir(),'tprhub-'));
   const hub=relay.create({secret:SECRET,turnHost:'turn.eglise.test',turnSecret:TURN,pairMs:2500,pingMs:400,joinMs:1500});await new Promise(r=>hub.listen(0,'127.0.0.1',r));const hp=hub.address().port,H='ws://127.0.0.1:'+hp;
   assert.throws(()=>relay.create({secret:'court'}),/16/,'secret trop court refusé');
+  /* relais sans TURN (installé sur un simple PC) : STUN publics gratuits ; « none » : aucun ; liste personnalisée : seules les entrées valides restent */
+  const J=x=>JSON.parse(JSON.stringify(x));
+  assert.deepStrictEqual(J(relay.create({secret:SECRET}).iceServers()),[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}],'STUN publics par défaut sans TURN');
+  assert.deepStrictEqual(J(relay.create({secret:SECRET,stunUrls:'none'}).iceServers()),[],'STUN_URLS=none : aucun serveur');
+  assert.deepStrictEqual(J(relay.create({secret:SECRET,stunUrls:'stun:a.example:3478, pas-valide ,stun:b.example'}).iceServers()),[{urls:['stun:a.example:3478','stun:b.example']}],'liste personnalisée filtrée');
   const srv=createServer({pin:'123456',dataDir:dir,journal:false,cameras:false,grace:200,hubPing:400,hub:{url:H,secret:SECRET,code:CODE}});await new Promise(r=>srv.listen(0,'127.0.0.1',r));const sp=srv.address().port;
   await until(()=>srv.hub.status().state==='connected',4000,'PC relié au relais');
   await until(()=>srv.hub.ice.length===2,2000,'liste STUN/TURN reçue');
@@ -127,6 +132,36 @@ const types=w=>w.q.map(m=>m.type);
   /* secret erroné côté PC : l'état l'indique */
   const bad2=createServer({dataDir:dir,journal:false,cameras:false,hub:{url:H2,secret:'Z'.repeat(24),code:CODE},hubPing:400});await until(()=>bad2.hub.status().state==='error',3000,'secret refusé');
   assert(/secret/.test(bad2.hub.status().error),bad2.hub.status().error);bad2.shutdown();
+  /* 11) relais intégré à TPR Live : un bouton, rien à installer, secret créé tout seul, relancé au démarrage */
+  const net=require('net'),freePort=()=>new Promise(r2=>{const s=net.createServer().listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r2(p))})});
+  const dirO=fs.mkdtempSync(path.join(os.tmpdir(),'tprown-')),own1=await freePort(),AU={v:false,get(){return this.v},set(x){this.v=x}};
+  const mk=()=>createServer({pin:'123456',dataDir:dirO,journal:false,cameras:false,hubPing:400,ipLookup:async()=>'203.0.113.7',autostart:AU,upnp:false});   /* upnp:false : pas de recherche de la vraie box pendant les tests */
+  let srvO=mk();await new Promise(r2=>srvO.listen(0,'127.0.0.1',r2));let po=srvO.address().port;
+  assert.strictEqual((await get(po,'/api/hub')).json.own,0);
+  assert.strictEqual((await get(po,'/api/hub/own','POST',{on:true,port:80})).status,400,'port réservé refusé');
+  assert.strictEqual((await get(po,'/api/hub/own','POST',{on:true,port:po})).status,400,'port de TPR Live refusé');
+  r=await get(po,'/api/hub/own','POST',{on:true,port:own1});assert.strictEqual(r.status,200);assert.strictEqual(r.json.own,own1);assert.strictEqual(r.json.ownError,'');
+  assert(/^[A-HJ-NP-Z2-9]{12}$/.test(r.json.code),'code créé tout seul');assert(!/[0-9a-f]{40}/.test(JSON.stringify(r.json)),'le secret n\'est jamais renvoyé');
+  await until(async()=>(await get(po,'/api/hub')).json.state==='connected',4000,'le PC se relie à son propre relais');
+  const codeO=r.json.code;let phO=await open('ws://127.0.0.1:'+own1+'/ws',{role:'publisher',room:'main',id:'PH',code:codeO});
+  await until(()=>types(phO).includes('onair'),3000,'un téléphone passe par le relais intégré');assert.strictEqual(phO.q[0].iceServers[0].urls[0],'stun:stun.cloudflare.com:3478','STUN publics gratuits sans TURN');phO.close();
+  assert.strictEqual((await get(po,'/api/hub/ip')).json.ip,'203.0.113.7','adresse publique');
+  /* redémarrage du PC : le relais intégré repart tout seul, même code */
+  srvO.shutdown();await wait(300);srvO=mk();await new Promise(r2=>srvO.listen(0,'127.0.0.1',r2));po=srvO.address().port;
+  await until(async()=>(await get(po,'/api/hub')).json.state==='connected',5000,'relais intégré relancé au démarrage');assert.strictEqual((await get(po,'/api/hub')).json.code,codeO,'le code ne change pas');
+  phO=await open('ws://127.0.0.1:'+own1+'/ws',{role:'publisher',room:'main',id:'PH',code:codeO});await until(()=>types(phO).includes('onair'),3000,'téléphone accepté après redémarrage');phO.close();
+  /* port déjà pris : message clair, aucun plantage */
+  const taken=net.createServer();await new Promise(r2=>taken.listen(0,'0.0.0.0',r2));
+  r=await get(po,'/api/hub/own','POST',{on:true,port:taken.address().port});assert(/déjà utilisé/.test(r.json.ownError),r.json.ownError);taken.close();
+  /* démarrage avec Windows, et protection : réservé au PC */
+  assert.deepStrictEqual([(await get(po,'/api/autostart')).json.available,(await get(po,'/api/autostart')).json.on],[true,false]);
+  r=await get(po,'/api/autostart','POST',{on:true});assert.strictEqual(r.json.on,true);assert.strictEqual(AU.v,true);
+  const crossP=p=>new Promise(r2=>{const q=http.request({host:'127.0.0.1',port:po,path:p,method:'POST',headers:{'Sec-Fetch-Site':'cross-site','Content-Type':'application/json'}},x=>{x.resume();r2(x.statusCode)});q.end('{"on":true}')});
+  assert.strictEqual(await crossP('/api/hub/own'),403);assert.strictEqual(await crossP('/api/autostart'),403);
+  /* arrêt : relais fermé, port libéré, configuration effacée */
+  r=await get(po,'/api/hub/own','POST',{on:false});assert.strictEqual(r.json.configured,false);assert(!fs.existsSync(path.join(dirO,'hub.json')));
+  await new Promise((ok,ko)=>{const s=net.createServer().once('error',ko).listen(own1,'0.0.0.0',()=>s.close(ok))});
+  srvO.shutdown();
   for(const s of[srv,srv3])s.shutdown();hub.close();hubB.close();obs.close();
   console.log('OK relais Internet (code, tunnel, STUN/TURN, OBS, hors ligne, blocage, configuration)');process.exit(0);
 })().catch(e=>{console.error('ÉCHEC',e);process.exit(1)});

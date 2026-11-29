@@ -8,11 +8,11 @@ const post=(port,p,body)=>new Promise((res,rej)=>{const d=JSON.stringify(body),q
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'tpr-desk-')),data=path.join(tmp,'data'),app_=path.join(tmp,'app');
 fs.mkdirSync(data);for(const m of ['electron','electron-updater'])fs.mkdirSync(path.join(app_,'node_modules',m),{recursive:true});
 fs.copyFileSync(path.join(__dirname,'../../desktop/main.js'),path.join(app_,'main.js'));
-fs.symlinkSync(path.join(__dirname,'..'),path.join(app_,'server'),'dir');
+fs.symlinkSync(path.join(__dirname,'..'),path.join(app_,'server'),process.platform==='win32'?'junction':'dir');   /* « junction » : Windows n'exige pas de droits administrateur pour ce type de lien */
 fs.writeFileSync(path.join(app_,'node_modules/electron/index.js'),`
 const EE=require('events');
 const g=global.__T=global.__T||{dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:false}};
-const app=Object.assign(new EE(),{isPackaged:true,getPath:()=>process.env.TPR_TEST_DATA,requestSingleInstanceLock:()=>g.lock,whenReady:()=>Promise.resolve(),quit(){g.quit++}});
+const app=Object.assign(new EE(),{isPackaged:true,getPath:()=>process.env.TPR_TEST_DATA,requestSingleInstanceLock:()=>g.lock,whenReady:()=>Promise.resolve(),quit(){g.quit++},getLoginItemSettings:()=>({openAtLogin:!!g.login}),setLoginItemSettings(o){g.login=!!o.openAtLogin}});
 class BW extends EE{constructor(){super();g.win=this}loadURL(u){g.url=u}isDestroyed(){return false}focus(){g.focus++}isMinimized(){return false}}
 module.exports={app,BrowserWindow:BW,Menu:{setApplicationMenu(){}},powerSaveBlocker:{start(t){g.psb++;g.psbType=t}},
  dialog:{showMessageBoxSync(w,o){g.dialogs.push(o);return g.answer},showMessageBox:async()=>({response:1}),showErrorBox(){}},
@@ -30,6 +30,10 @@ module.exports={autoUpdater:u};`);
   const T=global.__T;
   assert(T.win,'fenêtre créée');assert.strictEqual(T.url,'http://localhost:'+port+'/control.html');
   assert.strictEqual(T.psb,1,'anti-veille activé');assert.strictEqual(T.psbType,'prevent-app-suspension');
+  /* démarrage avec Windows : la case de la fenêtre règle Windows */
+  let au=await get(port,'/api/autostart');assert.deepStrictEqual([au.available,au.on],[true,false],'proposé dans l\'application installée');
+  au=await post(port,'/api/autostart',{on:true});assert.strictEqual(au.on,true);assert.strictEqual(T.login,true,'Windows reçoit « ouvrir au démarrage »');
+  au=await post(port,'/api/autostart',{on:false});assert.strictEqual(au.on,false);assert.strictEqual(T.login,false);
   const upd=require(path.join(app_,'node_modules/electron-updater')).autoUpdater;
   assert.strictEqual(upd.autoDownload,false,'téléchargement automatique désactivé');
   assert.strictEqual(T.updater.downloads,1,'aucun direct : la mise à jour se télécharge');

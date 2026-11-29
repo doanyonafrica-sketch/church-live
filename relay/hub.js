@@ -9,7 +9,7 @@
       Pour le PC, ce téléphone est une connexion comme une autre (même protocole que sur le Wi-Fi).
    4. Le hub donne au PC la liste STUN/TURN (identifiants TURN temporaires, calculés avec TURN_SECRET) : ils servent à la vidéo si le chemin direct est impossible.
 
-   Variables : HUB_SECRET (obligatoire, 16 caractères au moins), TURN_HOST, TURN_SECRET, TURN_PORT (3478), TURN_TTL (86400 s), PORT (8080), HOST (0.0.0.0),
+   Variables : HUB_SECRET (obligatoire, 16 caractères au moins), TURN_HOST, TURN_SECRET, TURN_PORT (3478), TURN_TTL (86400 s), STUN_URLS (sans TURN : STUN publics gratuits ; « none » pour aucun), PORT (8080), HOST (0.0.0.0),
    TRUST_PROXY=1 (derrière Caddy : l'adresse du téléphone est lue dans X-Forwarded-For). */
 const http=require('http'),crypto=require('crypto');
 let WSS;try{({WebSocketServer:WSS}=require('ws'))}catch{({WebSocketServer:WSS}=require('../server/node_modules/ws'))}   /* dans le dépôt, ws est celui du serveur ; dans l'image Docker, celui de relay/ */
@@ -28,8 +28,11 @@ function create(o={}){
   const ipOf=req=>{if(TRUST){const x=String(req.headers['x-forwarded-for']||'').split(',').map(s=>s.trim()).filter(Boolean);if(x.length)return x[x.length-1].slice(0,45)}return String(req.socket.remoteAddress||'').replace(/^::ffff:/,'').slice(0,45)};
   const authed=req=>{const h=String(req.headers.authorization||'');return h.startsWith('Bearer ')&&same(h.slice(7),SECRET)};
   /* Liste STUN/TURN. Identifiants temporaires : nom = « échéance:tpr », mot de passe = HMAC-SHA1(TURN_SECRET, nom) en base64 (méthode de coturn « use-auth-secret ») */
+  /* Sans serveur TURN (relais installé sur un simple PC) : serveurs STUN publics gratuits, pour au moins permettre le chemin direct entre le téléphone et OBS.
+     STUN_URLS="stun:hote:port,stun:autre:port" en choisit d'autres ; STUN_URLS=none n'en donne aucun. */
+  const STUN=(()=>{const v=String(o.stunUrls??process.env.STUN_URLS??'').trim();if(v.toLowerCase()==='none')return [];const l=v.split(',').map(x=>x.trim()).filter(x=>/^stuns?:[A-Za-z0-9.-]{1,100}(:\d{1,5})?$/.test(x));return l.length?l:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']})();
   const iceServers=()=>{
-    if(!TURN_HOST)return [];
+    if(!TURN_HOST)return STUN.length?[{urls:STUN.slice()}]:[];
     const out=[{urls:['stun:'+TURN_HOST+':'+TURN_PORT]}];
     if(TURN_SECRET){const user=(Math.floor(Date.now()/1000)+TTL)+':tpr';
       out.push({urls:['turn:'+TURN_HOST+':'+TURN_PORT+'?transport=udp','turn:'+TURN_HOST+':'+TURN_PORT+'?transport=tcp'],username:user,credential:crypto.createHmac('sha1',TURN_SECRET).update(user).digest('base64')})}

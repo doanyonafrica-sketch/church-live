@@ -1,9 +1,9 @@
-const express=require('express'),http=require('http'),os=require('os'),path=require('path'),fs=require('fs'),crypto=require('crypto');
+const express=require('express'),http=require('http'),https=require('https'),os=require('os'),path=require('path'),fs=require('fs'),crypto=require('crypto');
 const {WebSocketServer}=require('ws');
 const {isLocalAddr,hostOk,originOk,localRequestOk}=require('./security');
 const {createJournal,cleanClientLog,summarize,evaluateDevice,evaluateQuick}=require('./journal');
 const {scanPC,fromPhone,mergeNetworks}=require('./wifi');
-const hubMod=require('./hub');
+const hubMod=require('./hub'),upnpMod=require('./upnp'),tunnelMod=require('./tunnel'),precheck=require('./precheck');
 const RELAY=new Set(['offer','answer','candidate']);
 const NUM=['cam','fps','cfps','mbps','rtt','loss','sec','q','rssi','link','freq','battery','thermal','jitter','buf','dropped','lost','lv','encms','nack','pli','jt','fz'],
   STR=['res','codec','limit','level','diag','ssid','enc','route','net'],BOOL=['muted','charging','pe','lite'];
@@ -68,13 +68,38 @@ function createServer(opts={}){
   const newCode=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<12;i++)c+=A[crypto.randomInt(0,A.length)];return c};   /* 12 signes sans I, O, 0, 1 : facile à recopier */
   let hubCfg=null;
   if(opts.hub!==undefined)hubCfg=opts.hub;
-  else if(hubFile)try{const c=JSON.parse(fs.readFileSync(hubFile,'utf8'));if(c&&typeof c.url==='string'&&typeof c.secret==='string')hubCfg={url:c.url,secret:c.secret,code:typeof c.code==='string'?c.code:''}}catch{}
+  else if(hubFile)try{const c=JSON.parse(fs.readFileSync(hubFile,'utf8'));if(c&&typeof c.url==='string'&&typeof c.secret==='string')hubCfg={url:c.url,secret:c.secret,code:typeof c.code==='string'?c.code:'',own:Number.isInteger(c.own)&&c.own>=1024&&c.own<=65535?c.own:0,upnp:c.upnp===false?false:undefined,tunnel:c.tunnel===true?true:undefined}}catch{}
   const saveHub=()=>{if(!hubFile)return;try{if(hubCfg){fs.mkdirSync(path.dirname(hubFile),{recursive:true});fs.writeFileSync(hubFile,JSON.stringify(hubCfg),{mode:0o600})}else fs.rmSync(hubFile,{force:true})}catch{}};
   if(hubCfg&&!hubCfg.code){hubCfg.code=newCode();saveHub()}
+  /* Relais intégré : ce PC fait lui-même le relais Internet (rien à installer, secret créé tout seul). Le code vient de relay/hub.js,
+     copié à côté du serveur dans l'application Windows (relay-hub.js). */
+  const relayMod=(()=>{for(const p of['./relay-hub','../relay/hub'])try{return require(p)}catch{}return null})();
+  /* Accès depuis Internet pour le relais intégré : redirection automatique du port sur la box (UPnP, activée par défaut, désactivable) et règle du pare-feu Windows (opts.firewall, fournie par l'application Windows).
+     opts.upnp===false ou TPR_NO_UPNP=1 : jamais de recherche de box (tests, installations sans UPnP). */
+  const UP=upnpMod.create({log:jlog,...(opts.upnpOpts||{})});
+  const upnpAllowed=()=>opts.upnp!==false&&process.env.TPR_NO_UPNP!=='1';
+  const upnpOn=()=>upnpAllowed()&&!(hubCfg&&hubCfg.upnp===false);
+  /* Tunnel gratuit (box sans adresse publique) : opts.tunnel===false ou TPR_NO_TUNNEL=1 l'interdit ; le choix est retenu dans hub.json */
+  const TUN=tunnelMod.create({log:jlog,...(opts.tunnelOpts||{})});
+  const tunnelAllowed=()=>opts.tunnel!==false&&process.env.TPR_NO_TUNNEL!=='1';
+  let fwState='';
+  const openAccess=port=>{
+    if(hubCfg&&hubCfg.tunnel&&tunnelAllowed())TUN.start(port);
+    if(upnpOn())UP.open(port).catch(()=>{});else UP.close().catch(()=>{});
+    if(opts.firewall)Promise.resolve().then(()=>opts.firewall(port)).then(x=>{fwState=typeof x==='string'?x:'ok'},()=>{fwState='error'})};
+  let ownRelay=null,ownErr='';
+  const stopOwn=()=>{const s=ownRelay;ownRelay=null;if(s)try{s.close()}catch{}UP.close().catch(()=>{});TUN.stop()};
+  const startOwn=port=>new Promise(res=>{
+    stopOwn();
+    if(!relayMod)return res('Le relais intégré n\'est pas disponible dans cette version.');
+    let s,done=false;const fin=m=>{if(!done){done=true;res(m)}};
+    try{s=relayMod.create({secret:hubCfg.secret})}catch(e){return res('Relais intégré impossible : '+e.message)}
+    s.on('error',e=>{if(ownRelay===s)ownRelay=null;ownErr=e.code==='EADDRINUSE'?'Le port '+port+' est déjà utilisé sur ce PC (un autre relais tourne peut-être déjà). Choisissez un autre port ou arrêtez l\'autre relais.':'Relais intégré : '+e.message;fin(ownErr)});
+    s.listen(port,'0.0.0.0',()=>{ownRelay=s;fin('');openAccess(port)})});
   const HUB=hubMod.create({wss,log:jlog,WS:opts.hubWS,pingMs:opts.hubPing});
   srv.hub=HUB;
-  if(hubCfg)HUB.start(hubCfg);
-  const hubInfo=()=>{const {ice,...st}=HUB.status();return {configured:!!hubCfg,url:hubCfg?hubCfg.url:'',code:hubCfg?hubCfg.code:'',...st}};   /* sans la liste STUN/TURN : l'écran n'en a pas besoin */
+  if(hubCfg&&hubCfg.own)startOwn(hubCfg.own).then(m=>{ownErr=m;HUB.start(hubCfg)});else if(hubCfg)HUB.start(hubCfg);
+  const hubInfo=()=>{const {ice,...st}=HUB.status();return {configured:!!hubCfg,url:hubCfg?hubCfg.url:'',code:hubCfg?hubCfg.code:'',own:hubCfg&&hubCfg.own||0,ownError:ownErr,upnp:{available:upnpAllowed(),enabled:upnpOn(),...UP.status()},firewall:opts.firewall?fwState:'unavailable',tunnel:{available:tunnelAllowed(),enabled:!!(hubCfg&&hubCfg.tunnel),...TUN.status()},...st}};   /* sans la liste STUN/TURN : l'écran n'en a pas besoin */
   const localOnly=(q,r)=>localRequestOk(q)||(r.status(403).json({ok:false,error:'Réservé au PC qui exécute TPR Live.'}),false);
   app.get('/api/hub',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...hubInfo()})});
   app.post('/api/hub',express.json({limit:'1kb'}),(q,r)=>{
@@ -82,11 +107,55 @@ function createServer(opts={}){
     const b=q.body||{},url=typeof b.url==='string'?b.url.trim():'',secret=typeof b.secret==='string'&&b.secret.trim()?b.secret.trim():(hubCfg?hubCfg.secret:'');   /* secret laissé vide : on garde l'ancien */
     if(!hubMod.wsBase(url))return r.status(400).json({ok:false,error:'Adresse du relais invalide (exemple : live.monegliseexemple.org).'});
     if(!/^[\w.+\/=-]{16,200}$/.test(secret))return r.status(400).json({ok:false,error:'Secret du relais invalide (16 caractères au moins : lettres, chiffres, - _ . + / =).'});
-    hubCfg={url,secret,code:hubCfg&&hubCfg.code||newCode()};saveHub();HUB.start(hubCfg);jlog('hub-config',{url:url.slice(0,80)});r.json({ok:true,...hubInfo()})});
+    stopOwn();ownErr='';hubCfg={url,secret,code:hubCfg&&hubCfg.code||newCode()};saveHub();HUB.start(hubCfg);jlog('hub-config',{url:url.slice(0,80)});r.json({ok:true,...hubInfo()})});
   app.post('/api/hub/code',(q,r)=>{   /* nouveau code Internet (si l'ancien a été diffusé) : les téléphones devront le ressaisir */
     if(!localOnly(q,r))return;if(!hubCfg)return r.status(400).json({ok:false,error:'Relais non configuré.'});
     hubCfg={...hubCfg,code:newCode()};saveHub();HUB.start(hubCfg);r.json({ok:true,...hubInfo()})});
-  app.delete('/api/hub',(q,r)=>{if(!localOnly(q,r))return;hubCfg=null;saveHub();HUB.stop();jlog('hub-config',{url:''});r.json({ok:true,...hubInfo()})});
+  app.delete('/api/hub',(q,r)=>{if(!localOnly(q,r))return;stopOwn();ownErr='';hubCfg=null;saveHub();HUB.stop();jlog('hub-config',{url:''});r.json({ok:true,...hubInfo()})});
+  /* Relais intégré : un bouton. Le secret est créé ici et ne quitte jamais ce PC. */
+  app.post('/api/hub/own',express.json({limit:'1kb'}),async(q,r)=>{
+    if(!localOnly(q,r))return;
+    const b=q.body||{};
+    if(b.on===false){stopOwn();ownErr='';if(hubCfg&&hubCfg.own){hubCfg=null;saveHub();HUB.stop();jlog('hub-config',{url:''})}return r.json({ok:true,...hubInfo()})}
+    const port=b.port===undefined?8080:+b.port,sa=srv.address();
+    if(!Number.isInteger(port)||port<1024||port>65535||(sa&&port===sa.port))return r.status(400).json({ok:false,error:'Port invalide : choisissez un nombre entre 1024 et 65535, différent de celui de TPR Live.'});
+    if(!relayMod)return r.status(501).json({ok:false,error:'Le relais intégré n\'est pas disponible dans cette version.'});
+    hubCfg={url:'ws://127.0.0.1:'+port,secret:hubCfg&&hubCfg.own?hubCfg.secret:crypto.randomBytes(24).toString('hex'),code:hubCfg&&hubCfg.code||newCode(),own:port,upnp:hubCfg&&hubCfg.upnp===false?false:undefined,tunnel:hubCfg&&hubCfg.tunnel===true?true:undefined};saveHub();
+    HUB.stop();ownErr=await startOwn(port);HUB.start(hubCfg);jlog('hub-config',{url:'relais intégré :'+port});r.json({ok:true,...hubInfo()})});
+  /* Redirection automatique du port (UPnP) : on / off / nouvel essai. Réservé au PC, relais intégré seulement. */
+  app.post('/api/hub/upnp',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    if(!hubCfg||!hubCfg.own)return r.status(400).json({ok:false,error:'Disponible avec le relais intégré (« Activer le relais sur ce PC »).'});
+    if(!upnpAllowed())return r.status(501).json({ok:false,error:'UPnP est désactivé dans cette installation.'});
+    const on=!(q.body&&q.body.on===false);
+    hubCfg={...hubCfg,upnp:on?undefined:false};saveHub();
+    if(ownRelay){if(on)UP.open(hubCfg.own).catch(()=>{});else UP.close().catch(()=>{})}
+    jlog('hub-config',{upnp:on});r.json({ok:true,...hubInfo()})});
+  /* Tunnel gratuit : on / off. Réservé au PC, relais intégré seulement. */
+  app.post('/api/hub/tunnel',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    if(!hubCfg||!hubCfg.own)return r.status(400).json({ok:false,error:'Disponible avec le relais intégré (« Activer le relais sur ce PC »).'});
+    if(!tunnelAllowed())return r.status(501).json({ok:false,error:'Le tunnel est désactivé dans cette installation.'});
+    const on=!!(q.body&&q.body.on===true);
+    hubCfg={...hubCfg,tunnel:on?true:undefined};saveHub();
+    if(ownRelay){if(on)TUN.start(hubCfg.own);else TUN.stop()}
+    jlog('hub-config',{tunnel:on});r.json({ok:true,...hubInfo()})});
+  /* « Tout vérifier avant le culte » : réservé au PC ; le seul vrai test réseau est le PC qui se joint lui-même par son adresse Internet */
+  app.get('/api/check',async(q,r)=>{
+    if(!localOnly(q,r))return;
+    const hi=hubInfo(),u=hi.upnp,t=hi.tunnel,own=hubCfg&&hubCfg.own||0;let probe=null,addr='';
+    if(t.state==='up'){addr=t.host;probe={kind:'tunnel',...await(opts.probe||precheck.probe)(t.url+'/')}}
+    else if(own&&u.state==='open'&&u.externalIp){addr=u.externalIp+':'+own;probe={kind:'direct',...await(opts.probe||precheck.probe)('http://'+addr+'/')}}
+    readDisk();
+    r.json({ok:true,...precheck.build({cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
+      hub:{configured:hi.configured,own,state:hi.state,error:hi.error,ownError:hi.ownError,phones:hi.phones},upnp:u,tunnel:t,
+      rooms:[...rooms.values()].map(x=>({publisher:live(x.publisher),viewer:live(x.viewer),wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,trouble:!!x.w24}:null}))})})});
+  /* Adresse publique de la box (à saisir sur les téléphones) */
+  const ipLookup=()=>new Promise((res,rej)=>{const q=https.get('https://api.ipify.org',{timeout:5000},x=>{let t='';x.on('data',d=>{if(t.length<64)t+=d});x.on('end',()=>/^\d{1,3}(\.\d{1,3}){3}$/.test(t.trim())?res(t.trim()):rej(new Error('adresse illisible')))});q.on('timeout',()=>q.destroy(new Error('délai dépassé')));q.on('error',rej)});
+  app.get('/api/hub/ip',(q,r)=>{if(!localOnly(q,r))return;const u=UP.status();if(u.state==='open'&&u.externalIp)return r.json({ok:true,ip:u.externalIp});(opts.ipLookup||ipLookup)().then(ip=>r.json({ok:true,ip}),()=>r.json({ok:false,ip:''}))});
+  /* Démarrage avec Windows (application Windows seulement : c'est elle qui fournit opts.autostart) */
+  app.get('/api/autostart',(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;r.json({ok:true,available:!!a,on:a?!!a.get():false})});
+  app.post('/api/autostart',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;if(!a)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});a.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!a.get()})});
   /* Espace libre du disque où TPR Live range ses données (relu au plus toutes les 30 s) */
   let disk=null,diskAt=0;
   const readDisk=()=>{if(Date.now()-diskAt<30000)return;diskAt=Date.now();try{fs.statfs(opts.dataDir||os.homedir(),(e,st)=>{if(!e&&st)disk={free:st.bavail*st.bsize,total:st.blocks*st.bsize}})}catch{}};
@@ -212,11 +281,11 @@ function createServer(opts={}){
     x.w24n=trouble?(x.w24n||0)+1:0;const was=!!x.w24;x.w24=x.w24n>=3;x.w24guess=x.w24&&g24;
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
-  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();stopOwn();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
-  srv.shutdown=()=>{try{if(cams)cams.close()}catch{}for(const w of wss.clients){try{w.terminate()}catch{}}try{srv.close()}catch{}if(srv.closeAllConnections)try{srv.closeAllConnections()}catch{}};
+  srv.shutdown=()=>{try{UP.close().catch(()=>{})}catch{}try{TUN.stop()}catch{}try{if(cams)cams.close()}catch{}for(const w of wss.clients){try{w.terminate()}catch{}}try{srv.close()}catch{}if(srv.closeAllConnections)try{srv.closeAllConnections()}catch{}};
   wss.on('connection',(ws,req)=>{
     let room=null,role=null;ws.dead=false;ws._ip=req.socket.remoteAddress||'';const tConn=Date.now();
     ws.on('pong',()=>{ws.dead=false});

@@ -24,6 +24,8 @@ Pour un téléphone lent ou chaud, ce sont le **mode économique** et la **quali
 
 ## 3. Ce qu'il vous faut
 
+*Pas de serveur payant ? Voir la section 7 : le relais peut tourner sur le PC de l'église, gratuitement.*
+
 - **Un petit serveur Linux** (« VPS ») : Ubuntu 22.04 ou 24.04, 1 processeur, 1 Go de mémoire, adresse IP publique. Choisissez le centre de données le plus proche de vous.
 - **Un nom de domaine**, gratuit possible : par exemple un sous-domaine sur [duckdns.org](https://www.duckdns.org) (`direct-eglise.duckdns.org`).
 - Un ordinateur pour taper les commandes (Windows, Mac ou Linux).
@@ -78,3 +80,47 @@ Le script pose **une** question (le nom de domaine), installe tout, puis affiche
 | « Relié » mais le téléphone reste « En attente d'OBS » | Ports 3478 ou 49160–49200 (UDP) fermés : la vidéo ne peut pas passer par le relais | Revoyez l'étape 2 |
 | Image qui saccade en 4G | Signal 4G faible | L'application baisse la qualité toute seule ; sinon revenez au Wi-Fi 5 GHz |
 | Image qui ne démarre pas, nom de domaine derrière Cloudflare | Le « proxy » casse la vidéo | Désactivez le proxy (nuage gris) |
+
+## 7. Sans serveur payant : le relais sur le PC de l'église (Windows)
+
+Le relais peut tourner sur le **PC de l'église** lui-même : gratuit, et il démarre tout seul avec TPR Live. Quand le PC est éteint, il n'y a de toute façon pas de direct, donc rien ne manque.
+
+**Le plus simple (TPR Live pour Windows, version récente) : rien à installer.**
+1. Dans la fenêtre de TPR Live, onglet **Connexion**, cadre **Internet (relais)** : touchez **Activer le relais sur ce PC**. Le secret et le code sont créés tout seuls. La fenêtre affiche l'**adresse** (adresse publique de la box, suivie du port) et le **code** à saisir sur les téléphones.
+2. Cochez **Ouvrir TPR Live automatiquement quand Windows démarre** (cadre « Au démarrage de Windows ») : après chaque extinction du PC, tout repart seul.
+3. **Le port s'ouvre tout seul sur la box (UPnP)** : la fenêtre affiche « Port 8080 ouvert sur la box » et l'adresse publique. Acceptez aussi la demande du pare-feu Windows (une seule fois). Si la fenêtre indique que la box ne permet pas UPnP, redirigez vous-même le port **8080** (TCP) vers ce PC (étape 4 ci-dessous). Puis suivez les étapes 5 et 6 pour le téléphone.
+
+Les fichiers du dossier `relay\windows` ne servent que si vous voulez faire tourner le relais **sans** TPR Live.
+
+**Ouverture automatique (UPnP) : ce que dit la fenêtre.**
+- *« Port 8080 ouvert sur la box »* : c'est bon. La redirection est renouvelée toute seule, refaite si la box redémarre, et retirée quand on arrête le relais.
+- *« Aucune box UPnP trouvée »* : UPnP est coupé dans les réglages de la box, ou le PC est derrière une seconde box. Activez UPnP puis touchez **Réessayer**, ou redirigez le port à la main.
+- *« Le port est déjà redirigé vers un autre appareil »* : choisissez un autre port.
+- *« La box n'a pas d'adresse publique »* : l'opérateur partage l'adresse entre abonnés (CGNAT) ou une autre box est devant. Aucune redirection ne marchera : il faut un serveur (sections 1 à 6) ou Tailscale.
+- **Tunnel gratuit** (box sans adresse publique) : cochez « Passer par un tunnel gratuit ». TPR Live publie le relais sur une adresse comme `abc123.lhr.life` (tapez-la telle quelle sur les téléphones : elle passe en `wss://`). Elle **change** si le tunnel redémarre : la fenêtre le signale, il faut alors la ressaisir. Il faut le « Client OpenSSH » de Windows (installé par défaut sur Windows 10/11). C'est un service gratuit sans garantie, fait pour dépanner ; et la vidéo reste en chemin direct (pas de relais TURN) : si le téléphone reste « En attente d'OBS » en 4G, il faut un vrai serveur (sections 1 à 6).
+- **Avant chaque culte** : bouton **Tout vérifier** (onglet Connexion). Tout vert = prêt.
+- Pour ne pas utiliser UPnP, décochez **Ouvrir le port automatiquement sur la box** et redirigez le port à la main.
+- Si le pare-feu Windows a été refusé : en administrateur, `netsh advfirewall firewall add rule name=TPRLiveRelay dir=in action=allow protocol=TCP localport=8080 profile=any`.
+
+**Trois conditions à connaître :**
+
+1. **La box doit être joignable depuis Internet.** Il faut une adresse IP publique (pas partagée avec d'autres abonnés, le « CGNAT ») et une redirection du port **8080** (TCP) vers ce PC (automatique avec UPnP). Test simple : l'adresse « WAN » affichée par la box doit être la même que celle donnée par un site « quelle est mon adresse IP » (par exemple https://api.ipify.org). Si elles sont différentes, l'opérateur partage l'adresse : la redirection est impossible, il faut alors un serveur (sections 1 à 6) ou Tailscale.
+2. **Pas de relais TURN** : la vidéo ne passe que par le chemin **direct** (serveurs STUN publics gratuits de Cloudflare et Google). En 4G c'est souvent possible, pas toujours. Si le téléphone reste « En attente d'OBS » alors que le PC est « Relié », il faut un vrai serveur avec TURN.
+3. **Pas de https** : l'adresse et le code circulent en clair sur Internet (la vidéo, elle, reste chiffrée). Acceptable pour essayer ; pour un usage durable, préférez un serveur avec https (sections 1 à 6).
+
+**Installation avec les fichiers du dossier `relay\windows` (variante, une seule fois) :**
+
+1. Installez **Node.js**, version « LTS », depuis https://nodejs.org (suivant, suivant…).
+2. Copiez le dossier `relay` sur le PC (par exemple dans `C:\TPR\relay`).
+3. Dans `relay\windows`, **clic droit** sur `installer-demarrage-auto.bat` puis **Exécuter en tant qu'administrateur**. Le programme installe ce qu'il faut, ouvre le port dans le pare-feu, démarre le relais et affiche le **secret** et l'**adresse** à utiliser.
+4. Sur la box : **rediriger le port 8080 (TCP)** vers ce PC (menu « NAT », « redirection de ports » ou « serveur virtuel » de la box). Donnez d'abord au PC une adresse fixe (« réservation DHCP » dans la box), sinon la redirection se perd.
+5. Fenêtre TPR Live du PC, cadre **Internet (relais)** : adresse `ws://127.0.0.1:8080` et le secret affiché, puis **Enregistrer**.
+6. Téléphone : Réglages, **Type de connexion = Internet**, adresse = l'adresse publique de la box suivie de `:8080`, et le code affiché par la fenêtre du PC.
+
+**Vérifier :** sur un téléphone en 4G (Wi-Fi coupé), ouvrez `http://ADRESSE:8080/` dans le navigateur : la page doit dire « TPR Live : relais Internet. ».
+
+**Après un redémarrage du PC :** rien à faire, le relais repart tout seul (même avant qu'on ouvre la session Windows) et se relance s'il s'arrête. Ce qu'il fait est noté dans `relay\relais.log`. Pour tout enlever : clic droit en administrateur sur `supprimer-demarrage-auto.bat`.
+
+**Si l'adresse IP de la box change** (cela arrive chez beaucoup d'opérateurs) : utilisez un nom gratuit comme `monnom.duckdns.org` (sans « proxy ») et mettez-le à jour avec l'outil de DuckDNS ; les téléphones gardent le même nom.
+
+**TPR Live lui-même ne démarre pas avec Windows.** Pour qu'il s'ouvre à l'ouverture de la session : touches Windows + R, tapez `shell:startup`, puis glissez-y le raccourci de TPR Live.

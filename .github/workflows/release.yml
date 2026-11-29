@@ -150,7 +150,7 @@ jobs:
             unset CSC_LINK CSC_KEY_PASSWORD WIN_CSC_LINK WIN_CSC_KEY_PASSWORD
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
-          mkdir desktop/server && cp server/*.js desktop/server/ && cp -r server/public desktop/server/
+          mkdir desktop/server && cp server/*.js desktop/server/ && cp -r server/public desktop/server/ && cp relay/hub.js desktop/server/relay-hub.js
           # le PC fournit l'APK au téléphone : la mise à jour du PC met aussi le téléphone à jour
           cp apk/church-live.apk desktop/server/public/church-live.apk
           SHA=$(sha256sum apk/church-live.apk | cut -d' ' -f1)

@@ -36,6 +36,25 @@ function firewall(){
   });
 }
 
+/* Relais intégré : autorise le port du relais (TCP) dans le pare-feu Windows pour les téléphones qui arrivent par Internet.
+   Une seule demande par port (Windows réclame l'accord de l'administrateur). Renvoie 'ok', 'declined' ou 'error'. */
+function firewallPort(port){
+  return new Promise(res=>{
+    if(!Number.isInteger(port)||port<1024||port>65535)return res('error');
+    const flag=path.join(app.getPath('userData'),'firewall-relay-'+port+'-asked');
+    execFile('netsh',['advfirewall','firewall','show','rule','name=TPRLiveRelay'],{windowsHide:true},(err,out)=>{
+      if(!err&&new RegExp(':\\s*'+port+'\\s*$','m').test(out||''))return res('ok');   /* la règle existe déjà pour ce port */
+      if(fs.existsSync(flag))return res('declined');
+      try{fs.writeFileSync(flag,'1')}catch{}
+      dialog.showMessageBox(win,{type:'question',buttons:['Autoriser','Plus tard'],defaultId:0,cancelId:1,title:'Téléphones en Internet',
+        message:'Autoriser les téléphones en Internet à joindre le relais de ce PC ?',
+        detail:'Windows va vous demander votre accord une seule fois (port '+port+'). Sans cela, le pare-feu peut bloquer les téléphones qui arrivent par Internet.'})
+      .then(r=>{
+        if(r.response!==0)return res('declined');
+        const cmd="Start-Process cmd -ArgumentList '/c netsh advfirewall firewall delete rule name=TPRLiveRelay & netsh advfirewall firewall add rule name=TPRLiveRelay dir=in action=allow protocol=TCP localport="+port+" profile=any' -Verb RunAs -WindowStyle Hidden -Wait";
+        execFile('powershell',['-NoProfile','-Command',cmd],{windowsHide:true},er=>{log('Pare-feu du relais : '+(er?'refusé ou échec ('+er.message+')':'règle ajoutée (port '+port+')'));res(er?'error':'ok')});
+      }).catch(()=>res('error'))})})}
+
 /* Mises à jour : jamais pendant un direct (le téléchargement prendrait de la bande passante à l'image) */
 function updates(){
   const {autoUpdater}=require('electron-updater');
@@ -68,7 +87,7 @@ function updates(){
 function start(){
   /* Empêche Windows de se mettre en veille pendant que TPR Live tourne */
   try{powerSaveBlocker.start('prevent-app-suspension')}catch(e){log('Anti-veille indisponible : '+e.message)}
-  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),pin:loadPin(app.getPath('userData')),cipher:makeCipher()});
+  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
   srv.on('error',e=>{log('Serveur : '+e.message);dialog.showErrorBox('TPR Live','Impossible de démarrer le serveur (port 3000 déjà utilisé ?) : '+e.message);app.quit()});
   srv.listen(PORT,'0.0.0.0',()=>{
     Menu.setApplicationMenu(null);

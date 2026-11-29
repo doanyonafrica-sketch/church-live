@@ -162,6 +162,7 @@ dialog{border-color:rgba(232,196,122,.28);background:linear-gradient(#0c333a,#07
 #wifialert .wr{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:15px}
 #wifialert small{display:block;margin-top:6px;color:var(--text);font-size:13px;line-height:1.4}
 #batalert small{display:block;font:400 14px/1.4 system-ui,sans-serif;margin-top:4px}
+.cklist{list-style:none;margin:12px 0 0;padding:0}.cklist li{padding:9px 0;border-top:1px solid rgba(255,255,255,.08);font-size:14px;line-height:1.45}.cklist b{display:inline-block;min-width:1.5em}.cklist .ok b{color:var(--ok)}.cklist .warn b{color:var(--warn)}.cklist .bad b{color:var(--live)}.cklist small{display:block;color:var(--mute);margin-left:1.5em}
 .tbox{margin-top:12px;padding:14px 16px;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.03)}
 .tbox small{display:block;color:var(--mute);margin:4px 0 8px;font-size:13px;line-height:1.4}
 .tbox ul{margin:6px 0 8px 18px;padding:0;font-size:14px;line-height:1.5}
@@ -231,6 +232,7 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 </div>
 
 <div id="link" hidden>
+<div class="card"><div class="sec"><h2>Avant le culte</h2><p>Un clic pour vérifier OBS, les téléphones, le Wi-Fi, le PC et l'accès Internet.</p><div class="acts"><button class="btn" id="chk" type="button">Tout vérifier</button></div><ul class="cklist" id="chkout" aria-live="polite"></ul></div></div>
 <div class="grid2"><div class="card"><div class="sec"><h2>Adresse à saisir sur le téléphone</h2><p>Dans Réglages de l'application, champ « Adresse du PC ».</p><div id="ips"></div><div id="pinbox" hidden><p style="margin-top:14px">Code d'appairage, à saisir une fois dans les Réglages du téléphone (champ « Code »). Il empêche un autre appareil du Wi-Fi de prendre la place d'une caméra.</p><div class="addr"><span class="nm">Code</span><code id="pin"></code><button data-c="pin">Copier</button></div></div></div>
 </div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div>
 </div></div>
@@ -239,15 +241,24 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <div id="netlist" role="group" aria-label="Réseaux Wi-Fi trouvés" hidden></div><small id="netmsg" role="status"></small></div>
 </div>
 <div class="card" id="hubcard"><h2>Internet (relais)</h2>
-<p class="hint">Option pour un téléphone dont le Wi-Fi de l'église est trop chargé : la vidéo passe alors par un petit serveur sur Internet. Le guide « GUIDE-INTERNET » explique l'installation, une seule fois. Le Wi-Fi reste le mode normal.</p>
-<div id="hubset"><label for="hurl">Adresse du relais</label>
+<p class="hint">Option pour un téléphone dont le Wi-Fi de l'église est trop chargé, ou qui est loin : la vidéo passe alors par Internet. Le Wi-Fi reste le mode normal.</p>
+<div id="hubset"><div id="ownbox"><p><b>Le plus simple : ce PC fait lui-même le relais.</b> Gratuit, rien à installer, il démarre avec TPR Live. TPR Live demande tout seul à la box d'ouvrir le port <b id="ownport">8080</b> (UPnP) ; si la box ne le permet pas, il faut rediriger ce port (TCP) vers ce PC dans la box.</p>
+<div class="acts"><button class="btn" id="ownon" type="button">Activer le relais sur ce PC</button><button class="btn sec2" id="ownoff" type="button" hidden>Arrêter le relais sur ce PC</button></div>
+<label class="chk" id="upnprow" hidden><input type="checkbox" id="upnpon"> Ouvrir le port automatiquement sur la box (UPnP)</label>
+<p class="hint" id="upnpst" role="status" hidden></p>
+<label class="chk" id="tunrow" hidden><input type="checkbox" id="tunon"> Passer par un tunnel gratuit (pour une box sans adresse publique)</label>
+<p class="hint" id="tunst" role="status" hidden></p><div class="acts"><button class="btn sec2" id="upnpretry" type="button" hidden>Réessayer</button></div></div>
+<details id="hubadv"><summary>J'ai un serveur Internet (avancé)</summary><label for="hurl">Adresse du relais</label>
 <div class="nrow"><input id="hurl" maxlength="200" placeholder="wss://live.votre-domaine.org" autocomplete="off" spellcheck="false"></div>
 <label for="hsec">Secret du relais</label>
 <div class="nrow"><input id="hsec" type="password" maxlength="200" placeholder="Laisser vide pour garder l'actuel" autocomplete="off" spellcheck="false"><button class="btn" id="hsave" type="button">Enregistrer</button></div>
-<p id="hstate" role="status"></p>
+</details><p id="hstate" role="status"></p>
 <div id="hcodebox" hidden><p>À saisir sur le téléphone : Réglages, « Type de connexion » = Internet, puis ces deux champs. Ce code est différent de celui du Wi-Fi.</p><div class="addr"><span class="nm">Adresse</span><code id="hadr"></code><button data-c="hadr">Copier</button></div><div class="addr"><span class="nm">Code</span><code id="hcode"></code><button data-c="hcode">Copier</button></div>
 <div class="acts"><button class="btn sec2" id="hnew" type="button">Changer le code</button><button class="btn sec2" id="hoff" type="button">Désactiver Internet</button></div></div></div>
 </div>
+<div class="card" id="autocard" hidden><h2>Au démarrage de Windows</h2>
+<label style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="autostart"> Ouvrir TPR Live automatiquement quand Windows démarre</label>
+<p class="hint">Pratique si l'ordinateur est éteint chaque soir : TPR Live (et le relais intégré) repartent tout seuls.</p></div>
 <div class="card"><div class="sec"><h2>Démarrage</h2><ol><li>Ajoutez la Source Navigateur dans OBS avec l'adresse ci-dessus.</li><li>Sur le téléphone, saisissez l'adresse du PC puis touchez le bouton rouge.</li><li>Le téléphone passe en EN DIRECT quand OBS reçoit l'image.</li></ol></div>
 </div>
 </div>
@@ -607,13 +618,34 @@ $('netscan').onclick=async()=>{
   b.disabled=false;b.textContent='Rechercher les réseaux'};
 /* Internet (relais) : ces appels ne sont acceptés que depuis le PC lui-même (fenêtre TPR Live). */
 let hubArm=null;
-async function hubCall(method,body){const o={method,headers:{}};if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}return await (await fetch('/api/hub',o)).json()}
+async function hubCall(method,body,path){const o={method,headers:{}};if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}return await (await fetch(path||'/api/hub',o)).json()}
+let hubIp='';
+async function hubIpLoad(){try{const j=await hubCall('GET',null,'/api/hub/ip');if(j.ip){hubIp=j.ip;hubLoad()}}catch{}}
 function hubShow(j){
-  const st=j.state||'off',h=$('hstate');
-  h.textContent=!j.configured?'Pas encore configuré. Saisissez l\'adresse et le secret donnés à l\'installation du relais.':st==='connected'?'Relié au relais'+(j.phones?' · '+j.phones+' téléphone'+(j.phones>1?'s':'')+' par Internet':'')+'.':st==='error'?'Impossible de se relier au relais : '+(j.error||'erreur')+'.':'Connexion au relais…';
-  h.className=j.configured&&st==='connected'?'ok':st==='error'?'err':'';
-  if(j.configured&&document.activeElement!==$('hurl')&&!$('hurl').value)$('hurl').value=j.url||'';
-  $('hcodebox').hidden=!j.configured;$('hcode').textContent=j.code||'';$('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
+  const st=j.state||'off',h=$('hstate'),own=j.own||0,bad=own&&j.ownError;
+  $('ownon').hidden=!!own;$('ownoff').hidden=!own;$('hubadv').hidden=!!own;
+  h.textContent=!j.configured?'Pas encore configuré.':bad?j.ownError:st==='connected'?(own?'Relais actif sur ce PC (port '+own+')':'Relié au relais')+(j.phones?' · '+j.phones+' téléphone'+(j.phones>1?'s':'')+' par Internet':'')+'.':st==='error'?'Impossible de se relier au relais : '+(j.error||'erreur')+'.':'Connexion au relais…';
+  h.className=bad||st==='error'?'err':j.configured&&st==='connected'?'ok':'';
+  if(!own&&j.configured&&document.activeElement!==$('hurl')&&!$('hurl').value)$('hurl').value=j.url||'';
+  /* ouverture automatique du port (UPnP) et pare-feu Windows */
+  const u=j.upnp||{},ur=!own||u.available===false;
+  $('upnprow').hidden=ur;$('upnpst').hidden=ur;$('upnpretry').hidden=ur||!u.enabled||(u.state!=='error'&&u.state!=='cgnat');
+  if(!ur){$('upnpon').checked=u.enabled!==false;
+    const us=$('upnpst'),fw=j.firewall==='declined'?' Pare-feu Windows : non autorisé, les téléphones en Internet risquent d\'être bloqués.':j.firewall==='error'?' Pare-feu Windows : la règle n\'a pas pu être ajoutée.':'';
+    us.textContent=(!u.enabled?'Redirection automatique coupée : redirigez le port '+own+' (TCP) vers ce PC dans la box.':u.state==='searching'?'Recherche de la box…':u.state==='open'?'Port '+own+' ouvert sur la box'+(u.box?' ('+u.box+')':'')+(u.externalIp?'. Adresse publique : '+u.externalIp:'')+'.':u.state==='cgnat'||u.state==='error'?u.error+(u.state==='error'?' Sinon, redirigez le port '+own+' (TCP) vers ce PC dans la box.':''):'')+fw;
+    us.className='hint '+(u.enabled&&u.state==='open'?'ok':u.enabled&&(u.state==='error'||u.state==='cgnat')?'err':'')}
+  if(u.state==='open'&&u.externalIp)hubIp=u.externalIp;
+  const tn=j.tunnel||{},tr=!own||tn.available===false;
+  $('tunrow').hidden=tr;$('tunst').hidden=tr||!tn.enabled;
+  if(!tr){$('tunon').checked=!!tn.enabled;
+    $('tunst').textContent=tn.state==='up'?'Tunnel actif, adresse à saisir sur les téléphones : '+tn.host+(tn.changes?' (ATTENTION : l\'adresse a changé, ressaisissez-la sur les téléphones).':' (cette adresse change si le tunnel redémarre).')+' Service gratuit sans garantie ; la vidéo reste en chemin direct, sans relais TURN.'
+      :tn.state==='error'?tn.error:'Ouverture du tunnel…';
+    $('tunst').className='hint '+(tn.state==='up'?'ok':tn.state==='error'?'err':'');
+    if(tn.state==='up')$('hadr').textContent=tn.host;
+    if(!tn.enabled&&u.enabled&&(u.state==='cgnat'||u.state==='error'))$('upnpst').textContent+=' Essayez le tunnel gratuit ci-dessous.'}
+  $('hcodebox').hidden=!j.configured;$('hcode').textContent=j.code||'';
+  if(own){if(!hubIp)hubIpLoad();$('ownport').textContent=own;$('hadr').textContent=(hubIp||'(adresse publique en recherche…)')+':'+own}
+  else $('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
 async function hubLoad(){try{hubShow(await hubCall('GET'))}catch{}}
 $('hsave').onclick=async()=>{const b=$('hsave');b.disabled=true;
   try{const j=await hubCall('POST',{url:$('hurl').value.trim(),secret:$('hsec').value.trim()});if(j.ok){$('hsec').value='';hubShow(j)}else{$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}
@@ -623,7 +655,23 @@ function hubTwice(id,ask,run){const b=$(id),txt=b.textContent;b.onclick=async()=
   hubArm=null;b.textContent=txt;b.disabled=true;try{const j=await run();if(j&&j.ok)hubShow(j);else if(j){$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}catch{}b.disabled=false}}
 hubTwice('hnew','Confirmer : les téléphones devront saisir le nouveau code',()=>fetch('/api/hub/code',{method:'POST'}).then(r=>r.json()));
 hubTwice('hoff','Confirmer : désactiver Internet',async()=>{const j=await hubCall('DELETE');if(j.ok)$('hurl').value='';return j});
-hubLoad();setInterval(()=>{if(!$('link').hidden)hubLoad()},3000);
+$('ownon').onclick=async()=>{const b=$('ownon');b.disabled=true;
+  try{const j=await hubCall('POST',{on:true},'/api/hub/own');if(j.ok)hubShow(j);else{$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}
+  catch{$('hstate').textContent='Erreur de communication avec le PC.';$('hstate').className='err'}b.disabled=false};
+$('upnpon').onchange=async()=>{try{const j=await hubCall('POST',{on:$('upnpon').checked},'/api/hub/upnp');if(j.ok)hubShow(j)}catch{}};
+$('tunon').onchange=async()=>{try{const j=await hubCall('POST',{on:$('tunon').checked},'/api/hub/tunnel');if(j.ok)hubShow(j)}catch{}};
+const MARK={ok:'✔',warn:'⚠',bad:'✘',info:'ℹ'};
+$('chk').onclick=async()=>{const b=$('chk'),o=$('chkout');b.disabled=true;b.textContent='Vérification…';
+  const row=(c,t,d)=>{const li=document.createElement('li');li.className=c;const m=document.createElement('b');m.textContent=MARK[c]||'ℹ';li.append(m,document.createTextNode(t));if(d){const s=document.createElement('small');s.textContent=d;li.append(s)}o.append(li)};
+  try{const j=await (await fetch('/api/check')).json();o.textContent='';
+    if(!j.ok)row('bad',j.error||'Vérification impossible');else{row(j.ready===true?'ok':j.ready==='warn'?'warn':'bad',j.ready===true?'Tout est prêt.':j.ready==='warn'?'Presque prêt : quelques points à voir.':'Des points bloquent le direct.');for(const x of j.items)row(x.status,x.title,x.detail)}}
+  catch{o.textContent='';row('bad','Erreur de communication avec le PC.')}b.disabled=false;b.textContent='Tout vérifier'};
+$('upnpretry').onclick=async()=>{try{const j=await hubCall('POST',{on:true},'/api/hub/upnp');if(j.ok)hubShow(j)}catch{}};
+hubTwice('ownoff','Confirmer : arrêter le relais sur ce PC',()=>hubCall('POST',{on:false},'/api/hub/own'));
+/* Démarrage avec Windows : la case n'apparaît que dans l'application Windows installée */
+async function autoLoad(){try{const j=await hubCall('GET',null,'/api/autostart');if(j.ok&&j.available){$('autocard').hidden=false;$('autostart').checked=!!j.on}}catch{}}
+$('autostart').onchange=async()=>{try{const j=await hubCall('POST',{on:$('autostart').checked},'/api/autostart');if(j.ok)$('autostart').checked=!!j.on}catch{}};
+hubLoad();autoLoad();setInterval(()=>{if(!$('link').hidden)hubLoad()},3000);
 document.addEventListener('click',()=>{try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch{}},{once:true});
 document.addEventListener('click',async e=>{
   const dx=e.target.closest&&e.target.closest('[data-dismiss]');if(dx){const b=$(dx.dataset.dismiss);DISM[b.id]=b._h;b.hidden=true;return}
