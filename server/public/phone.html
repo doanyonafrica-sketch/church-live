@@ -162,6 +162,12 @@ input[type=text],select{background:rgba(0,0,0,.3);border-radius:12px}
 .grp>summary::after{content:"+";font:400 24px/1 var(--sans);color:var(--mute)}
 .grp[open]>summary::after{content:"\2212"}
 .grp:not([open])>summary{border-bottom-color:var(--line)}
+
+/* Mode économique (téléphone lent ou chargé) : ni flou d'arrière-plan, ni animation, ni transition. Le flou recalcule l'image de la caméra
+   derrière chaque pastille à chaque image : c'est ce qui coûte le plus au processeur graphique d'un téléphone d'entrée de gamme. */
+body.lite *,body.lite *::before,body.lite *::after{backdrop-filter:none!important;-webkit-backdrop-filter:none!important;animation:none!important;transition:none!important}
+body.lite #dock,body.lite #pill,body.lite #air,body.lite #chips span,body.lite #msg span,body.lite #zoomwrap{background:rgba(4,26,31,.94)}
+body.lite .bar::after{width:100%;opacity:.5}
 </style>
 <body><div id="app">
 <div id="stage">
@@ -189,15 +195,20 @@ input[type=text],select{background:rgba(0,0,0,.3);border-radius:12px}
 <dialog id="sheet">
   <div class="sh"><h2>Réglages</h2><button id="close">Fermer</button></div>
   <details class="grp" open><summary>Connexion au PC</summary>
-  <div class="fld"><label for="addr">Adresse du PC</label><input type="text" id="addr" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="192.168.1.10:3000"><p class="hint">Elle s'affiche dans la fenêtre TPR Live sur le PC, ou touchez « Rechercher le PC ».</p><button id="scan">Rechercher le PC</button><div id="found"></div></div>
-  <div class="fld"><label for="code">Code d'appairage</label><input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 chiffres"><p class="hint">Affiché dans la fenêtre TPR Live sur le PC. À saisir une seule fois.</p></div>
+  <div class="fld"><label for="net">Type de connexion</label><select id="net"><option value="local">Wi-Fi de l'église (le PC est sur le même réseau)</option><option value="internet">Internet (4G, ou un autre Wi-Fi) : via le serveur relais</option></select><p class="hint" id="nethint"></p></div>
+  <div class="fld" id="fl-addr"><label for="addr">Adresse du PC</label><input type="text" id="addr" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="192.168.1.10:3000"><p class="hint">Elle s'affiche dans la fenêtre TPR Live sur le PC, ou touchez « Rechercher le PC ».</p><button id="scan">Rechercher le PC</button><div id="found"></div></div>
+  <div class="fld" id="fl-code"><label for="code">Code d'appairage</label><input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 chiffres"><p class="hint">Affiché dans la fenêtre TPR Live sur le PC. À saisir une seule fois.</p></div>
+  <div class="fld" id="fl-haddr"><label for="haddr">Adresse du serveur Internet</label><input type="text" id="haddr" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="direct.mon-eglise.org"><p class="hint">Donnée par la personne qui a installé le serveur relais (voir le guide « relay/GUIDE-INTERNET.md »). Un nom de domaine suffit ; pour une adresse IP, ajoutez le port (ex. 203.0.113.5:3000).</p></div>
+  <div class="fld" id="fl-hcode"><label for="hcode">Code du serveur Internet</label><input type="text" id="hcode" autocapitalize="off" autocomplete="off" maxlength="40" placeholder="code du serveur relais"><p class="hint">Le code secret du serveur relais (différent de celui du PC). À saisir une seule fois.</p></div>
   <div class="fld"><label for="cam">Numéro de cette caméra</label><select id="cam"><option value="1">Caméra 1</option><option value="2">Caméra 2</option><option value="3">Caméra 3</option><option value="4">Caméra 4</option></select><p class="hint">Plusieurs téléphones : donnez un numéro différent à chacun. Chaque numéro a sa propre source dans OBS (adresses affichées dans la fenêtre du PC).</p></div>
   </details>
   <details class="grp"><summary>Image et son</summary>
   <div class="fld"><label for="mvol">Volume du micro : <output id="mvo">50</output> %</label><input type="range" id="mvol" min="0" max="100" step="5" style="width:100%;accent-color:var(--text)"><p class="hint">Baissez si le son est trop fort ou si ça « siffle » (retour entre le téléphone et les haut-parleurs de la salle).</p></div>
   <div class="fld"><label for="q">Qualité de l'image</label><select id="q"><option value="720">HD 720p (recommandé)</option><option value="1080">Full HD 1080p</option><option value="480">Économique 480p</option></select><p class="hint">Ces réglages sont aussi modifiables depuis la fenêtre TPR Live du PC. Changer la qualité ou la compression pendant le direct coupe l'image une ou deux secondes.</p></div>
   <div class="fld"><label for="codec">Compression vidéo</label><select id="codec"><option value="auto">Automatique</option><option value="h264">H.264 (soulage le processeur)</option><option value="vp8">VP8</option></select><p class="hint">Si l'image saccade et que le diagnostic parle du processeur, essayez H.264.</p></div>
-  <div class="fld"><label for="prio">Priorité</label><select id="prio"><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select><p class="hint">Netteté : l'image reste en haute définition ; si le téléphone ou le réseau peine, ce sont quelques images qui sautent, jamais la définition qui baisse. Fluidité : l'inverse. Pris en compte tout de suite.</p></div>
+  <div class="fld"><label for="prio">Priorité</label><select id="prio"><option value="auto">Automatique (recommandé)</option><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select><p class="hint">Automatique : l'image reste en haute définition tant que tout va bien ; si le réseau ou le téléphone n'arrive plus à suivre, la définition, le débit puis les images par seconde baissent d'eux-mêmes (avant que l'image ne se fige), et remontent tout seuls quand ça va mieux. Netteté : jamais de baisse de définition, quitte à laisser sauter des images. Fluidité : garde les 30 images/s. Pris en compte tout de suite.</p></div>
+  <div class="fld"><label for="lite">Mode économique</label><select id="lite"><option value="auto">Automatique (recommandé)</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">Enlève les effets de flou et d'animation et coupe l'aperçu de la caméra quand les commandes se cachent (touchez l'écran pour le revoir). Le téléphone travaille moins : utile sur un téléphone lent ou ancien. Automatique : s'active seul sur un téléphone ancien ou quand le processeur est surchargé.</p></div>
+  <div class="fld"><label for="eco">Écran sombre pendant le direct</label><select id="eco"><option value="auto">Seulement si le téléphone n'est pas branché</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">L'écran est le plus gros consommateur de batterie. Quand les commandes se cachent, la luminosité descend au minimum ; elle revient quand on touche l'écran. Nécessite la dernière version de l'application.</p></div>
   <div class="fld"><label for="fluid">Image fluide de nuit</label><select id="fluid"><option value="off">Normal</option><option value="on">Priorité fluidité (recommandé la nuit)</option><option value="max">Fluidité maximale (image plus sombre)</option></select><p class="hint">Quand la lumière baisse, certains téléphones passent de 30 à 10 images par seconde et l'image « rame ». Ces réglages demandent à la caméra de garder 30 images par seconde. Tous les téléphones ne les acceptent pas. Pris en compte tout de suite.</p><p class="hint" id="fluidinfo"></p></div>
   </details>
   <details class="grp"><summary>Mise à jour</summary>
@@ -210,8 +221,14 @@ input[type=text],select{background:rgba(0,0,0,.3);border-radius:12px}
 <script>
 const VERSION='dev';
 const $=id=>document.getElementById(id),BR={480:2e6,720:5e6,1080:8e6};
+/* Priorité d'image : indication donnée au navigateur (contentHint) et manière de dégrader (degradationPreference).
+   « auto » : aucun des deux n'est imposé, le navigateur choisit (« balanced » : il baisse définition ET cadence selon ce qui manque), puis notre régulation affine. */
+const PRIO_HINT={sharp:'detail',fluid:'motion',auto:''},PRIO_DEG={sharp:'maintain-resolution',fluid:'maintain-framerate'};
 let ws,pc,stream,facing='environment',running=false,wl,t0,last,ac,an,mt,rt,bad=0,muted=false,air=null;
 let outS,gn,cmp,hp,dst,lvl=0,okSince=0,lastAdapt=0,netBad=0,uiT,upWait=15000,lastUp=0;
+/* Adaptation et économie : goodKbps = dernier débit qui passait bien (départ d'une nouvelle liaison) ; rttMin = meilleure latence vue (référence pour juger un retard) ;
+   lite = mode économique actif ; ICE = serveurs STUN/TURN donnés par le serveur (vide en Wi-Fi local : aucune recherche externe) */
+let goodKbps=0,rttMin=0,encPrev=null,lowFps=0,fluidTried=false,fluidAuto=false,cpuSec=0,liteAuto=false,lite=false,ICE=[],pendingOffer=false,dimmed=false,fluidWait=0,waitLoaded=true,wasShown=null,obsHere=false;   /* obsHere : le PC dit qu'une page OBS est connectée */
 /* air : true = l'image de CETTE caméra est à l'antenne dans OBS ; false = pas à l'antenne ; null = inconnu (connexion en cours ou perdue) */
 const AIR={on:['À L\'ANTENNE','Votre image est diffusée en direct'],off:['PAS À L\'ANTENNE','Votre image n\'est pas diffusée'],unk:['STATUT INCONNU','En attente de la réponse du PC…']};
 const livePill=()=>pill(air===true?'À L\'ANTENNE':air===false?'Connecté · pas à l\'antenne':'Connecté');
@@ -225,8 +242,40 @@ function setAir(v){
 setAir(null);
 $('addr').value=localStorage.addr||(/^(localhost|127\.)/.test(location.hostname)||!location.host?'':location.host);
 $('cam').value=localStorage.cam||'1';$('code').value=localStorage.code||'';
+/* Connexion : « local » = le PC sur le même Wi-Fi ; « internet » = serveur relais (téléphone en 4G ou sur un autre réseau). Une page ouverte depuis un serveur HTTPS (le relais) passe seule en Internet. */
+$('net').value=localStorage.net||(location.protocol==='https:'?'internet':'local');
+$('haddr').value=localStorage.haddr||(location.protocol==='https:'?location.host:'');$('hcode').value=localStorage.hcode||'';
+const NETMODE=()=>$('net').value==='internet'?'internet':'local';
+const ADDR=()=>(NETMODE()==='internet'?$('haddr').value:$('addr').value).trim();
+const CODE=()=>(NETMODE()==='internet'?$('hcode').value:$('code').value).trim();
+/* Adresse saisie → URL WebSocket. Un schéma écrit (https://, wss://, http://, ws://) est respecté. Sans schéma : ws:// sur le réseau local ;
+   en mode Internet, un nom de domaine sans port passe en wss:// (serveur relais derrière HTTPS), une adresse IP ou un port reste en ws://. */
+function wsUrl(a,internet){
+  a=String(a||'').trim();
+  const sch=/^([a-z]+):\/\//i.exec(a),h=a.replace(/^[a-z]+:\/\//i,'').replace(/\/ws\/?$/,'').replace(/\/+$/,'');
+  let tls;
+  if(sch)tls=/^(https|wss)$/i.test(sch[1]);
+  else if(internet)tls=!/:\d+$/.test(h)&&!/^\d{1,3}(\.\d{1,3}){3}$/.test(h);
+  else tls=typeof location!=='undefined'&&location.protocol==='https:';
+  return(tls?'wss://':'ws://')+h+'/ws'}
+const httpBase=(a,internet)=>wsUrl(a,internet).replace(/^ws/,'http').replace(/\/ws$/,'');
+/* Serveurs STUN/TURN reçus du serveur : on ne garde que des adresses stun:/turn:/turns: et des textes simples */
+function cleanIce(l){
+  const out=[];if(!Array.isArray(l))return out;
+  for(const s of l.slice(0,6)){
+    if(!s||typeof s!=='object')continue;
+    const u=(Array.isArray(s.urls)?s.urls:[s.urls]).filter(x=>typeof x==='string'&&/^(stun|turn|turns):[\w.\-:\[\]%]+(\?transport=(udp|tcp))?$/i.test(x)&&x.length<200).slice(0,6);
+    if(!u.length)continue;
+    const o={urls:u};
+    if(typeof s.username==='string'&&s.username.length<200)o.username=s.username;
+    if(typeof s.credential==='string'&&s.credential.length<200)o.credential=s.credential;
+    out.push(o)}
+  return out}
 const TID=localStorage.tid||(localStorage.tid=Math.random().toString(36).slice(2)+Date.now().toString(36));   /* identifie CE téléphone : il reprend sa place après une coupure */
-$('q').value=localStorage.q||'720';$('fluid').value=localStorage.fluid||'off';$('codec').value=localStorage.codec||'h264';$('prio').value=localStorage.prio||'sharp';
+$('q').value=localStorage.q||'720';$('fluid').value=localStorage.fluid||'off';$('codec').value=localStorage.codec||'h264';$('prio').value=localStorage.prio||'auto';
+$('lite').value=localStorage.lite||'auto';$('eco').value=localStorage.eco||'auto';
+/* Téléphone ancien ou modeste : mémoire ≤ 2 Go, 4 cœurs ou moins, ou Android 9 et moins. Sert seulement à choisir l'interface légère (le flux vidéo, lui, s'adapte aux mesures). */
+const DEVLOW=(()=>{try{const m=/Android (\d+)/.exec(navigator.userAgent||''),av=m?+m[1]:99;return(navigator.deviceMemory>0&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency>0&&navigator.hardwareConcurrency<=4)||av<=9}catch{return false}})();
 $('mvol').value=localStorage.mvol||50;$('mvo').textContent=$('mvol').value;
 $('ver').textContent=VERSION==='dev'?'Version de développement':'TPR Live '+VERSION;
 const ROOM=()=>$('cam').value==='1'?'main':'cam'+$('cam').value;
@@ -237,15 +286,42 @@ const alertBox=t=>{if(noticeTxt&&Date.now()<noticeUntil&&t!==noticeTxt)return;if
 const closeAlert=()=>{dismissed=$('alerttxt').textContent;noticeTxt='';noticeUntil=0;clearTimeout(noticeT);$('alert').classList.remove('show')};
 $('alertx').onclick=e=>{e.stopPropagation();closeAlert()};$('alert').onclick=closeAlert;
 const openSet=()=>$('sheet').showModal();
-['addr','q','codec','prio','cam','code','fluid'].forEach(k=>$(k).onchange=()=>{localStorage[k]=$(k).value.trim();if(running&&['q','codec','prio','fluid'].includes(k))applyChanges([k]);else reportSetSoon()});
+['addr','q','codec','prio','cam','code','fluid','net','haddr','hcode','lite','eco'].forEach(k=>$(k).onchange=()=>{localStorage[k]=$(k).value.trim();if(k==='net')syncNet();if(k==='lite'||k==='eco'){applyLite();applyDim()}if(running&&['q','codec','prio','fluid'].includes(k))applyChanges([k]);else reportSetSoon()});
 $('gear').onclick=openSet;$('close').onclick=()=>$('sheet').close();
 $('mvol').oninput=()=>{localStorage.mvol=$('mvol').value;$('mvo').textContent=$('mvol').value;applyGain();reportSetSoon()};
-if(!$('addr').value)msg('Saisissez l\'adresse du PC dans les réglages.');
+/* Type de connexion : les champs de l'autre mode sont masqués */
+function syncNet(){const i=NETMODE()==='internet';
+  for(const [id,on] of [['fl-addr',!i],['fl-code',!i],['fl-haddr',i],['fl-hcode',i]])$(id).style.display=on?'':'none';
+  $('scan').style.display=i?'none':'';
+  $('nethint').textContent=i?'Le téléphone se connecte au serveur relais sur Internet : il peut être en 4G ou sur n\'importe quel Wi-Fi. La 4G évite un Wi-Fi 2,4 GHz saturé, mais consomme des données (de 1 à 2 Go par heure).':'Le téléphone et le PC doivent être sur le même réseau Wi-Fi (ou reliés par un câble USB : partage de connexion).'}
+syncNet();
+if(!ADDR())msg(NETMODE()==='internet'?'Saisissez l\'adresse du serveur Internet dans les réglages.':'Saisissez l\'adresse du PC dans les réglages.');
+
+/* Mode économique. Interface sans flou ni animation (le flou recalcule la caméra derrière chaque pastille, image après image) ; en plus, quand les commandes se cachent,
+   l'aperçu de la caméra est mis en pause : le flux envoyé à OBS n'est pas touché, seul l'écran du téléphone travaille moins. Un toucher le rallume 4,5 s.
+   Automatique : actif d'emblée sur un téléphone ancien/modeste (DEVLOW), ou dès que le processeur est surchargé pendant le direct (liteAuto). */
+const liteWanted=()=>{const m=$('lite').value;return m==='on'||(m==='auto'&&(DEVLOW||liteAuto))};
+function applyLite(){
+  const on=liteWanted();
+  if(on!==lite){lite=on;document.body.classList.toggle('lite',on);plog('lite',{on:on,auto:$('lite').value==='auto'});if(on&&wasShown===false)waitUnload()}
+  applyPreview()}
+function applyPreview(){
+  const v=$('v');if(!v)return;
+  const hide=lite&&running&&!document.body.classList.contains('ui');
+  try{if(hide){if(!v.paused)v.pause();v.style.visibility='hidden'}else{v.style.visibility='';if(v.paused&&v.srcObject)v.play().catch(()=>{})}}catch{}}
+/* Écran sombre : seulement quand le direct dure depuis plus de 30 s, que les commandes sont cachées, et (en mode automatique) que le téléphone n'est pas branché. */
+function applyDim(){
+  let want=false;
+  try{const m=$('eco').value;want=running&&!document.body.classList.contains('ui')&&Date.now()-(t0||Date.now())>30000&&(m==='on'||(m==='auto'&&dev.charging===false))}catch{}
+  if(want===dimmed)return;dimmed=want;
+  try{window.TPRNative&&TPRNative.dim&&TPRNative.dim(want)}catch{}
+  plog('dim',{on:want})}
 
 /* Image fluide de nuit : demande à la caméra de garder 30 images/s (exposition plafonnée à 1/30 s). Chaque réglage est essayé séparément : ceux que le téléphone refuse sont ignorés. */
 let EXTRA=[],capsCur={};
 async function lowLight(vt,c){
-  EXTRA=[];const m=$('fluid').value,info=$('fluidinfo');
+  const auto=fluidAuto&&$('fluid').value==='off';   /* activé tout seul parce que la caméra ne fournissait que quelques images/s */
+  EXTRA=[];const m=auto?'on':$('fluid').value,info=$('fluidinfo');
   if(m==='off'){info.textContent='';return}
   const a=[{frameRate:30}],ok=['30 images/s'];
   if(c.exposureMode&&c.exposureMode.includes('continuous'))a.push({exposureMode:'continuous'});
@@ -256,7 +332,7 @@ async function lowLight(vt,c){
     if(c.iso)a.push({iso:c.iso.max})}
   else if(m==='max')ok.push('exposition manuelle indisponible (mode « priorité fluidité » appliqué)');
   EXTRA=a;
-  try{await vt.applyConstraints({advanced:a});info.textContent='Sur ce téléphone : '+ok.join(', ')+'.'}
+  try{await vt.applyConstraints({advanced:a});info.textContent=(auto?'Activé automatiquement (la caméra fournissait trop peu d\'images) : ':'Sur ce téléphone : ')+ok.join(', ')+'.'}
   catch{EXTRA=[];info.textContent='Ce téléphone refuse ces réglages. Éclairez davantage la scène.'}
 }
 /* Reprise automatique : appel téléphonique, autre application qui prend la caméra ou le micro, image figée… On rouvre la caméra et on
@@ -273,6 +349,8 @@ async function recoverCam(){
       if(t)await sd.replaceTrack(t);
     }
     recTries=0;zeroFps=0;msg('');
+    /* une négociation demandée par OBS pendant que la caméra était coupée a été mise en attente : la liaison est neuve, on la refait maintenant */
+    if(pendingOffer){pendingOffer=false;if(!pc||pc.connectionState!=='connected')await offer().catch(()=>{})}
   }catch{recTries++;scheduleRecover(Math.min(3000*recTries,15000))}
   finally{recBusy=false}
 }
@@ -282,13 +360,13 @@ document.addEventListener('visibilitychange',()=>{
 async function cam(){
   if(stream)stream.getTracks().forEach(t=>t.stop());
   const h=+$('q').value;
-  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:h*16/9},height:{ideal:h},frameRate:{ideal:30,max:30}},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:h*16/9},height:{ideal:h},aspectRatio:{ideal:16/9},frameRate:{ideal:30,max:30}},audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});   /* aspectRatio : certaines caméras bon marché répondaient en 4:3 (832×624) */
   const vt=stream.getVideoTracks()[0],c=vt.getCapabilities?vt.getCapabilities():{};capsCur=c;$('torch').classList.remove('on');
-  try{vt.contentHint=$('prio').value==='sharp'?'detail':'motion'}catch{}
+  try{vt.contentHint=PRIO_HINT[$('prio').value]===undefined?'':PRIO_HINT[$('prio').value]}catch{}
   await lowLight(vt,c);
   setNocam(false);vt.onmute=()=>setNocam(true);vt.onunmute=()=>setNocam(false);vt.onended=()=>{setNocam(true);scheduleRecover(1500)};
   stream.getAudioTracks().forEach(t=>t.onended=()=>scheduleRecover(1500));   /* caméra coupée ou prise par une autre application : on le dit */
-  $('v').srcObject=stream;document.body.classList.add('cam');
+  $('v').srcObject=stream;document.body.classList.add('cam');applyPreview();
   $('torch').classList.toggle('show',!!c.torch);$('zoomwrap').classList.toggle('show',!!c.zoom);
   if(c.zoom){$('zoom').min=c.zoom.min;$('zoom').max=c.zoom.max;$('zoom').step=c.zoom.step||.1;$('zoom').value=c.zoom.min}
   audioChain();
@@ -298,7 +376,7 @@ $('v').onresize=()=>{const v=$('v');if(v.videoHeight>v.videoWidth&&running)alert
 function applyGain(){if(gn)gn.gain.value=muted?0:(+$('mvol').value/100)}
 function audioChain(){
   clearInterval(mt);outS=stream;
-  try{ac&&ac.close();ac=new AudioContext({latencyHint:'interactive'});
+  try{ac&&ac.close();ac=new AudioContext({latencyHint:lite?'playback':'interactive'});   /* le son n'est jamais joué ici : en mode économique, des tampons plus longs réveillent moins le processeur */
   const src=ac.createMediaStreamSource(stream);
   hp=ac.createBiquadFilter();hp.type='highpass';hp.frequency.value=90;
   gn=ac.createGain();
@@ -308,21 +386,24 @@ function audioChain(){
   applyGain();ac.resume&&ac.resume();
   outS=new MediaStream([...stream.getVideoTracks(),...dst.stream.getAudioTracks()]);
   const d=new Uint8Array(an.frequencyBinCount);
-  mt=setInterval(()=>{an.getByteTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x-128));const l=Math.min(1,m/90);
+  mt=setInterval(()=>{if(running&&!document.body.classList.contains('ui'))return;   /* commandes cachées : le niveau du micro n'est pas visible, inutile de redessiner 10 fois par seconde */
+    an.getByteTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x-128));const l=Math.min(1,m/90);
     $('vui').style.height=l*100+'%';$('go').style.setProperty('--lv',running?l.toFixed(2):0)},100)}catch{outS=stream}
 }
 function connect(){
   if(!running)return;
-  const w=ws=new WebSocket('ws://'+$('addr').value.trim().replace(/^wss?:\/\//,'').replace(/\/ws$/,'')+'/ws');
+  const w=ws=new WebSocket(wsUrl(ADDR(),NETMODE()==='internet'));
   let ok=false;
-  w.onopen=()=>{ok=true;fails=0;lastRx=Date.now();setAir(null);checkUpdate();sj({type:'join',role:'publisher',room:ROOM(),id:TID,code:$('code').value.trim()});plog('ws-open',{fails:fails});
+  w.onopen=()=>{ok=true;fails=0;lastRx=Date.now();obsHere=false;setAir(null);checkUpdate();sj({type:'join',role:'publisher',room:ROOM(),id:TID,code:CODE()});plog('ws-open',{fails:fails,net:NETMODE()});
     if(!devSent){devSent=true;plog('device',{ua:String(navigator.userAgent||'').slice(0,120),cores:navigator.hardwareConcurrency||0,ram:navigator.deviceMemory||0})}   /* modèle du téléphone, pour comprendre les différences entre appareils */reportSet();pill('En attente d\'OBS','wait');msg('Connecté au PC. Ouvrez la source dans OBS.')};
   w.onclose=e=>{if(w!==ws)return;if(running){setAir(null);plog('ws-close',{code:e.code})}
-    if(e.code===4003&&running){$('go').click();msg('Code d\'appairage manquant ou incorrect. Saisissez celui de la fenêtre TPR Live (Réglages).');alertBox('Code d\'appairage incorrect.');openSet();return}
+    if(e.code===4003&&running){$('go').click();msg('Code d\'appairage manquant ou incorrect. Saisissez celui '+(NETMODE()==='internet'?'du serveur Internet':'de la fenêtre TPR Live')+' (Réglages).');alertBox('Code d\'appairage incorrect.');openSet();return}
     /* caméra déjà prise par un AUTRE téléphone : on n'écrase pas son direct, on attend un peu puis on abandonne */
     if(e.code===4001&&running){if(++busy>8){$('go').click();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}
       pill('Caméra occupée…','wait');msg('Cette caméra est déjà utilisée par un autre téléphone. Nouvelle tentative…');setTimeout(connect,3000);return}
-    if(e.code===4000&&running){$('go').click();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}if(running){if(!ok&&++fails%3===0)discover();if(!pc||pc.connectionState!=='connected'){pill('Reconnexion…','wait');msg('Connexion au PC perdue. Nouvelle tentative…')}setTimeout(connect,1000)}};
+    /* relais Internet : le PC n'est pas relié (4010), ne répond pas (4011) ou le relais est plein (1013) → on réessaie calmement, sans harceler le relais */
+    if((e.code===4010||e.code===4011||e.code===1013)&&running){pill('PC injoignable','wait');msg(e.code===1013?'Le relais Internet est occupé. Nouvelle tentative…':'Le PC de l\'église n\'est pas relié au relais Internet. Vérifiez que TPR Live est ouvert sur le PC et qu\'il a Internet. Nouvelle tentative…');setTimeout(connect,5000);return}
+    if(e.code===4000&&running){$('go').click();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}if(running){if(!ok&&++fails%3===0&&NETMODE()==='local')discover();if(!pc||pc.connectionState!=='connected'){pill('Reconnexion…','wait');msg('Connexion au PC perdue. Nouvelle tentative…')}setTimeout(connect,1000)}};
   w.onmessage=async e=>{lastRx=Date.now();let m;try{m=JSON.parse(e.data)}catch{return}
     try{await onMsg(m)}catch{
       /* négociation vidéo en échec : on le dit et on recommence, au lieu de rester « connecté » sans image */
@@ -374,19 +455,31 @@ async function onMsg(m){
     if(m.kind==='wifi5'){noticeTxt='Demande du PC : passez ce téléphone sur le Wi-Fi 5 GHz'+(typeof m.net5==='string'&&m.net5?' (réseau « '+m.net5.slice(0,32)+' »)':'')+(dev.freq>0&&dev.freq<3000?' (il est sur le 2,4 GHz'+(dev.ssid?', réseau '+dev.ssid:'')+')':'')+'. Réglages Android, Wi-Fi, choisissez le réseau '+(typeof m.net5==='string'&&m.net5?'« '+m.net5.slice(0,32)+' »':'5 GHz')+', puis revenez ici.';
       noticeUntil=Date.now()+120000;dismissed='';alertBox(noticeTxt);clearTimeout(noticeT);noticeT=setTimeout(()=>{noticeTxt='';noticeUntil=0;alertBox('')},120500);try{navigator.vibrate&&navigator.vibrate([300,150,300,150,300])}catch{}plog('notice',{kind:'wifi5'})}
     return}
+  if(m.type==='ice'){ICE=cleanIce(m.iceServers);plog('ice',{n:ICE.length});return}   /* serveurs STUN/TURN du serveur relais (mode Internet) : reçus avant toute négociation */
   if(m.type==='busy'||m.type==='denied')return;busy=0;
-  if(m.type==='viewer-joined'){if(m.keep&&pc&&pc.connectionState==='connected')return;await offer()}
+  if(m.type==='viewer-joined'){obsHere=true;
+    /* OBS revient alors que la vidéo n'a jamais cessé d'arriver chez lui (seule sa liaison de contrôle avait sauté) : rien à renégocier */
+    if(m.keep&&pc&&pc.connectionState==='connected'){document.body.classList.add('live');livePill();msg('');return}
+    /* caméra coupée ou en reprise : une liaison neuve n'aurait aucune image à envoyer (et chaque nouvelle liaison repart avec une rafale de débit).
+       On attend la reprise de la caméra, qui refera la négociation. */
+    const vt=stream&&stream.getVideoTracks()[0];
+    if(recBusy||!vt||vt.readyState!=='live'){pendingOffer=true;plog('offer-wait');return}
+    await offer()}
   else if(m.type==='answer'&&pc)await pc.setRemoteDescription({type:'answer',sdp:tune(m.sdp)});
   else if(m.type==='candidate'&&pc)pc.addIceCandidate(m.candidate).catch(()=>{});
   else if(m.type==='onair')setAir(m.value)
   else if(m.type==='set')applySet(m.set).catch(()=>{})
-  else if(m.type==='viewer-left'){plog('obs-left');if(pc)pc.close();document.body.classList.remove('live');setAir(false);pill('En attente d\'OBS','wait');msg('OBS s\'est déconnecté.')}
+  else if(m.type==='viewer-left'){plog('obs-left');obsHere=false;   /* la liaison vidéo n'est PAS fermée : si OBS revient avec la sienne intacte, rien n'est renégocié ; sinon elle tombera d'elle-même */
+    document.body.classList.remove('live');setAir(false);pill('En attente d\'OBS','wait');msg('OBS s\'est déconnecté.')}
 }
-/* Évite que l'estimation de débit de Chrome ne démarre bas et ne fasse chuter la qualité : on impose un départ élevé et un plancher
-   (paramètres lus par l'encodeur dans la réponse d'OBS). En cas de doute, la description d'origine est conservée. */
+/* Départ et plancher du débit (paramètres lus par l'encodeur dans la réponse d'OBS).
+   Plancher bas (10 % du maximum) : sur un Wi-Fi faible, un plancher élevé force le téléphone à envoyer plus que le réseau n'en passe (file d'attente, pertes, image figée).
+   Départ : 80 % du dernier débit qui passait bien, sinon la moitié du maximum (3 Mb/s au plus) : jamais une rafale à pleine puissance sur une liaison neuve.
+   Le débit monte ensuite tout seul jusqu'au maximum si le réseau suit. En cas de doute, la description d'origine est conservée. */
 function tune(sdp){
   try{
-    const mx=Math.round(BR[$('q').value]/1000),x='x-google-min-bitrate='+Math.round(mx*.35)+';x-google-start-bitrate='+Math.round(mx*.8)+';x-google-max-bitrate='+mx;
+    const mx=Math.round(BR[$('q').value]/1000),mn=Math.max(150,Math.round(mx*.1)),st=Math.min(mx,Math.max(mn,goodKbps>0?Math.round(goodKbps*.8):Math.min(3000,Math.round(mx*.5)))),
+      x='x-google-min-bitrate='+mn+';x-google-start-bitrate='+st+';x-google-max-bitrate='+mx;
     const L=sdp.split('\r\n');let a=L.findIndex(l=>l.startsWith('m=video'));if(a<0)return sdp;
     let b=L.findIndex((l,i)=>i>a&&l.startsWith('m='));if(b<0)b=L.length;
     const pts=[];for(let i=a;i<b;i++){const m=/^a=rtpmap:(\d+) (H264|VP8|VP9|AV1)\//i.exec(L[i]);if(m)pts.push(m[1])}
@@ -409,90 +502,131 @@ function hwWarn(v){
   if(typeof v.battery==='number'&&v.battery<=20&&v.charging===false)return 'Batterie faible ('+v.battery+' %) et téléphone non branché : branchez-le maintenant.';
   return '';
 }
+let offFail=0,tConn=0;   /* offFail : échecs de liaison de suite, l'attente avant un nouvel essai double (1 s, 2 s, 4 s, 8 s) au lieu de marteler un réseau qui ne répond pas ; tConn : instant où la liaison actuelle s'est établie */
 async function offer(){
-  plog('offer');last=null;   /* nouvelle liaison : les compteurs repartent de zéro, sans quoi le premier débit mesuré serait négatif */
-  if(pc)pc.close();pc=new RTCPeerConnection({iceServers:[]});
+  plog('offer',{lv:lvl,ice:ICE.length});last=null;encPrev=null;rttMin=0;   /* nouvelle liaison : les compteurs repartent de zéro, sans quoi le premier débit mesuré serait négatif */
+  if(pc)pc.close();pc=new RTCPeerConnection({iceServers:ICE});
   pc.onicecandidate=e=>e.candidate&&sj({type:'candidate',candidate:e.candidate});
   pc.onconnectionstatechange=()=>{const s=pc.connectionState;plog('pc-'+s);
-    if(s==='connected'){document.body.classList.add('live');livePill();msg('');t0=t0||Date.now()}
-    else if(s==='failed'||s==='disconnected'){document.body.classList.remove('live');pill('Reconnexion…','wait');clearTimeout(rt);
-      rt=setTimeout(()=>{if(running&&pc&&pc.connectionState!=='connected')offer()},s==='failed'?1000:8000)}};
+    if(s==='connected'){offFail=0;tConn=Date.now();document.body.classList.add('live');livePill();msg('');t0=t0||Date.now()}
+    else if(s==='failed'||s==='disconnected'){document.body.classList.remove('live');clearTimeout(rt);
+      if(!obsHere){pill('En attente d\'OBS','wait');return}   /* personne à qui renégocier : on attend qu'OBS revienne (le PC nous le dira) */
+      pill('Reconnexion…','wait');
+      rt=setTimeout(()=>{if(running&&obsHere&&pc&&pc.connectionState!=='connected')offer()},s==='failed'?Math.min(1000*Math.pow(2,offFail++),8000):8000)}};
   (outS||stream).getTracks().forEach(t=>pc.addTrack(t,outS||stream));
   const tr=pc.getTransceivers().find(t=>t.sender.track&&t.sender.track.kind==='video'),s=tr.sender,p=s.getParameters();
   if(!p.encodings||!p.encodings.length)p.encodings=[{}];
-  p.encodings[0].maxBitrate=BR[$('q').value];p.encodings[0].maxFramerate=30;p.encodings[0].priority='high';p.encodings[0].networkPriority='high';
-  p.degradationPreference=$('prio').value==='sharp'?'maintain-resolution':'maintain-framerate';   /* netteté : on laisse sauter des images plutôt que de baisser la définition */
-  lvl=0;okSince=0;netBad=0;upWait=15000;lastUp=0;p.encodings[0].scaleResolutionDownBy=1;
+  /* Le palier de qualité atteint est conservé d'une liaison à l'autre : une liaison neuve ne repart pas à pleine puissance sur un réseau qui vient de montrer ses limites. */
+  lvl=Math.min(lvl,lvMax());const e0=p.encodings[0];
+  e0.maxBitrate=Math.round(BR[$('q').value]*LV[lvl].b);e0.maxFramerate=fpsCap();e0.scaleResolutionDownBy=LV[lvl].f;e0.priority='high';e0.networkPriority='high';
+  const dg=PRIO_DEG[$('prio').value];if(dg)p.degradationPreference=dg;else delete p.degradationPreference;   /* netteté : on laisse sauter des images plutôt que de baisser la définition ; auto : le navigateur choisit */
+  okSince=0;netBad=0;lastAdapt=Date.now();
   await s.setParameters(p).catch(()=>{});
   const pref=$('codec').value;
   if(pref!=='auto'){try{const all=RTCRtpSender.getCapabilities('video').codecs,w=pref==='h264'?/h264/i:/vp8/i;
     tr.setCodecPreferences([...all.filter(c=>w.test(c.mimeType)),...all.filter(c=>!w.test(c.mimeType))])}catch{}}
   const o=await pc.createOffer();await pc.setLocalDescription(o);sj({type:'offer',sdp:o.sdp});
 }
-function diagnose(fps,lim,loss,h){
+function diagnose(fps,lim,loss,h,rttBad){
   if(lim==='cpu')return 'Le téléphone est surchargé. Choisissez 480p ou la compression H.264 dans les réglages, et laissez-le refroidir.';
-  if(lim==='bandwidth'||loss>.03)return 'Le réseau est instable. Rapprochez-vous du routeur (Wi-Fi 5 GHz) ou utilisez le partage de connexion USB.';
+  if(lim==='bandwidth'||loss>.03||rttBad)return NETMODE()==='internet'?'La connexion Internet est instable. Passez sur un Wi-Fi 5 GHz ou changez de place (4G).':'Le réseau est instable. Rapprochez-vous du routeur (Wi-Fi 5 GHz) ou utilisez le partage de connexion USB.';
   if(fps&&fps<24)return 'La caméra ne fournit que '+Math.round(fps)+' images par seconde : la lumière est insuffisante. Éclairez la scène ou activez « Image fluide de nuit » dans les Réglages.';
   if(h&&peakH&&h<peakH/LV[lvl].f*.75)return 'Qualité réduite à '+h+'p (au départ : '+peakH+'p) : le réseau ou le processeur du téléphone est limité.';
   return '';
 }
-/* Qualité adaptative : si le réseau ou le processeur du téléphone n'arrive pas à suivre, on baisse la résolution et le débit AVANT que l'image ne rame ; on remonte tout seul quand ça va mieux. */
-const LV=[{f:1,b:1},{f:1.33,b:.75},{f:1.5,b:.6}];   /* jamais en dessous de ~480p : une image floue est pire qu'une image un peu moins fluide */
+/* Qualité adaptative : si le réseau ou le processeur du téléphone n'arrive pas à suivre, on baisse la résolution et le débit AVANT que l'image ne rame ; on remonte tout seul quand ça va mieux.
+   f = réduction de la définition, b = part du débit maximal, r = images/s (appliqué seulement en mode « Automatique »).
+   Les paliers 3 et 4 sont un dernier recours (une image un peu floue vaut mieux qu'une image figée) : ils ne servent qu'après plusieurs paliers de trop sur un réseau ou un processeur qui ne suit vraiment pas. */
+const LV=[{f:1,b:1,r:30},{f:1.33,b:.75,r:30},{f:1.5,b:.55,r:30},{f:1.5,b:.35,r:24},{f:2,b:.2,r:20}];
+const lvMax=()=>$('prio').value==='sharp'?0:LV.length-1;   /* netteté : aucun palier */
+const fpsCap=()=>$('prio').value==='auto'?LV[lvl].r:30;   /* fluidité : jamais moins de 30 images/s ; netteté : c'est le navigateur qui saute des images */
 async function setLevel(n){
-  if(!pc)return;lvl=n;plog('level',{n:n});
+  if(!pc)return;const o=lvl;lvl=n;plog('level',{n:n,from:o});
+  if(n>o&&goodKbps)goodKbps=Math.round(goodKbps*.75);   /* la prochaine liaison ne repart pas du débit qui vient de poser problème */
   const sd=pc.getSenders().find(x=>x.track&&x.track.kind==='video');if(!sd)return;
   const p=sd.getParameters();if(!p.encodings||!p.encodings.length)return;
-  p.encodings[0].maxBitrate=BR[$('q').value]*LV[n].b;p.encodings[0].scaleResolutionDownBy=LV[n].f;
+  p.encodings[0].maxBitrate=Math.round(BR[$('q').value]*LV[n].b);p.encodings[0].scaleResolutionDownBy=LV[n].f;p.encodings[0].maxFramerate=fpsCap();
   await sd.setParameters(p).catch(()=>{});
 }
-/* net = vrai problème de réseau ou de processeur (pas la lumière faible, pas une simple estimation prudente de débit).
-   Descente : 5 secondes de vrai problème. Remontée : après un calme prolongé ; si ça redescend aussitôt, on attend de plus en plus longtemps (plus d'yo-yo). */
-function adapt(net,nb,now){
-  if($('prio').value==='sharp')return;   /* mode netteté : la définition et le débit ne sont jamais réduits */
-  if(!pc||pc.connectionState!=='connected'||now-lastAdapt<10000)return;
-  if(nb>=5&&lvl<LV.length-1){if(now-lastUp<60000)upWait=Math.min(upWait*2,120000);lastAdapt=now;okSince=0;setLevel(lvl+1);return}
+/* net = vrai problème de réseau ou de processeur (pas la lumière faible, pas une simple estimation prudente de débit) ; severe = pertes ou retard très forts (compte double).
+   Descente : 5 secondes de vrai problème (3 si grave). Remontée : après un calme prolongé ; si ça redescend aussitôt, on attend de plus en plus longtemps (plus d'yo-yo). */
+function adapt(net,nb,now,severe){
+  const top=lvMax();
+  if(!pc||pc.connectionState!=='connected')return;
+  if(lvl>top){lastAdapt=now;okSince=0;setLevel(top);return}   /* mode netteté choisi en cours de route : retour immédiat à la pleine qualité */
+  if(top===0||now-lastAdapt<(severe?6000:10000))return;
+  if(nb>=5&&lvl<top){if(now-lastUp<60000)upWait=Math.min(upWait*2,120000);lastAdapt=now;okSince=0;netBad=0;setLevel(lvl+1);return}
   if(!net){okSince=okSince||now;
     if(lvl>0&&now-okSince>upWait){lastAdapt=now;lastUp=now;okSince=0;setLevel(lvl-1)}
     else if(lvl===0&&now-okSince>300000)upWait=15000}
   else okSince=0;
 }
-setInterval(async()=>{
-  if(!pc||pc.connectionState!=='connected')return;
-  const r=await pc.getStats();let o,rtt,rin,msrc;const codecs={};
-  r.forEach(x=>{if(x.type==='outbound-rtp'&&x.kind==='video')o=x;else if(x.type==='candidate-pair'&&x.nominated)rtt=x.currentRoundTripTime;else if(x.type==='codec')codecs[x.id]=x;else if(x.type==='remote-inbound-rtp'&&x.kind==='video')rin=x;else if(x.type==='media-source'&&x.kind==='video')msrc=x});   /* media-source : images réellement fournies par la caméra, avant l'encodage */
-  if(!o)return;const now=Date.now(),kbps=last?Math.max(0,Math.round((o.bytesSent-last.b)*8/(now-last.t))):0;last={b:o.bytesSent,t:now};
+let statsBusy=false;
+async function statsTick(){
+  const r=await pc.getStats();let o,rtt,rin,msrc,cp;const codecs={},cands={};
+  r.forEach(x=>{if(x.type==='outbound-rtp'&&x.kind==='video')o=x;else if(x.type==='candidate-pair'&&x.nominated){cp=x;rtt=x.currentRoundTripTime}else if(x.type==='codec')codecs[x.id]=x;else if(x.type==='remote-inbound-rtp'&&x.kind==='video')rin=x;else if(x.type==='media-source'&&x.kind==='video')msrc=x;else if(x.type==='local-candidate'||x.type==='remote-candidate')cands[x.id]=x});   /* media-source : images réellement fournies par la caméra, avant l'encodage */
+  if(!o)return;const now=Date.now(),kbps=last?Math.max(0,Math.round((o.bytesSent-last.b)*8/Math.max(1,now-last.t))):0;last={b:o.bytesSent,t:now};
   const fps=o.framesPerSecond||0,cd=codecs[o.codecId];
+  /* temps moyen d'encodage d'une image (ms) : sur un encodeur logiciel, au-delà de ~26 ms pour 30 images/s le processeur ne suit plus (avec l'encodeur matériel, ce temps mesure surtout un délai, pas une charge) */
+  let encms=null;if(encPrev&&typeof o.totalEncodeTime==='number'&&o.framesEncoded>encPrev.n)encms=Math.round((o.totalEncodeTime-encPrev.t)*1000/(o.framesEncoded-encPrev.n));
+  encPrev={n:o.framesEncoded||0,t:o.totalEncodeTime||0};
+  const lc=cp&&cands[cp.localCandidateId],rc=cp&&cands[cp.remoteCandidateId],route=lc?((lc.candidateType==='relay'||(rc&&rc.candidateType==='relay'))?'relay':String(lc.candidateType||'')):'';   /* chemin réel : direct (host), à travers le routeur (srflx) ou par un relais (relay) */
   $('c2').textContent=(o.frameWidth||'?')+'×'+(o.frameHeight||'?')+' à '+Math.round(fps)+' i/s';
   $('c3').textContent=(kbps/1000).toFixed(1)+' Mb/s';
   $('c4').textContent=cd?cd.mimeType.replace('video/',''):'';
   $('c5').textContent=rtt?Math.round(rtt*1000)+' ms':'';
   const s=Math.floor((now-t0)/1000),pad=n=>String(n).padStart(2,'0');
   $('clock').textContent=pad(Math.floor(s/3600))+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60);
-  /* Pendant les 15 premières secondes le débit monte : la limitation « bandwidth » est normale, ne pas alarmer */
+  /* Pendant les 15 premières secondes d'une liaison le débit monte : la limitation « bandwidth » est normale, ne pas alarmer */
   const hh=o.frameHeight||0;if(hh>peakH)peakH=hh;
-  const d=(t0&&now-t0<15000)?'':diagnose(fps,o.qualityLimitationReason,rin?rin.fractionLost||0:0,hh);
-  const warm=t0&&now-t0<15000,lim=o.qualityLimitationReason,lossF=rin?rin.fractionLost||0:0,rttMs=rtt?rtt*1000:0;
-  const net=!warm&&(lim==='cpu'||lossF>.03||(lim==='bandwidth'&&(rttMs>150||lossF>.01)));
-  netBad=net?netBad+1:0;
+  const warm=tConn&&now-tConn<15000,lim=o.qualityLimitationReason,lossF=rin?rin.fractionLost||0:0,rttMs=rtt?rtt*1000:(rin&&rin.roundTripTime?rin.roundTripTime*1000:0);
+  if(rttMs>0&&(!rttMin||rttMs<rttMin))rttMin=rttMs;
+  const sw=o.powerEfficientEncoder===false||/openh264|libvpx|libaom|software/i.test(o.encoderImplementation||''),
+    cpu=lim==='cpu'||(sw&&encms!==null&&encms>26),
+    rttHigh=rttMs>Math.max(150,rttMin*3+80),   /* le retard monte avant les pertes : une file d'attente se remplit dans le routeur */
+    rttBad=rttMs>Math.max(300,rttMin*5+100),
+    net=!warm&&(cpu||lossF>.03||rttBad||(lim==='bandwidth'&&(rttHigh||lossF>.01))),
+    severe=!warm&&(lossF>.08||rttMs>Math.max(600,rttMin*8));
+  netBad=net?netBad+(severe?2:1):0;
+  const d=warm?'':diagnose(fps,cpu?'cpu':lim,lossF,hh,rttBad);
+  /* Caméra < 20 images/s (pénombre : elle allonge son temps de pose) : « Image fluide de nuit » s'active toute seule, une fois, puis on note si cela a servi */
+  const cf=msrc&&msrc.framesPerSecond?msrc.framesPerSecond:null;
+  lowFps=(!warm&&cf!==null&&cf<20&&!cpu)?lowFps+1:0;
+  if(lowFps>=8&&!fluidTried&&$('fluid').value==='off'&&stream){fluidTried=fluidAuto=true;lowFps=0;fluidWait=now;plog('fluid-auto',{cfps:Math.round(cf)});const vt=stream.getVideoTracks()[0];if(vt)lowLight(vt,capsCur).catch(()=>{})}
+  if(fluidWait&&now-fluidWait>20000){plog('fluid-auto-result',{cfps:cf===null?null:Math.round(cf)});fluidWait=0}
+  /* Processeur surchargé 8 s de suite : mode économique automatique (interface sans flou ni animation, aperçu en pause) */
+  cpuSec=cpu?cpuSec+1:0;
+  if(cpuSec>=8&&!liteAuto&&$('lite').value==='auto'){liteAuto=true;applyLite()}
   zeroFps=(!warm&&fps===0)?zeroFps+1:0;if(zeroFps>=8){zeroFps=0;scheduleRecover(0)}   /* plus aucune image depuis 8 s : caméra figée, on la rouvre */
+  /* Débit qui passe bien (moyenne lissée) : sert de point de départ à la prochaine liaison */
+  const ref=o.targetBitrate>0?o.targetBitrate/1000:kbps;
+  if(!net&&!warm&&fps>=20&&lossF<.01&&ref>200)goodKbps=goodKbps?Math.round(goodKbps*.9+ref*.1):Math.round(ref);
   const hw=hwWarn(dev);
-  bad=d?bad+1:0;adapt(net,netBad,now);
+  bad=d?bad+1:0;adapt(net,netBad,now,severe);
   if(bad>=3)alertBox(d);else if(hw)alertBox(hw);else if(!d){alertBox('');$('diag').textContent='Tout va bien : '+Math.round(fps)+' images par seconde, '+(kbps/1000).toFixed(1)+' Mb/s.'}
   /* envoi des mesures au PC (affichées dans la fenêtre TPR Live) */
   if(tick++%2===0){try{dev=JSON.parse(window.TPRNative&&TPRNative.status?TPRNative.status():'{}')}catch{dev={}}}
+  applyDim();
   sj({type:'stats',cam:+$('cam').value,res:(o.frameWidth||0)+'×'+(o.frameHeight||0),fps:Math.round(fps),mbps:+(kbps/1000).toFixed(2),codec:cd?cd.mimeType.replace('video/',''):'',
-    rtt:rtt?Math.round(rtt*1000):null,limit:o.qualityLimitationReason||'none',loss:+(((rin&&rin.fractionLost)||0)*100).toFixed(1),level:d?(bad>=3?'bad':'warn'):hw?'warn':'ok',diag:d||hw,thermal:dev.thermal,sec:s,muted:muted,q:+$('q').value,
-    cfps:msrc&&msrc.framesPerSecond?Math.round(msrc.framesPerSecond):null,rssi:dev.rssi,link:dev.link,freq:dev.freq,ssid:dev.ssid,battery:dev.battery,charging:dev.charging});
+    rtt:rtt?Math.round(rtt*1000):null,limit:o.qualityLimitationReason||'none',loss:+(lossF*100).toFixed(1),level:d?(bad>=3?'bad':'warn'):hw?'warn':'ok',diag:d||hw,thermal:dev.thermal,sec:s,muted:muted,q:+$('q').value,
+    cfps:cf===null?null:Math.round(cf),rssi:dev.rssi,link:dev.link,freq:dev.freq,ssid:dev.ssid,battery:dev.battery,charging:dev.charging,
+    lv:lvl,enc:String(o.encoderImplementation||'').slice(0,40),pe:typeof o.powerEfficientEncoder==='boolean'?o.powerEfficientEncoder:undefined,encms:encms===null?undefined:encms,
+    nack:o.nackCount||0,pli:o.pliCount||0,lite:lite,route:route||undefined,net:NETMODE()});
+}
+setInterval(async()=>{
+  if(!pc||pc.connectionState!=='connected'||statsBusy)return;
+  statsBusy=true;try{await statsTick()}catch{}finally{statsBusy=false}   /* jamais deux mesures en même temps : sur un téléphone chargé, getStats() peut dépasser une seconde */
 },1000);
 /* Service Android au premier plan pendant le direct (l'application ne sera ni gelée ni tuée en arrière-plan). Absent des anciens APK : sans effet. */
 const keepAlive=on=>{try{window.TPRNative&&TPRNative.keepAlive&&TPRNative.keepAlive(on)}catch{}};
 $('go').onclick=async()=>{
   if(running){keepAlive(false);running=false;clearTimeout(rt);clearInterval(mt);ws&&ws.close();pc&&pc.close();pc=null;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;wl&&wl.release();an=null;gn=null;outS=null;t0=last=null;bad=0;busy=0;peakH=0;lvl=0;netBad=0;ac&&ac.close();ac=null;document.body.classList.remove('nocam','ui');
+    goodKbps=rttMin=lowFps=cpuSec=fluidWait=offFail=tConn=okSince=lastUp=0;upWait=15000;encPrev=null;fluidTried=fluidAuto=liteAuto=pendingOffer=false;clearTimeout(uiT);
     document.body.classList.remove('live','run','cam','wait','onair');setAir(null);$('v').srcObject=null;$('go').style.setProperty('--lv',0);$('go').setAttribute('aria-label','Démarrer le direct');$('gol').textContent='Démarrer';pill('Hors ligne');alertBox('');msg('Direct terminé.');$('clock').textContent='00:00:00';
-    $('c2').textContent=$('c3').textContent=$('c4').textContent=$('c5').textContent='';return}
-  if(!$('addr').value.trim()){openSet();discover();return}
+    $('c2').textContent=$('c3').textContent=$('c4').textContent=$('c5').textContent='';applyLite();applyDim();return}
+  if(!ADDR()){msg(NETMODE()==='internet'?'Saisissez l\'adresse du serveur Internet dans les réglages.':'Saisissez l\'adresse du PC dans les réglages.');openSet();if(NETMODE()==='local')discover();return}
   if(!navigator.mediaDevices){msg('Caméra bloquée par le navigateur. Utilisez l\'application TPR Live (APK).');return}
-  try{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}await cam();running=true;keepAlive(true);document.body.classList.add('run');showUI();$('go').setAttribute('aria-label','Terminer le direct');$('gol').textContent='Terminer';pill('Connexion…','wait');msg('Connexion au PC…');
+  try{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}await cam();running=true;keepAlive(true);document.body.classList.add('run');showUI();$('go').setAttribute('aria-label','Terminer le direct');$('gol').textContent='Terminer';pill('Connexion…','wait');msg(NETMODE()==='internet'?'Connexion au serveur…':'Connexion au PC…');
     try{wl=await navigator.wakeLock.request('screen')}catch{}connect()}
   catch(e){msg('Caméra ou micro refusé. Autorisez-les dans les réglages du téléphone. ('+e.name+')')}
 };
@@ -513,11 +647,11 @@ function setZoom(v){
   v=Math.min(z.max,Math.max(z.min,v));$('zoom').value=v;
   t.applyConstraints({advanced:[{zoom:v},...EXTRA]}).catch(()=>{});reportSetSoon()}
 async function applyPrio(){
-  const sharp=$('prio').value==='sharp',vt=stream&&stream.getVideoTracks()[0];
-  try{if(vt)vt.contentHint=sharp?'detail':'motion'}catch{}
+  const pr=$('prio').value,vt=stream&&stream.getVideoTracks()[0];
+  try{if(vt)vt.contentHint=PRIO_HINT[pr]||''}catch{}
   const sd=pc&&pc.getSenders().find(x=>x.track&&x.track.kind==='video');
-  if(sd){const p=sd.getParameters();if(p.encodings&&p.encodings.length){p.degradationPreference=sharp?'maintain-resolution':'maintain-framerate';await sd.setParameters(p).catch(()=>{})}}
-  if(sharp&&lvl>0)await setLevel(0)   /* mode netteté : on rend tout de suite la définition et le débit */
+  if(sd){const p=sd.getParameters();if(p.encodings&&p.encodings.length){const dg=PRIO_DEG[pr];if(dg)p.degradationPreference=dg;else delete p.degradationPreference;p.encodings[0].maxFramerate=fpsCap();await sd.setParameters(p).catch(()=>{})}}
+  if(pr==='sharp'&&lvl>0)await setLevel(0)   /* mode netteté : on rend tout de suite la définition et le débit */
 }
 /* Rouvre la caméra (nouvelle définition) en gardant flash et zoom ; avec reneg, renégocie aussi la liaison (nouveau débit maximal / codec). */
 async function restartCam(reneg){
@@ -544,7 +678,8 @@ async function applyChangesNow(keys){
   for(const k of keys){
     if(k==='q'){camR=true;reneg=true}
     else if(k==='codec')reneg=true;
-    else if(k==='fluid'){if($('fluid').value==='off')camR=true;else{const vt=stream.getVideoTracks()[0];if(vt)await lowLight(vt,capsCur)}}
+    else if(k==='fluid'){fluidAuto=false;fluidTried=true;   /* choix de la personne : l'activation automatique ne reprend pas la main */
+      if($('fluid').value==='off')camR=true;else{const vt=stream.getVideoTracks()[0];if(vt)await lowLight(vt,capsCur)}}
     else if(k==='prio')await applyPrio();
   }
   if(camR)await restartCam(reneg);else if(reneg&&pc)await offer();
@@ -554,7 +689,8 @@ async function applyChangesNow(keys){
 async function applySet(s){
   if(!s||typeof s!=='object')return;
   const ch=[],pick=(k,ok)=>{if(ok.includes(s[k])&&String(s[k])!==$(k).value){$(k).value=String(s[k]);localStorage[k]=$(k).value;ch.push(k)}};
-  pick('q',[480,720,1080]);pick('codec',['auto','h264','vp8']);pick('prio',['sharp','fluid']);pick('fluid',['off','on','max']);
+  pick('q',[480,720,1080]);pick('codec',['auto','h264','vp8']);pick('prio',['auto','sharp','fluid']);pick('fluid',['off','on','max']);pick('lite',['auto','on','off']);
+  if(ch.includes('lite')){applyLite();applyDim()}   /* mode économique : pas de redémarrage de la caméra, seulement l'interface */
   if(Number.isInteger(s.mvol)&&s.mvol>=0&&s.mvol<=100){$('mvol').value=s.mvol;localStorage.mvol=$('mvol').value;$('mvo').textContent=$('mvol').value;applyGain()}
   if(typeof s.muted==='boolean'&&s.muted!==muted)setMuted(s.muted);
   if(typeof s.torch==='boolean')await setTorch(s.torch);
@@ -564,7 +700,7 @@ async function applySet(s){
 /* Rapport au PC : valeurs réellement en vigueur + ce que la caméra sait faire (flash, zoom). Un ancien APK n'envoie rien : le PC le sait. */
 function reportSet(){
   const z=capsCur&&capsCur.zoom;
-  sj({type:'settings',q:+$('q').value,codec:$('codec').value,prio:$('prio').value,fluid:$('fluid').value,mvol:Math.round(+$('mvol').value),muted,
+  sj({type:'settings',q:+$('q').value,codec:$('codec').value,prio:$('prio').value,fluid:$('fluid').value,lite:$('lite').value,mvol:Math.round(+$('mvol').value),muted,
     torch:$('torch').classList.contains('on'),zoom:z?+$('zoom').value:undefined,ctorch:!!(capsCur&&capsCur.torch),
     zmin:z?z.min:undefined,zmax:z?z.max:undefined,zstep:z?(z.step||.1):undefined})
 }
@@ -614,9 +750,9 @@ async function checkUpdate(manual){
     return{v:(j.tag_name||'').replace(/^v/,''),sha:m?m[1].toLowerCase():'',url:a&&a.browser_download_url}}catch{return{err:'injoignable (pas d\'Internet ?)'}}};
   try{
     /* 1) auprès du PC (fonctionne sans Internet : le PC se met à jour seul, puis fournit l'APK au téléphone) */
-    const base=$('addr').value.trim().replace(/^wss?:\/\//,'').replace(/\/ws$/,'');
+    const base=NETMODE()==='internet'?'':$('addr').value.trim().replace(/^wss?:\/\//,'').replace(/\/ws$/,'');
     let pc=null,pcErr='';
-    if(!base)pcErr='adresse du PC non saisie';
+    if(!base)pcErr=NETMODE()==='internet'?'non consulté (mode Internet : la mise à jour passe par GitHub)':'adresse du PC non saisie';
     else{try{const r=await fetch('http://'+base+'/apk-version.json',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(j&&j.version)pc=j;else pcErr='le PC ne propose aucune version'}catch{pcErr='le PC ne répond pas (ou n\'a pas de version de l\'application à proposer)'}}
     const g=await gh();
     if(pc&&gtv(pc.version,VERSION)){
@@ -654,20 +790,30 @@ setInterval(()=>{if(!running)checkUpdate()},5*60*1000);   /* le PC se met à jou
 try{if(window.TPRNative&&TPRNative.appInfo){const a=JSON.parse(TPRNative.appInfo()||'{}');if(a.versionName)$('ver').textContent+=' · installée : '+a.versionName+' (code '+a.versionCode+')'+(a.signer?' · clé '+a.signer:'')}}catch{}
 
 /* Commandes : visibles au démarrage, puis elles se cachent seules ; toucher l'écran les fait revenir ou disparaître */
-function showUI(){document.body.classList.add('ui');clearTimeout(uiT);uiT=setTimeout(()=>document.body.classList.remove('ui'),4500)}
-$('stage').addEventListener('pointerdown',()=>{if(!running)return;document.body.classList.contains('ui')?(clearTimeout(uiT),document.body.classList.remove('ui')):showUI()});
+function hideUI(){clearTimeout(uiT);document.body.classList.remove('ui');applyPreview();applyDim()}
+function showUI(){document.body.classList.add('ui');clearTimeout(uiT);applyPreview();applyDim();uiT=setTimeout(hideUI,4500)}   /* mode économique : l'aperçu se rallume et l'écran reprend sa luminosité tant que les commandes sont visibles */
+$('stage').addEventListener('pointerdown',()=>{if(!running)return;document.body.classList.contains('ui')?hideUI():showUI()});
 $('dock').addEventListener('pointerdown',()=>{if(running)showUI()});
 $('zoomwrap').addEventListener('pointerdown',e=>{e.stopPropagation();showUI()});
 
-/* Écran d'attente : la vidéo tourne tant que la caméra n'est pas lancée ou ne fournit plus d'image */
+/* Écran d'attente : la vidéo tourne tant que la caméra n'est pas lancée ou ne fournit plus d'image.
+   En pause, une vidéo garde pourtant son décodeur et ses images en mémoire : en mode économique, on la décharge pendant le direct et on la recharge quand l'écran d'attente revient. */
 function setNocam(on){document.body.classList.toggle('nocam',!!on&&running)}
-let wasShown=null;
+function waitUnload(){
+  const w=$('wait');if(!w||!waitLoaded)return;waitLoaded=false;
+  try{w.pause();w.querySelectorAll('source').forEach(x=>{x.dataset.src=x.getAttribute('src')||x.dataset.src||'';x.removeAttribute('src')});w.load()}catch{}
+}
+function waitLoad(){
+  const w=$('wait');if(!w||waitLoaded)return;waitLoaded=true;
+  try{w.querySelectorAll('source').forEach(x=>{if(x.dataset.src)x.setAttribute('src',x.dataset.src)});w.load()}catch{}
+}
 function updateWait(){
   const b=document.body.classList,dead=b.contains('nocam'),show=!b.contains('cam')||dead,wv=$('wait');
   $('wtd').textContent=new Date().toLocaleString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'});
   $('wtt').textContent=!running?'Prêt à démarrer':dead?'Caméra indisponible':'Démarrage de la caméra…';
   $('wts').textContent=!running?'Touchez le bouton rouge pour lancer le direct.':dead?'Vérifiez qu\'aucune autre application n\'utilise la caméra.':'Veuillez patienter…';
-  if(show!==wasShown){wasShown=show;if(show)wv.play().catch(()=>{});else wv.pause()}
+  if(show!==wasShown){wasShown=show;if(show){waitLoad();wv.play().catch(()=>{})}else{wv.pause();if(lite)waitUnload()}}
 }
 setInterval(updateWait,1000);updateWait();
+applyLite();applyDim();   /* état de départ du mode économique (téléphone modeste : actif d'emblée) */
 </script>

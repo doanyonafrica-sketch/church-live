@@ -18,6 +18,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.BridgeActivity;
@@ -52,7 +53,8 @@ import org.json.JSONObject;
    3) Retrouve automatiquement le PC sur le réseau (Wi-Fi ou partage USB).
    4) Télécharge la mise à jour de l'APK, vérifie sa signature et sa version, puis l'installe par PackageInstaller (Android donne alors la VRAIE raison d'un échec).
    5) Liste les réseaux Wi-Fi visibles (le PC les propose dans une liste à choisir).
-   6) Service au premier plan (LiveService) pendant le direct : Android ne gèle ni ne tue l'application. */
+   6) Service au premier plan (LiveService) pendant le direct : Android ne gèle ni ne tue l'application.
+   7) Écran sombre pendant un long direct (dim) : moins de chaleur, donc moins de ralentissements. */
 public class MainActivity extends BridgeActivity {
     private WifiManager.WifiLock wifiLock;
     private static final String ACT_INSTALL = "africa.doanyon.churchlive.INSTALL_RESULT";
@@ -375,6 +377,24 @@ public class MainActivity extends BridgeActivity {
                 }
             } catch (Throwable ignored) {
             }
+        }
+
+        /* Écran sombre pendant un long direct (commandes cachées, téléphone sur batterie) : le rétroéclairage est une grande source de chaleur, et un téléphone qui chauffe
+           ralentit. Seule la luminosité de cette fenêtre change (aucune autorisation, aucun réglage du téléphone) ; true = minimum, false = luminosité normale du téléphone.
+           Si Android refuse, rien ne change pour le direct. */
+        @JavascriptInterface
+        public void dim(final boolean on) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        WindowManager.LayoutParams lp = getWindow().getAttributes();
+                        lp.screenBrightness = on ? 0.02f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                        getWindow().setAttributes(lp);
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
         }
 
         /* Version installée, code de version et empreinte de la clé de signature (pour comprendre un refus de mise à jour) */

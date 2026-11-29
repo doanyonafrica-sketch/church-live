@@ -1,0 +1,5 @@
+# {$DOMAIN} est lu dans le fichier .env. Caddy obtient tout seul le certificat https gratuit.
+# Le nom de domaine doit déjà pointer vers l'adresse IP de ce serveur.
+{$DOMAIN} {
+	reverse_proxy hub:8080
+}

@@ -1,0 +1,50 @@
+# Relais Internet de TPR Live : 3 petits programmes.
+#   hub    : relie le téléphone au PC (aucune image ne passe ici, aucune donnée n'est gardée)
+#   caddy  : met le hub derrière https:// avec un certificat gratuit, obtenu et renouvelé tout seul
+#   coturn : relais TURN, utilisé pour la vidéo seulement quand le chemin direct est impossible
+# Les valeurs viennent du fichier .env créé par install.sh.
+services:
+  hub:
+    build: .
+    restart: unless-stopped
+    environment:
+      HUB_SECRET: ${HUB_SECRET:?lancez install.sh}
+      TURN_SECRET: ${TURN_SECRET:?lancez install.sh}
+      TURN_HOST: ${DOMAIN:?lancez install.sh}
+      TRUST_PROXY: "1"
+      PORT: "8080"
+    # aucun port publié : seul Caddy (même réseau Docker) peut joindre le hub
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:?lancez install.sh}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [hub]
+
+  coturn:
+    image: coturn/coturn:4.6-alpine
+    restart: unless-stopped
+    network_mode: host          # coturn a besoin de ses vrais ports UDP
+    volumes:
+      - ./turnserver.conf:/etc/coturn/turnserver.conf:ro
+    command:
+      - "-c"
+      - "/etc/coturn/turnserver.conf"
+      - "--log-file=stdout"
+      - "--realm=${DOMAIN}"
+      - "--external-ip=${PUBLIC_IP:?lancez install.sh}"
+      - "--static-auth-secret=${TURN_SECRET}"
+
+volumes:
+  caddy_data:
+  caddy_config:

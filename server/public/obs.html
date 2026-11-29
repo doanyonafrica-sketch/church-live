@@ -33,12 +33,40 @@ const P=new URLSearchParams(location.search),room=P.get('room')||'main';
 /* Tampon anti-saccades (ms). 0 = latence minimale mais l'image saccade au moindre aléa du Wi-Fi.
    250 ms par défaut : en situation réelle (Wi-Fi chargé) 100 ms était trop juste. Modifiable : obs.html?delay=150 (plus réactif) ou ?delay=400 (plus fluide).
    ?vol=0.6 : volume du son reçu (0 à 1, 1 par défaut).
+   ?adapt=0 : tampon fixe. Par défaut le tampon choisi sert de base et grossit tout seul (jusqu'à +0,5 s) quand l'image saccade, puis redescend après une minute de calme :
+   une émission à sens unique supporte sans souci un demi-seconde de plus, une image qui saccade se voit.
    ?code=123456 : seulement si cette page tourne sur un autre appareil que le PC (le PC lui-même n'a pas besoin de code). */
-const DELAY=Math.max(0,+(P.get('delay')||250)),CODE=P.get('code')||'',VOL=P.has('vol')?Math.min(1,Math.max(0,+P.get('vol')||0)):1;
+const DELAY=Math.max(0,+(P.get('delay')||250)),CODE=P.get('code')||'',VOL=P.has('vol')?Math.min(1,Math.max(0,+P.get('vol')||0)):1,ADAPT=P.get('adapt')!=='0';
 v.volume=VOL;
 const MYID=Math.random().toString(36).slice(2)+Date.now().toString(36);   /* identifie cette page : un rechargement n'est pas un « autre appareil » */
 const note=t=>{msg.textContent=t;msg.style.display=t?'block':'none'};
 let ws,pc,q=Promise.resolve(),prev;
+/* Serveurs STUN/TURN : le PC les donne seulement quand le téléphone arrive par Internet (en Wi-Fi local la liste reste vide : aucune recherche externe) */
+let ICE=[];
+function cleanIce(l){
+  const out=[];if(!Array.isArray(l))return out;
+  for(const s of l.slice(0,6)){
+    if(!s||typeof s!=='object')continue;
+    const u=(Array.isArray(s.urls)?s.urls:[s.urls]).filter(x=>typeof x==='string'&&/^(stun|turn|turns):[\w.\-:\[\]%]+(\?transport=(udp|tcp))?$/i.test(x)&&x.length<200).slice(0,6);
+    if(!u.length)continue;
+    const o={urls:u};
+    if(typeof s.username==='string'&&s.username.length<200)o.username=s.username;
+    if(typeof s.credential==='string'&&s.credential.length<200)o.credential=s.credential;
+    out.push(o)}
+  return out}
+/* Tampon adaptatif : paliers ajoutés au tampon de base. Trois secondes gênantes sur dix (images abandonnées, gels, paquets perdus) = un palier de plus (au plus un toutes les 10 s) ;
+   une minute sans gêne = un palier de moins. Plus de tampon = plus de temps pour que le téléphone renvoie les paquets perdus. */
+const JT_UP=[0,150,300,500];
+let jtLevel=0,jtHold=0,jtCalm=0,jtHist=[];
+const jtNow=()=>DELAY+JT_UP[jtLevel];
+function applyJt(){if(!pc)return;for(const r of pc.getReceivers()){try{r.jitterBufferTarget=jtNow()}catch{}try{r.playoutDelayHint=jtNow()/1000}catch{}}}
+function adaptJt(sick){
+  if(!ADAPT)return;
+  jtHist.push(sick?1:0);if(jtHist.length>10)jtHist.shift();
+  jtCalm=sick?0:jtCalm+1;const now=Date.now();
+  if(jtLevel<JT_UP.length-1&&jtHist.reduce((a,b)=>a+b,0)>=3&&now-jtHold>10000){jtLevel++;jtHold=now;jtHist=[];olog('jitter-up',{target:jtNow()});applyJt()}
+  else if(jtLevel>0&&jtCalm>=60&&now-jtHold>10000){jtLevel--;jtHold=now;jtCalm=0;olog('jitter-down',{target:jtNow()});applyJt()}
+}
 /* Journal : événements envoyés au PC (journal du direct) */
 const LB=[];
 function olog(ev,d){LB.push({ev,d,ts:Date.now()});if(LB.length>200)LB.shift()}   /* mis en attente seulement : l'envoi se fait par la minuterie de 3 s, jamais au milieu d'une négociation vidéo */
@@ -58,7 +86,7 @@ try{if(window.obsstudio)window.obsstudio.onActiveChange=a=>{srcActive=!!a;air()}
 
 /* ───── Écran d'attente ───── */
 const camName=room==='main'?'la caméra':'la caméra '+room.replace(/^cam/,'');
-let flowing=false,everFlowed=false,frozen=0,lastN=0,wmode=null,since=Date.now(),hideT;
+let flowing=false,everFlowed=false,frozen=0,lastN=0,wmode=null,since=Date.now(),hideT,phoneLeft=0;   /* phoneLeft : instant où le PC a annoncé que le téléphone a quitté (liaison de contrôle coupée) ; la vidéo, elle, peut continuer */
 const resetFlow=()=>{flowing=false;everFlowed=false;frozen=0;lastN=0;prev=null};
 function wstate(){
   if(!pc)return 'wait';
@@ -66,7 +94,16 @@ function wstate(){
   return flowing?'':(everFlowed?'frozen':'load');
 }
 const pad=n=>String(n).padStart(2,'0');
+/* Ferme la liaison vidéo et revient à l'écran d'attente */
+function dropPc(){phoneLeft=0;if(pc){try{pc.close()}catch{}}pc=null;v.srcObject=null;resetFlow();act();render()}
 function render(){
+  /* Le PC annonce « téléphone parti » dès que sa liaison de contrôle est coupée plus de 4 s : sur un Wi-Fi faible c'est fréquent, alors que la vidéo (autre chemin)
+     continue d'arriver. On ne ferme donc rien tant que l'image avance ; si elle s'arrête, on ferme au bout de 8 s. */
+  if(phoneLeft){
+    const age=Date.now()-phoneLeft;
+    if(isLive()&&flowing){if(age>15000)phoneLeft=0}
+    else if(age>8000){olog('phone-left-close');dropPc();return}
+  }
   const st=wstate();
   if(st!==wmode){
     wmode=st;since=Date.now();olog('screen-'+(st||'live'));
@@ -83,18 +120,19 @@ setInterval(render,500);render();
 
 async function handle(m){
   if(m.type==='no-phone'){noPhone=true;return}   /* aucun téléphone : inutile de redemander tant qu'il n'a pas rappelé */
-  if(m.type==='offer'){noPhone=false;askGap=8000;
+  if(m.type==='ice'){ICE=cleanIce(m.iceServers);olog('ice',{n:ICE.length});return}
+  if(m.type==='offer'){noPhone=false;phoneLeft=0;stuckSince=0;   /* askGap n'est PAS remis à 8 s ici : seule une image qui avance le remet à zéro (sinon, sur une liaison qui n'aboutit pas, une nouvelle demande toutes les 10 s) */
     if(pc)pc.close();
     resetFlow();
-    pc=new RTCPeerConnection({iceServers:[]});
+    pc=new RTCPeerConnection({iceServers:ICE});
     pc.onconnectionstatechange=()=>{olog('pc-'+pc.connectionState);act();render()};
-    pc.ontrack=e=>{try{e.receiver.jitterBufferTarget=DELAY}catch{}try{e.receiver.playoutDelayHint=DELAY/1000}catch{}if(v.srcObject!==e.streams[0])v.srcObject=e.streams[0]};
+    pc.ontrack=e=>{try{e.receiver.jitterBufferTarget=jtNow()}catch{}try{e.receiver.playoutDelayHint=jtNow()/1000}catch{}if(v.srcObject!==e.streams[0])v.srcObject=e.streams[0]};
     pc.onicecandidate=e=>e.candidate&&sj({type:'candidate',candidate:e.candidate});
     await pc.setRemoteDescription({type:'offer',sdp:m.sdp});
     const a=await pc.createAnswer();await pc.setLocalDescription(a);sj({type:'answer',sdp:a.sdp});
     render();
   }else if(m.type==='candidate'&&pc){pc.addIceCandidate(m.candidate).catch(()=>{});}
-  else if(m.type==='publisher-left'){olog('phone-left');if(pc)pc.close();pc=null;v.srcObject=null;resetFlow();act();render()}
+  else if(m.type==='publisher-left'){olog('phone-left');if(pc&&isLive()&&flowing){phoneLeft=Date.now();render()}else dropPc()}
 }
 function connect(){
   const w=ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws');
@@ -133,9 +171,10 @@ setInterval(async()=>{
   const n=i.framesDecoded||0;
   if(n>lastN){flowing=true;everFlowed=true;frozen=0}else if(++frozen>=2)flowing=false;
   lastN=n;
-  const dropped=prev?i.framesDropped-prev.framesDropped:0,lost=prev?i.packetsLost-prev.packetsLost:0,
+  const dropped=prev?i.framesDropped-prev.framesDropped:0,lost=prev?i.packetsLost-prev.packetsLost:0,fz=prev&&typeof i.freezeCount==='number'?Math.max(0,i.freezeCount-(prev.freezeCount||0)):0,
   jb=i.jitterBufferEmittedCount?Math.round(i.jitterBufferDelay/i.jitterBufferEmittedCount*1000):0,jit=Math.round((i.jitter||0)*1000),fps=Math.round(i.framesPerSecond||0);
-  sj({type:'vstats',res:(i.frameWidth||0)+'×'+(i.frameHeight||0),fps,dropped,lost,jitter:jit,buf:jb});
-  if(P.get('debug'))dbg.textContent='Reçu : '+i.frameWidth+'x'+i.frameHeight+' à '+fps+' i/s\nImages perdues par OBS : '+dropped+' /s\nPaquets perdus : '+i.packetsLost+'\nTampon : '+jb+' ms   Gigue : '+jit+' ms';
+  if(flowing&&prev)adaptJt(fz>0||dropped>2||lost>3);
+  sj({type:'vstats',res:(i.frameWidth||0)+'×'+(i.frameHeight||0),fps,dropped,lost,jitter:jit,buf:jb,jt:jtNow(),fz});
+  if(P.get('debug'))dbg.textContent='Reçu : '+i.frameWidth+'x'+i.frameHeight+' à '+fps+' i/s\nImages perdues par OBS : '+dropped+' /s\nPaquets perdus : '+i.packetsLost+'\nTampon : '+jb+' ms (cible '+jtNow()+' ms)   Gigue : '+jit+' ms';
   prev=i;render()},1000);
 </script>

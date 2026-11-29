@@ -147,9 +147,9 @@ dialog{border-color:rgba(232,196,122,.28);background:linear-gradient(#0c333a,#07
 #batalert[hidden]{display:none}
 #wifialert{margin:0 0 16px;padding:14px 18px;border-radius:14px;border:1px solid var(--warn);background:rgba(242,194,96,.12)}
 #netset{margin:0 0 16px;color:var(--mute);font-size:14px}
-#netset label{display:block;margin-bottom:6px}
-#netset .nrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#netset input{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.2);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit;flex:1;min-width:14em;max-width:26em}
+#netset label,#hubset label{display:block;margin:10px 0 6px}
+#netset .nrow,#hubset .nrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#netset input,#hubset input{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.2);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit;flex:1;min-width:14em;max-width:26em}
 #netlist{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}#netlist[hidden]{display:none}
 #netlist button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--text);font:inherit;cursor:pointer;min-width:9em}
 #netlist button b{font-weight:600;font-size:15px;overflow-wrap:anywhere}#netlist button span{font-size:12px;color:var(--mute)}
@@ -157,6 +157,7 @@ dialog{border-color:rgba(232,196,122,.28);background:linear-gradient(#0c333a,#07
 #netlist button[aria-pressed=true]{background:var(--gold);color:#1a1204;border-color:var(--gold)}#netlist button[aria-pressed=true] span{color:#3b2c0a}
 #netlist button:focus-visible{outline:2px solid var(--warn);outline-offset:2px}
 #netmsg{display:block;margin-top:4px;min-height:18px;line-height:1.4}
+#hstate{margin:10px 0 4px;line-height:1.4}#hstate.ok{color:var(--ok,#7bd88f)}#hstate.err{color:var(--warn)}#hubset .acts{justify-content:flex-start;margin-top:10px}
 #wifialert[hidden]{display:none}#wifialert b{font:600 18px var(--serif);display:block;margin-bottom:6px}
 #wifialert .wr{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:6px 0;font-size:15px}
 #wifialert small{display:block;margin-top:6px;color:var(--text);font-size:13px;line-height:1.4}
@@ -236,6 +237,16 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <div class="card"><h2>Réseau Wi-Fi 5 GHz</h2><div id="netset"><label for="net5">Réseau Wi-Fi 5 GHz, proposé aux téléphones en cas de problème</label>
 <div class="nrow"><input id="net5" maxlength="32" placeholder="Choisissez dans la liste (ou saisissez le nom)" autocomplete="off"><button class="btn" id="netscan" type="button">Rechercher les réseaux</button></div>
 <div id="netlist" role="group" aria-label="Réseaux Wi-Fi trouvés" hidden></div><small id="netmsg" role="status"></small></div>
+</div>
+<div class="card" id="hubcard"><h2>Internet (relais)</h2>
+<p class="hint">Option pour un téléphone dont le Wi-Fi de l'église est trop chargé : la vidéo passe alors par un petit serveur sur Internet. Le guide « GUIDE-INTERNET » explique l'installation, une seule fois. Le Wi-Fi reste le mode normal.</p>
+<div id="hubset"><label for="hurl">Adresse du relais</label>
+<div class="nrow"><input id="hurl" maxlength="200" placeholder="wss://live.votre-domaine.org" autocomplete="off" spellcheck="false"></div>
+<label for="hsec">Secret du relais</label>
+<div class="nrow"><input id="hsec" type="password" maxlength="200" placeholder="Laisser vide pour garder l'actuel" autocomplete="off" spellcheck="false"><button class="btn" id="hsave" type="button">Enregistrer</button></div>
+<p id="hstate" role="status"></p>
+<div id="hcodebox" hidden><p>À saisir sur le téléphone : Réglages, « Type de connexion » = Internet, puis ces deux champs. Ce code est différent de celui du Wi-Fi.</p><div class="addr"><span class="nm">Adresse</span><code id="hadr"></code><button data-c="hadr">Copier</button></div><div class="addr"><span class="nm">Code</span><code id="hcode"></code><button data-c="hcode">Copier</button></div>
+<div class="acts"><button class="btn sec2" id="hnew" type="button">Changer le code</button><button class="btn sec2" id="hoff" type="button">Désactiver Internet</button></div></div></div>
 </div>
 <div class="card"><div class="sec"><h2>Démarrage</h2><ol><li>Ajoutez la Source Navigateur dans OBS avec l'adresse ci-dessus.</li><li>Sur le téléphone, saisissez l'adresse du PC puis touchez le bouton rouge.</li><li>Le téléphone passe en EN DIRECT quand OBS reçoit l'image.</li></ol></div>
 </div>
@@ -377,7 +388,9 @@ function statHtml(x,st,vs){
       +kv('Latence réseau',st.rtt!=null?st.rtt+' ms':'—',st.rtt>150?'bad2':st.rtt>60?'warn2':'')+kv('Paquets perdus',st.loss+' %',st.loss>3?'bad2':st.loss>1?'warn2':'')
       +kv('Signal Wi-Fi',sig(st.rssi),st.rssi!=null&&st.rssi<-75?'warn2':'')+kv('Vitesse de liaison',st.link?st.link+' Mb/s':'—')
       +kv('Réseau Wi-Fi',(x.wifi&&x.wifi.band?x.wifi.band+' GHz':'bande inconnue')+(x.wifi&&x.wifi.ssid?' · '+esc(x.wifi.ssid):''),x.wifi&&x.wifi.band==='2,4'?'warn2':'')
-      +kv('Micro',st.muted?'Coupé':'Actif',st.muted?'warn2':'')+kv('Limité par',LIM[st.limit]||st.limit,st.limit&&st.limit!=='none'?'warn2':'')+'</div>';
+      +kv('Micro',st.muted?'Coupé':'Actif',st.muted?'warn2':'')+kv('Limité par',LIM[st.limit]||st.limit,st.limit&&st.limit!=='none'?'warn2':'')
+      +(st.lv!=null?kv('Qualité automatique',st.lv===0?'Pleine qualité':'Palier '+st.lv+' sur 4',st.lv>=3?'warn2':''):'')+(st.lite!=null?kv('Mode économique',st.lite?'Actif':'Non'):'')
+      +(st.net?kv('Réseau utilisé',(st.net==='internet'?'Internet':'Wi-Fi local')+(st.route?' · '+(st.route==='relay'?'via le relais':st.route==='srflx'?'direct (Internet)':'direct'):'')):'')+(st.enc?kv('Encodeur',st.enc+(st.pe?' (matériel)':' (logiciel)'),st.pe===false?'warn2':''):'')+'</div>';
     if(st.diag)t+='<p class="dg">'+esc(st.diag)+'</p>'}
   if(vs)t+='<div class="sub"><span>Ce que reçoit OBS</span><div class="kv">'+kv('Image reçue',vs.res+' à '+vs.fps+' i/s')+kv('Paquets perdus',vs.lost+' /s',vs.lost>0?'warn2':'')
     +kv('Images perdues',vs.dropped+' /s',vs.dropped>0?'warn2':'')+kv('Gigue',vs.jitter+' ms',vs.jitter>30?'warn2':'')+kv('Tampon',vs.buf+' ms')+'</div></div>';
@@ -387,7 +400,8 @@ function statHtml(x,st,vs){
 const RS_HTML='<details class="rs acc"><summary>Régler ce téléphone depuis le PC</summary>'
   +'<p class="rsnote"></p><div class="rsg" hidden>'
   +'<label class="f"><span>Qualité de l\'image</span><select data-k="q"><option value="480">Économique (480p)</option><option value="720">HD (720p)</option><option value="1080">Full HD (1080p)</option></select></label>'
-  +'<label class="f"><span>Priorité</span><select data-k="prio"><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select></label>'
+  +'<label class="f"><span>Priorité</span><select data-k="prio"><option value="auto">Automatique (recommandé)</option><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select></label>'
+  +'<label class="f"><span>Mode économique</span><select data-k="lite"><option value="auto">Automatique</option><option value="on">Toujours (téléphone faible)</option><option value="off">Jamais</option></select></label>'
   +'<label class="f"><span>Image fluide de nuit</span><select data-k="fluid"><option value="off">Normal</option><option value="on">Priorité fluidité</option><option value="max">Fluidité maximale (image plus sombre)</option></select></label>'
   +'<label class="f"><span>Compression vidéo</span><select data-k="codec"><option value="auto">Automatique</option><option value="h264">H.264 (soulage le téléphone)</option><option value="vp8">VP8</option></select></label>'
   +'<label class="f"><span>Volume du micro : <output data-o="mvol"></output> %</span><input type="range" min="0" max="100" step="5" data-k="mvol"></label>'
@@ -396,7 +410,7 @@ const RS_HTML='<details class="rs acc"><summary>Régler ce téléphone depuis le
   +'<label class="f" data-cap="zoom" hidden><span>Zoom : <output data-o="zoom"></output></span><input type="range" min="1" max="1" step=".1" data-k="zoom"></label>'
   +'</div><p class="rsmsg" role="status" aria-live="polite"></p>'
   +'<p class="hint">Qualité et compression coupent l\'image une ou deux secondes ; le reste est immédiat. Les mêmes réglages restent disponibles sur le téléphone : le dernier changement fait foi.</p></details>';
-const KEYS=['q','prio','fluid','codec','mvol','muted','torch','zoom'];
+const KEYS=['q','prio','lite','fluid','codec','mvol','muted','torch','zoom'];
 function updSettings(room,el,x){
   const F=FORCE[room]||new Set(),S=x.settings&&x.settings.age<10000?x.settings:null,d=el.querySelector('.rs');d.hidden=!x.publisher;
   const g=d.querySelector('.rsg'),note=d.querySelector('.rsnote'),m=d.querySelector('.rsmsg'),now=Date.now();
@@ -591,6 +605,25 @@ $('netscan').onclick=async()=>{
     m.textContent=nets.length?(nets.length+(nets.length>1?' réseaux trouvés':' réseau trouvé')+(j.source==='phone'?' par le téléphone':' par le PC')+'. Touchez le vôtre.'):(j.note||'Aucun réseau trouvé. Vous pouvez saisir le nom à la main.')}
   catch(e){m.textContent='Recherche impossible : '+(e&&e.message||'erreur de communication')+'. Vous pouvez saisir le nom à la main.'}
   b.disabled=false;b.textContent='Rechercher les réseaux'};
+/* Internet (relais) : ces appels ne sont acceptés que depuis le PC lui-même (fenêtre TPR Live). */
+let hubArm=null;
+async function hubCall(method,body){const o={method,headers:{}};if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}return await (await fetch('/api/hub',o)).json()}
+function hubShow(j){
+  const st=j.state||'off',h=$('hstate');
+  h.textContent=!j.configured?'Pas encore configuré. Saisissez l\'adresse et le secret donnés à l\'installation du relais.':st==='connected'?'Relié au relais'+(j.phones?' · '+j.phones+' téléphone'+(j.phones>1?'s':'')+' par Internet':'')+'.':st==='error'?'Impossible de se relier au relais : '+(j.error||'erreur')+'.':'Connexion au relais…';
+  h.className=j.configured&&st==='connected'?'ok':st==='error'?'err':'';
+  if(j.configured&&document.activeElement!==$('hurl')&&!$('hurl').value)$('hurl').value=j.url||'';
+  $('hcodebox').hidden=!j.configured;$('hcode').textContent=j.code||'';$('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
+async function hubLoad(){try{hubShow(await hubCall('GET'))}catch{}}
+$('hsave').onclick=async()=>{const b=$('hsave');b.disabled=true;
+  try{const j=await hubCall('POST',{url:$('hurl').value.trim(),secret:$('hsec').value.trim()});if(j.ok){$('hsec').value='';hubShow(j)}else{$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}
+  catch{$('hstate').textContent='Erreur de communication avec le PC.';$('hstate').className='err'}b.disabled=false};
+/* actions qui dérangent les téléphones : on demande de toucher deux fois */
+function hubTwice(id,ask,run){const b=$(id),txt=b.textContent;b.onclick=async()=>{if(hubArm!==id){hubArm=id;b.textContent=ask;setTimeout(()=>{if(hubArm===id){hubArm=null;b.textContent=txt}},5000);return}
+  hubArm=null;b.textContent=txt;b.disabled=true;try{const j=await run();if(j&&j.ok)hubShow(j);else if(j){$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}catch{}b.disabled=false}}
+hubTwice('hnew','Confirmer : les téléphones devront saisir le nouveau code',()=>fetch('/api/hub/code',{method:'POST'}).then(r=>r.json()));
+hubTwice('hoff','Confirmer : désactiver Internet',async()=>{const j=await hubCall('DELETE');if(j.ok)$('hurl').value='';return j});
+hubLoad();setInterval(()=>{if(!$('link').hidden)hubLoad()},3000);
 document.addEventListener('click',()=>{try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch{}},{once:true});
 document.addEventListener('click',async e=>{
   const dx=e.target.closest&&e.target.closest('[data-dismiss]');if(dx){const b=$(dx.dataset.dismiss);DISM[b.id]=b._h;b.hidden=true;return}

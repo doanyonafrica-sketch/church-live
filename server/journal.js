@@ -234,6 +234,12 @@ function summarizeSession(ev,L){
       L.push('   Wi-Fi : signal le plus faible '+N(mn(col('rssi')))+' dBm   |   vitesse de liaison moyenne '+N(r1(avg(col('link'))))+' Mb/s (minimum '+N(mn(col('link')))+')'+(()=>{const f=col('freq');if(!f.length)return '';const a=Math.round(f.filter(x=>x<3000).length/f.length*100);return '   |   bande : '+(a===100?'2,4 GHz':a===0?'5 GHz':'2,4 GHz '+a+' % / 5 GHz '+(100-a)+' %')})()+'   |   batterie : minimum '+N(mn(col('battery')))+' %   |   chauffe max : '+N(mx(col('thermal'))));
       const lim={};for(const s of ps)if(s.limit&&s.limit!=='none')lim[s.limit]=(lim[s.limit]||0)+1;
       const ls=Object.entries(lim).map(([k,v])=>k+' '+v*10+' s').join(', ');if(ls)L.push('   Qualité limitée par : '+ls);
+      /* adaptation automatique de l'application (paliers de qualité, mode économique, route de la vidéo, encodeur) */
+      {const lv=col('lv');if(lv.length){const h={};for(const v of lv)h[v]=(h[v]||0)+1;L.push('   Qualité automatique : '+Object.entries(h).sort((a,b)=>a[0]-b[0]).map(([k,v])=>'palier '+k+' '+fmtDur(v*10)).join(', ')+'   (palier 0 = pleine qualité)')}
+       const by=k=>{const h={};for(const s of ps)if(typeof s[k]==='string'&&s[k])h[s[k]]=(h[s[k]]||0)+1;return Object.entries(h).sort((a,b)=>b[1]-a[1]).map(([x,v])=>x+' '+Math.round(v/ps.length*100)+' %').join(', ')};
+       const bits=[],lt=ps.filter(s=>s.lite===true).length;if(by('net'))bits.push('réseau : '+by('net'));if(by('route'))bits.push('route de la vidéo : '+by('route'));if(by('enc'))bits.push('encodeur : '+by('enc'));if(lt)bits.push('mode économique : '+fmtDur(lt*10));
+       const fz=col('vfz'),jt=col('vjt');if(fz.length&&mx(fz)>0)bits.push('gels d\'image vus par OBS : '+mx(fz));if(jt.length&&mx(jt)>0)bits.push('tampon d\'OBS monté jusqu\'à '+mx(jt)+' ms');
+       if(bits.length)L.push('   '+bits.join('   |   '))}
       const bad=ps.filter(s=>s.level==='bad').length*10;if(bad)L.push('   Temps en alerte « mauvais » : '+fmtDur(bad));
       const wl={};for(const s of ps){const b=typeof s.freq==='number'?(s.freq<3000?'2,4 GHz':'5 GHz'):'bande inconnue',k=(s.ssid?'« '+s.ssid+' » ':'')+b;wl[k]=(wl[k]||0)+1}
       L.push('   Wi-Fi utilisé : '+Object.entries(wl).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' ('+Math.round(v/ps.length*100)+' % du temps)').join(' ; ')+(ps.some(s=>s.ssid)?'':'   (nom du réseau non lisible : Android ne le donne qu\'avec l\'autorisation de localisation)'));
@@ -300,11 +306,13 @@ function staticChecks(info){
   info=info||{};const out=[],num=x=>typeof x==='number'&&isFinite(x);
   const C=(key,name,status,detail,advice)=>out.push({key,name,status,detail,advice:advice||''});
   /* mémoire (valeur approchée donnée par le téléphone : 2, 4 ou 8 Go) */
-  if(num(info.ram))C('ram','Mémoire',info.ram>=4?'ok':info.ram>=2?'warn':'fail','environ '+info.ram+' Go (le téléphone de référence en a 4)',
-    info.ram>=4?'':info.ram>=2?'Mémoire juste : redémarrez le téléphone avant le culte, fermez toutes les autres applications et, si l\'image saccade, baissez la qualité à 480p.':'Mémoire trop faible pour un direct fluide : gardez ce téléphone en secours et utilisez un téléphone de 4 Go de mémoire ou plus.');
+  /* La mémoire et la version d'Android ne CONDAMNENT plus un téléphone : seule la mesure réelle (images/s, latence, pertes) peut dire « non apte ».
+     Beaucoup de téléphones à 2 Go diffusent très bien depuis que l'application s'adapte toute seule (mode économique, qualité automatique). */
+  if(num(info.ram))C('ram','Mémoire',info.ram>=4?'ok':'warn','environ '+info.ram+' Go (le téléphone de référence en a 4)',
+    info.ram>=4?'':info.ram>=2?'Mémoire juste : redémarrez le téléphone avant le culte et fermez les autres applications. L\'application passe toute seule en mode économique si besoin.':'Mémoire faible : fermez toutes les autres applications. L\'application passe toute seule en mode économique ; si l\'image saccade quand même, gardez ce téléphone en secours.');
   /* version d'Android */
   const am=/Android (\d+)/.exec(info.ua||''),av=am?+am[1]:null;
-  if(av!=null)C('android','Version d\'Android',av>=10?'ok':av===9?'warn':'fail','Android '+av+' (le téléphone de référence : Android 10)',av>=10?'':'Mettez Android à jour si une mise à jour existe ; sinon utilisez un téléphone plus récent.');
+  if(av!=null)C('android','Version d\'Android',av>=10?'ok':'warn','Android '+av+' (le téléphone de référence : Android 10)',av>=10?'':'Un Android plus récent aide, mais ce n\'est pas bloquant : c\'est la mesure en direct qui décide.');
   /* alimentation : en direct, la batterie du téléphone de référence perdait environ 40 % par heure */
   const b=num(info.battery)?info.battery:null;
   if(info.charging===true)C('plug','Alimentation','ok','branché'+(b!=null?' ('+b+' %)':''),'');

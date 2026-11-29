@@ -1,0 +1,10 @@
+{
+ "name": "tpr-live-relay",
+ "version": "1.0.0",
+ "private": true,
+ "description": "Relais Internet de TPR Live : relie un téléphone au PC de l'église quand le Wi-Fi local ne suffit pas",
+ "main": "hub.js",
+ "scripts": { "start": "node hub.js" },
+ "engines": { "node": ">=18" },
+ "dependencies": { "ws": "^8.18.0" }
+}

@@ -7,23 +7,23 @@ assert(a>0&&b>a,'repères du code de mise à jour introuvables');
 const code=html.slice(a,b);
 const SHA1='a'.repeat(64),SHA2='b'.repeat(64);
 
-function make({version,pc,gh,addr='192.168.1.10:3000',native=true}){
+function make({version,pc,gh,addr='192.168.1.10:3000',native=true,mode='local'}){
   const els={};const mk=id=>els[id]||(els[id]={id,textContent:'',children:[],style:{},href:'',appendChild(c){this.children.push(c);c.parent=this},append(...x){x.forEach(y=>this.children.push(y))},
     removeAttribute(k){delete this[k]},remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this)},
     querySelector(sel){return this.children.find(c=>sel==='a'?c.tag==='a':sel==='.uf'?c.className==='uf':false)||null},addEventListener(){},
     value:id==='addr'?addr:'',disabled:false,dataset:{}});
-  const log=[],msgs=[],installs=[];
-  const ctx={VERSION:version,running:false,$:mk,msg:t=>msgs.push(t),plog:(ev,d)=>log.push([ev,d]),setInterval(){},setTimeout(){return 0},clearTimeout(){},navigator:{},
+  const log=[],msgs=[],installs=[],fetched=[];
+  const ctx={VERSION:version,running:false,$:mk,NETMODE:()=>mode,msg:t=>msgs.push(t),plog:(ev,d)=>log.push([ev,d]),setInterval(){},setTimeout(){return 0},clearTimeout(){},navigator:{},
     document:{createElement:tag=>({tag,children:[],style:{},textContent:'',href:'',className:'',appendChild(c){this.children.push(c);c.parent=this},append(...x){x.forEach(y=>this.children.push(typeof y==='string'?{textContent:y}:y))},
       removeAttribute(k){delete this[k]},remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this)},querySelector(){return null}}),createTextNode:t=>({textContent:t})},
     AbortController:class{constructor(){this.signal={}}abort(){}},
     TPRNative:native?{install:(u,s)=>installs.push([u,s]),uninstallSelf(){installs.push('uninstall')}}:undefined,
-    fetch:async(u)=>{
+    fetch:async(u)=>{fetched.push(u);
       if(u.includes('apk-version.json')){if(!pc)throw new Error('réseau');return{ok:true,json:async()=>pc}}
       if(u.includes('api.github.com')){if(!gh)throw new Error('pas d\'Internet');if(gh.status)return{ok:false,status:gh.status};return{ok:true,json:async()=>({tag_name:'v'+gh.v,body:gh.sha?'sha256: '+gh.sha:'',assets:gh.url===false?[]:[{name:'church-live.apk',browser_download_url:'https://github.com/x/church-live.apk'}]})}}
       throw new Error('url inattendue '+u)}};
   ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
-  return {ctx,els,log,msgs,installs,link:()=>{const u=mk('upd');return u.children.find(c=>c.tag==='a')||null}};
+  return {ctx,els,log,msgs,installs,fetched,link:()=>{const u=mk('upd');return u.children.find(c=>c.tag==='a')||null}};
 }
 const txt=n=>(n.textContent||'')+' '+(n.children||[]).map(txt).join(' ');
 const stat=t=>(t.els.updstat||{textContent:''}).textContent;
@@ -77,6 +77,13 @@ const stat=t=>(t.els.updstat||{textContent:''}).textContent;
   assert(t.log.some(x=>x[0]==='update-failed'&&x[1].kind==='signature'),'échec noté dans le journal envoyé au PC');
   t.ctx.onTprUpdateFailed('Installation annulée.','aborted');assert.strictEqual(t.els.upd.children.filter(c=>c.className==='uf').length,1,'une seule carte à la fois');
   assert(!txt(t.els.upd.children.find(c=>c.className==='uf')).includes('Désinstaller'),'pas de bouton de désinstallation pour une simple annulation');
+
+  /* 10b) mode Internet : l'adresse saisie est celle du relais, pas celle du PC : on ne l'interroge pas, la mise à jour passe par GitHub */
+  t=make({version:'1.0.5',pc:{version:'1.0.7',sha256:SHA1},gh:{v:'1.0.7',sha:SHA1},mode:'internet'});await t.ctx.checkUpdate(true);
+  assert(!t.fetched.some(u=>u.includes('apk-version.json')),'le PC n\'est pas interrogé en mode Internet');
+  l=t.link();assert(l&&/Nouvelle version 1\.0\.7/.test(l.textContent)&&l.href==='https://github.com/x/church-live.apk','version GitHub proposée');
+  t=make({version:'1.0.7',gh:{v:'1.0.7',sha:SHA1},mode:'internet'});await t.ctx.checkUpdate(true);
+  assert(/non consulté \(mode Internet/.test(stat(t)),'le diagnostic explique pourquoi le PC n\'est pas consulté : '+stat(t));
 
   /* 11) code Android : installation par PackageInstaller, contrôle de la clé et de la version AVANT, vraie raison d'un échec */
   for(const k of['PackageInstaller.SessionParams','getPackageArchiveInfo','getApkContentsSigners','STATUS_PENDING_USER_ACTION','EXTRA_STATUS_MESSAGE','abandonSession','canRequestPackageInstalls','uninstallSelf','scanWifi','appInfo'])

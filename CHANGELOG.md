@@ -5,6 +5,12 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 ## Non publié
 
 ### Ajouts
+- **Mode Internet (relais)**, optionnel : un petit serveur (`relay/`, Docker : relais + Caddy + coturn) relie un téléphone au PC quand le Wi-Fi de l'église ne suffit pas. Code Internet séparé du code du Wi-Fi, vérifié par le relais avant de déranger le PC ; vidéo chiffrée de bout en bout (chemin direct, sinon relais TURN avec identifiants temporaires). Cadre « Internet (relais) » dans la fenêtre du PC, script `relay/install.sh` et guide `relay/GUIDE-INTERNET.md`. Test de bout en bout : `server/test/hub.js`.
+- **Qualité automatique** : 5 paliers (définition, débit, images/s) descendus quand le réseau ou le processeur souffre, remontés quand c'est calme ; priorité « Automatique » par défaut.
+- **Mode économique** (automatique sur téléphone faible ou surchargé) et **écran assombri** pendant le direct (`TPRNative.dim`).
+- **Image fluide de nuit automatique** quand la caméra tombe sous 20 images/s.
+- **OBS** : tampon d'images adaptatif ; la liaison vidéo survit à une coupure du canal de commande.
+- **Journal** : palier de qualité, mode économique, réseau, route de la vidéo, encodeur, gels d'image ; `docs/ANALYSE-JOURNAL.md` (analyse du culte du 27/11).
 - **Choix du réseau Wi-Fi dans une liste** : bouton « Rechercher les réseaux » dans la fenêtre du PC. Le PC liste les réseaux (Windows `netsh`, Linux `nmcli`), 5 GHz en premier, avec bande et signal ; sinon un téléphone en direct cherche à sa place (nouveau `TPRNative.scanWifi`). On touche son réseau au lieu de le taper. Rien n'est choisi automatiquement, le champ reste modifiable. Test : `server/test/wifiscan.js`.
 - **Mise à jour du téléphone : diagnostic** : bouton « Rechercher une mise à jour » dans les Réglages (affiche les versions du téléphone, du PC et de GitHub et la cause si rien n'est proposé : PC pas à jour, pas d'Internet, limite GitHub atteinte…), revérification automatique toutes les 5 minutes hors direct, version installée, code de version et empreinte de la clé affichés en bas des Réglages. Test : `server/test/update.js`.
 - **Installation de la mise à jour par PackageInstaller** : Android renvoie la vraie raison d'un refus (clé de signature différente, version plus ancienne, espace insuffisant, Play Protect…), affichée sur le téléphone et notée dans le journal. Contrôle de la clé et de la version **avant** l'installation ; bouton « Désinstaller TPR Live maintenant » quand la clé diffère ; ancienne méthode gardée en secours. Nouvelle permission `REQUEST_DELETE_PACKAGES`.
@@ -26,6 +32,9 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 - **Signature facultative de l'installeur Windows** (secrets `WIN_CSC_LINK` et `WIN_CSC_KEY_PASSWORD`).
 
 ### Modifications
+- **Départ doux** : plus de plancher de débit élevé ni de départ à 80 % du maximum ; le débit de départ vient de la dernière bonne connexion. Fin du « diaporama » en priorité netteté.
+- **Plus de cascade de renégociations** après une micro-coupure du Wi-Fi (reprises espacées, liaison vidéo conservée).
+- **Verdict d'aptitude** : peu de mémoire ou Android ancien deviennent de simples réserves ; seule la mesure réelle peut dire « non apte ».
 - L'APK est maintenant compilé en **release** (non débogable), aligné puis signé avec la même clé qu'avant ; la compilation contrôle la signature, l'absence de mode débogage, le service et les permissions.
 - Node 22 dans tous les workflows (Node 20 n'est plus maintenu) ; `ws` 8.23.0.
 - Le repli sur une clé de signature publique (`ALLOW_PUBLIC_KEY`) est supprimé : le dossier `mobile/signing/` n'existe plus et la clé doit rester privée.
@@ -33,4 +42,7 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 - README : section de signature unifiée (elle se contredisait), section de transition obsolète retirée, « Vérifications sur le terrain » et « Limites connues » ajoutées.
 
 ### À savoir
+- Le téléphone « non apte » du journal du 27/11 avait 4 Go de mémoire : le vrai problème était le Wi-Fi 2,4 GHz. Mettre la caméra sur le 5 GHz reste le plus gros gain.
+- Internet ne règle ni la chauffe, ni la batterie, ni la mémoire du téléphone ; il ajoute un peu de latence.
 - Android 13 et plus : l'application demande l'autorisation d'afficher les notifications au premier lancement. Refuser n'empêche pas le service de fonctionner.
+

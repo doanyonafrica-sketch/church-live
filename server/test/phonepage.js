@@ -1,0 +1,274 @@
+/* Page téléphone (phone.html) EN ENTIER : le script de la page est extrait puis exécuté dans un faux navigateur
+   (faux WebSocket, faux WebRTC, faux micro et caméra, fausse horloge). On vérifie ce dont dépend le direct sur un téléphone faible :
+   démarrage, adresse Wi-Fi ou Internet, serveurs STUN/TURN, départ doux du débit, paliers de qualité (descente, remontée, jamais de yo-yo),
+   mode netteté, activation automatique de l'image fluide, mode économique, écran sombre, reprise après coupure de la caméra. */
+const assert=require('assert'),fs=require('fs'),vm=require('vm'),path=require('path');
+const html=fs.readFileSync(path.join(__dirname,'../public/phone.html'),'utf8');
+const script=html.slice(html.lastIndexOf('<script>')+8,html.lastIndexOf('</script>'));
+assert(script.includes('async function offer()'),'script de la page introuvable');
+const tick=async(n=8)=>{for(let i=0;i<n;i++)await new Promise(r=>setImmediate(r))};
+
+function load(opt={}){
+  const b={sockets:[],pcs:[],timers:[],intervals:[],els:{},listeners:{},clock:1e12,streams:[],gum:0,cons:[],dims:[]};
+  const src=(n)=>({dataset:{},attrs:{src:n},getAttribute(k){return this.attrs[k]},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}});
+  const mkEl=id=>({id,value:'',textContent:'',style:{setProperty(k,v){this[k]=v}},dataset:{},children:[],disabled:false,open:false,srcObject:null,paused:false,attrs:{},
+    classList:{set:new Set(),add(...c){c.forEach(x=>this.set.add(x))},remove(...c){c.forEach(x=>this.set.delete(x))},toggle(c,f){const on=f===undefined?!this.set.has(c):!!f;on?this.set.add(c):this.set.delete(c);return on},contains(c){return this.set.has(c)}},
+    setAttribute(k,v){this.attrs[k]=String(v)},getAttribute(k){return k in this.attrs?this.attrs[k]:null},removeAttribute(k){delete this.attrs[k]},
+    addEventListener(){},appendChild(c){this.children.push(c);return c},append(){},remove(){},querySelector(){return null},
+    querySelectorAll(){return id==='wait'?(this.srcs=this.srcs||[src('attente.webm'),src('attente.mp4')]):[]},
+    play(){this.paused=false;return Promise.resolve()},pause(){this.paused=true},load(){},showModal(){this.open=true},close(){this.open=false},click(){return this.onclick&&this.onclick()},focus(){}});
+  const gid=id=>b.els[id]||(b.els[id]=mkEl(id)),bodyEl=mkEl('body');
+  const vt=()=>({kind:'video',readyState:'live',contentHint:'',stop(){this.readyState='ended'},
+    getCapabilities:()=>({torch:true,zoom:{min:1,max:4,step:.1},exposureMode:['continuous','manual'],exposureCompensation:{min:-2,max:2}}),applyConstraints:async c=>{b.cons.push(c)}});
+  const at=()=>({kind:'audio',readyState:'live',stop(){this.readyState='ended'}});
+  class MS{constructor(t){this.t=t||[]}getTracks(){return this.t}getVideoTracks(){return this.t.filter(x=>x.kind==='video')}getAudioTracks(){return this.t.filter(x=>x.kind==='audio')}}
+  class WS{constructor(url){this.url=url;this.readyState=0;this.sent=[];b.sockets.push(this)}
+    send(s){this.sent.push(JSON.parse(s))}close(){this.readyState=3}
+    open(){this.readyState=1;this.onopen&&this.onopen()}drop(code){this.readyState=3;this.onclose&&this.onclose({code})}
+    say(m){return this.onmessage({data:JSON.stringify(m)})}}
+  class PC{constructor(cfg){this.cfg=cfg;this.connectionState='new';this.closed=false;this.senders=[];this.stats=new Map();b.pcs.push(this)}
+    addTrack(t){const sd={track:t,p:null,getParameters(){return this.p||(this.p={encodings:[{}]})},async setParameters(p){this.p=JSON.parse(JSON.stringify(p))},async replaceTrack(x){this.track=x}};this.senders.push(sd);return sd}
+    getSenders(){return this.senders}getTransceivers(){return this.senders.map(s=>({sender:s,setCodecPreferences(c){s.codecs=c}}))}
+    async createOffer(){return{type:'offer',sdp:'v=0'}}async setLocalDescription(d){this.local=d}async setRemoteDescription(d){this.remote=d}async addIceCandidate(){}
+    close(){this.closed=true;this.connectionState='closed'}async getStats(){return this.stats}
+    connect(){this.connectionState='connected';this.onconnectionstatechange()}}
+  class AC{constructor(o){this.opts=o;b.ac=this}createMediaStreamSource(){return{connect(){}}}createBiquadFilter(){return{frequency:{},connect(){}}}createGain(){return{gain:{},connect(){}}}
+    createDynamicsCompressor(){return{threshold:{},knee:{},ratio:{},attack:{},release:{},connect(){}}}createMediaStreamDestination(){return{stream:new MS([at()])}}
+    createAnalyser(){return{frequencyBinCount:4,getByteTimeDomainData(){},connect(){}}}resume(){}close(){this.closed=true}}
+  class FDate extends Date{static now(){return b.clock}constructor(...a){a.length?super(...a):super(b.clock)}}
+  const ctx={console,JSON,Math,String,Number,Array,Object,Promise,Map,Set,Uint8Array,Error,RegExp,isFinite,parseInt,parseFloat,Date:FDate,AbortController,
+    document:{getElementById:gid,body:bodyEl,documentElement:{requestFullscreen:async()=>{}},addEventListener(){},hidden:false,visibilityState:'visible',createElement:()=>mkEl('x')},
+    navigator:{userAgent:opt.ua||'Mozilla/5.0 (Linux; Android 13; SM-A135F) Chrome/120',deviceMemory:opt.mem===undefined?4:opt.mem,hardwareConcurrency:opt.cores||8,
+      mediaDevices:{getUserMedia:async()=>{b.gum++;const s=new MS([vt(),at()]);b.streams.push(s);return s}},wakeLock:{request:async()=>({release(){}})},vibrate(){}},
+    screen:{orientation:{lock:async()=>{}}},location:Object.assign({protocol:'http:',hostname:'localhost',host:'localhost',search:''},opt.location||{}),
+    localStorage:Object.assign({},opt.ls||{}),WebSocket:WS,RTCPeerConnection:PC,RTCRtpSender:{getCapabilities:()=>({codecs:[{mimeType:'video/VP8'},{mimeType:'video/H264'}]})},AudioContext:AC,MediaStream:MS,
+    fetch:async()=>{throw new Error('hors ligne')},
+    setTimeout:(f,ms)=>{b.timers.push({f,ms});return b.timers.length},clearTimeout(){},
+    setInterval:(f,ms)=>{b.intervals.push({f,ms});return b.intervals.length},clearInterval(){},addEventListener(){},...(opt.extra||{})};
+  if(opt.native)ctx.TPRNative=opt.native(b);
+  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(script,ctx);
+  b.ctx=ctx;b.ev=code=>vm.runInContext(code,ctx);b.sock=()=>b.sockets[b.sockets.length-1];b.pc=()=>b.pcs[b.pcs.length-1];b.$=gid;b.body=bodyEl;
+  b.statsFn=b.intervals.find(i=>i.ms===1000&&String(i.f).includes('statsBusy')).f;
+  b.vsender=()=>b.pc().senders.find(x=>x.track&&x.track.kind==='video');
+  b.stats=(over={},extra={})=>{   /* ce que getStats() rend pour une liaison en bonne santé, modifiable */
+    const f=b.fake=Object.assign({bytesSent:0,framesEncoded:0,totalEncodeTime:0},b.fake||{});
+    const o=Object.assign({type:'outbound-rtp',kind:'video',id:'o',bytesSent:f.bytesSent,framesPerSecond:30,frameWidth:1280,frameHeight:720,qualityLimitationReason:'none',codecId:'cd',
+      framesEncoded:f.framesEncoded,totalEncodeTime:f.totalEncodeTime,encoderImplementation:'ExternalEncoder',powerEfficientEncoder:true,nackCount:3,pliCount:1,targetBitrate:4e6},over.o||{});
+    b.pc().stats=new Map([['o',o],['cd',{type:'codec',id:'cd',mimeType:'video/H264'}],
+      ['p',{type:'candidate-pair',id:'p',nominated:true,currentRoundTripTime:over.rtt===undefined?.01:over.rtt,localCandidateId:'l',remoteCandidateId:'r'}],
+      ['l',{type:'local-candidate',id:'l',candidateType:over.local||'host'}],['r',{type:'remote-candidate',id:'r',candidateType:over.remote||'host'}],
+      ['ri',{type:'remote-inbound-rtp',kind:'video',fractionLost:over.loss||0}],['ms',{type:'media-source',kind:'video',framesPerSecond:over.cfps===undefined?30:over.cfps}]]);
+  };
+  /* une seconde de direct : l'horloge avance, le téléphone mesure, envoie ses mesures et régule */
+  b.second=async(over={})=>{b.clock+=1000;const f=b.fake=b.fake||{bytesSent:0,framesEncoded:0,totalEncodeTime:0};
+    f.bytesSent+=Math.round((over.kbps||3500)*125);f.framesEncoded+=30;f.totalEncodeTime+=30*((over.encms||6)/1000);
+    b.stats(over);await b.statsFn();await tick(2)};
+  b.run=async(n,over)=>{for(let i=0;i<n;i++)await b.second(over)};
+  b.lastStats=()=>{const m=b.sock().sent.filter(x=>x.type==='stats');return m[m.length-1]};
+  b.start=async(addr='192.168.1.10:3000')=>{if(addr)b.$('addr').value=addr;await b.$('go').onclick();await tick();b.sock().open();return b.sock()};
+  b.connect=async()=>{const s=b.sock();s.say({type:'viewer-joined'});await tick();b.pc().connect();return b.pc()};
+  return b;
+}
+const lvl=b=>b.ev('lvl');
+const rep=(n,v)=>Array(n).fill(v);
+
+(async()=>{
+  /* 1) démarrage en Wi-Fi local : adresse, code, liaison sans serveur externe, départ doux du débit */
+  let b=load();
+  assert(!b.body.classList.contains('lite'),'téléphone correct : pas de mode économique d\'emblée');
+  assert.strictEqual(b.$('prio').value,'auto','priorité par défaut : automatique');assert.strictEqual(b.$('net').value,'local');
+  b.$('code').value='123456';let s=await b.start();
+  assert.strictEqual(s.url,'ws://192.168.1.10:3000/ws');assert.strictEqual(s.sent[0].type,'join');assert.strictEqual(s.sent[0].role,'publisher');assert.strictEqual(s.sent[0].code,'123456');
+  s.say({type:'viewer-joined'});await tick();
+  let pc=b.pc(),e0=b.vsender().p.encodings[0];
+  assert.strictEqual(JSON.stringify(pc.cfg),'{"iceServers":[]}','Wi-Fi local : aucun serveur externe');
+  assert.strictEqual(e0.maxBitrate,5e6);assert.strictEqual(e0.maxFramerate,30);assert.strictEqual(e0.scaleResolutionDownBy,1);
+  assert.strictEqual(b.vsender().p.degradationPreference,undefined,'automatique : le navigateur choisit comment dégrader');
+  assert.strictEqual(b.streams[0].getVideoTracks()[0].contentHint,'','automatique : aucune indication imposée à la caméra');
+  s.say({type:'answer',sdp:'v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=rtpmap:102 H264/90000\r\na=fmtp:102 packetization-mode=1\r\n'});await tick();
+  assert(pc.remote.sdp.includes('x-google-min-bitrate=500;x-google-start-bitrate=2500;x-google-max-bitrate=5000'),'plancher bas (10 %) et départ à la moitié du maximum : '+pc.remote.sdp);
+  b.ev('goodKbps=1000');assert(b.ev("tune('v=0\\r\\nm=video 9 X 102\\r\\na=rtpmap:102 H264/90000\\r\\n')").includes('x-google-start-bitrate=800;'),'départ = 80 % du dernier débit qui passait bien');
+  b.ev('goodKbps=100');assert(b.ev("tune('v=0\\r\\nm=video 9 X 102\\r\\na=rtpmap:102 H264/90000\\r\\n')").includes('x-google-start-bitrate=500;'),'jamais sous le plancher');
+  b.ev('goodKbps=0');
+
+  /* 2) adresse du serveur : Wi-Fi (ws), Internet (wss pour un nom de domaine), schéma écrit respecté */
+  const U=(a,i,page)=>load(page?{location:{protocol:page}}:{}).ev('wsUrl('+JSON.stringify(a)+','+!!i+')');
+  assert.strictEqual(U('192.168.1.10:3000',false),'ws://192.168.1.10:3000/ws');
+  assert.strictEqual(U('live.eglise.org',true),'wss://live.eglise.org/ws','Internet + nom de domaine : chiffré');
+  assert.strictEqual(U('live.eglise.org/ws',true),'wss://live.eglise.org/ws');
+  assert.strictEqual(U('203.0.113.7:3000',true),'ws://203.0.113.7:3000/ws','adresse IP + port : pas de chiffrement imposé');
+  assert.strictEqual(U('https://live.eglise.org/',true),'wss://live.eglise.org/ws');assert.strictEqual(U('http://203.0.113.7:3000',true),'ws://203.0.113.7:3000/ws');
+  assert.strictEqual(U('192.168.1.10:3000',false,'https:'),'wss://192.168.1.10:3000/ws','page ouverte en HTTPS : liaison chiffrée');
+  assert.strictEqual(load().ev("httpBase('live.eglise.org',true)"),'https://live.eglise.org');
+
+  /* 3) mode Internet : serveur relais, code du relais, serveurs STUN/TURN reçus avant la négociation, filtrés */
+  b=load({ls:{net:'internet',haddr:'live.eglise.org',hcode:'654321',addr:'10.0.0.5:3000',code:'111111'}});
+  assert.strictEqual(b.$('fl-addr').style.display,'none');assert.strictEqual(b.$('fl-haddr').style.display,'');
+  s=await b.start(null);assert.strictEqual(s.url,'wss://live.eglise.org/ws','Internet : adresse du relais, pas celle du PC');assert.strictEqual(s.sent[0].code,'654321','code du relais');
+  assert(!s.sent.some(m=>m.type==='x'));
+  s.say({type:'ice',iceServers:[{urls:['stun:stun.eglise.org:3478']},{urls:'turn:turn.eglise.org:3478?transport=udp',username:'1700000000:ab',credential:'c2VjcmV0'},
+    {urls:'javascript:alert(1)'},{urls:['http://evil.example/x']},{urls:'turns:turn.eglise.org:5349',username:{a:1},credential:'x'.repeat(500)}]});
+  s.say({type:'viewer-joined'});await tick();
+  const ice=JSON.parse(JSON.stringify(b.pc().cfg.iceServers));   /* copie : les objets du faux navigateur ont leurs propres prototypes */
+  assert.strictEqual(ice.length,3,'adresses stun:/turn:/turns: seulement : '+JSON.stringify(ice));
+  assert.deepStrictEqual(ice[1],{urls:['turn:turn.eglise.org:3478?transport=udp'],username:'1700000000:ab',credential:'c2VjcmV0'});
+  assert(!('username' in ice[2])&&!('credential' in ice[2]),'identifiants invalides ignorés');
+  assert.strictEqual(b.ev('cleanIce(new Array(20).fill({urls:"stun:a.b:1"})).length'),6,'six serveurs au plus');
+  assert.strictEqual(b.ev("cleanIce('x').length+cleanIce(null).length"),0);
+  b.pc().connect();b.stats({local:'relay',remote:'host'});await b.statsFn();await tick();
+  assert.strictEqual(b.lastStats().route,'relay','le chemin réel (relais TURN) est annoncé au PC');assert.strictEqual(b.lastStats().net,'internet');
+
+  /* 4) liaison saine : aucun changement de palier, mesures complètes envoyées au PC */
+  b=load();s=await b.start();await b.connect();
+  await b.run(40);
+  assert.strictEqual(lvl(b),0,'liaison saine : palier 0');
+  let st=b.lastStats();
+  assert.strictEqual(st.lv,0);assert.strictEqual(st.enc,'ExternalEncoder');assert.strictEqual(st.pe,true);assert.strictEqual(st.route,'host');assert.strictEqual(st.net,'local');
+  assert.strictEqual(st.lite,false);assert.strictEqual(st.nack,3);assert.strictEqual(st.pli,1);assert.strictEqual(st.cfps,30);assert.strictEqual(st.fps,30);assert.strictEqual(st.encms,6);
+  assert(b.ev('goodKbps')>3500&&b.ev('goodKbps')<4100,'le débit qui passe bien est retenu pour la prochaine liaison : '+b.ev('goodKbps'));
+
+  /* 5) processeur surchargé : descente par paliers jusqu'au dernier recours, mode économique automatique, jamais plus d'un palier à la fois */
+  const levels=[];let prev=0;
+  for(let i=0;i<60;i++){await b.second({o:{qualityLimitationReason:'cpu'}});const l=lvl(b);if(l!==prev){levels.push([i+1,l]);prev=l}}
+  assert.deepStrictEqual(levels.map(x=>x[1]),[1,2,3,4],'un palier à la fois : '+JSON.stringify(levels));
+  assert(levels[0][0]<=6,'première réaction en moins de 6 s : '+levels[0][0]);assert(levels[1][0]-levels[0][0]>=10,'au moins 10 s entre deux paliers');
+  let p=b.vsender().p.encodings[0];
+  assert.strictEqual(p.scaleResolutionDownBy,2);assert.strictEqual(p.maxFramerate,20,'dernier recours : 20 images/s en mode automatique');assert.strictEqual(p.maxBitrate,1e6);
+  assert(b.body.classList.contains('lite'),'processeur surchargé 8 s : mode économique automatique');
+  assert.strictEqual(b.lastStats().lv,4);assert.strictEqual(b.lastStats().lite,true);
+
+  /* 6) retour au calme : remontée palier par palier, lente, jusqu'à la pleine qualité */
+  const up=[];prev=4;
+  for(let i=0;i<150;i++){await b.second();const l=lvl(b);if(l!==prev){up.push([i+1,l]);prev=l}}
+  assert.deepStrictEqual(up.map(x=>x[1]),[3,2,1,0],'remontée par paliers : '+JSON.stringify(up));
+  assert(up[0][0]>=15,'on attend au moins 15 s de calme avant de remonter');
+  p=b.vsender().p.encodings[0];assert.strictEqual(p.scaleResolutionDownBy,1);assert.strictEqual(p.maxBitrate,5e6);assert.strictEqual(p.maxFramerate,30);
+
+  /* 7) réseau saturé : pertes très fortes, réaction plus rapide ; retard seul (file d'attente du routeur) compte aussi */
+  b=load();await b.start();await b.connect();await b.run(30);
+  let n=0;while(lvl(b)<1&&n<20){await b.second({loss:.15});n++}
+  assert(n<=4,'pertes graves : premier palier en moins de 4 s ('+n+')');
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(8,{rtt:.05});assert.strictEqual(lvl(b),0,'50 ms de latence en Wi-Fi local : pas un problème');
+  await b.run(10,{rtt:.4});assert(lvl(b)>=1,'latence 8 fois supérieure à la normale pendant 10 s : on baisse');
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(30,{rtt:.3});assert.strictEqual(lvl(b),0,'300 ms isolés mais sans limitation ni perte : on ne descend pas');
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(30,{o:{qualityLimitationReason:'bandwidth'},rtt:.2});assert(lvl(b)>=1,'limite de débit + retard : on baisse');
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(30,{o:{qualityLimitationReason:'bandwidth'},rtt:.02});assert.strictEqual(lvl(b),0,'limite de débit sans retard ni perte : le navigateur s\'en charge');
+
+  /* 8) pendant les 15 premières secondes d'une liaison, la montée du débit n'est pas une panne */
+  b=load();await b.start();await b.connect();await b.run(14,{o:{qualityLimitationReason:'cpu'},loss:.2});assert.strictEqual(lvl(b),0,'15 s de grâce après chaque liaison');
+
+  /* 9) encodeur : sur un encodeur logiciel, un temps d'encodage trop long = processeur saturé ; sur l'encodeur matériel, ce temps est un délai (pas une charge) */
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(20,{encms:40});assert.strictEqual(lvl(b),0,'encodeur matériel : 40 ms de délai ne veulent pas dire surcharge');
+  b=load();await b.start();await b.connect();await b.run(30);
+  await b.run(20,{encms:40,o:{powerEfficientEncoder:false,encoderImplementation:'libvpx'}});assert(lvl(b)>=1,'encodeur logiciel à 40 ms/image : on réduit la définition');
+
+  /* 10) une liaison neuve repart au palier atteint (pas à pleine puissance) et au dernier débit qui passait bien */
+  b=load();s=await b.start();await b.connect();await b.run(30);await b.run(20,{o:{qualityLimitationReason:'cpu'}});
+  const lv=lvl(b);assert(lv>=2,'descente préalable');
+  const gk=b.ev('goodKbps');assert(gk>0&&gk<4100);
+  s.say({type:'viewer-joined'});await tick();
+  const p2=b.vsender().p.encodings[0];assert.strictEqual(b.pcs.length,2,'nouvelle liaison');
+  assert.strictEqual(p2.scaleResolutionDownBy,b.ev('LV['+lv+'].f'));assert.strictEqual(p2.maxBitrate,Math.round(5e6*b.ev('LV['+lv+'].b')));
+  /* OBS déjà connecté et liaison saine : une annonce « keep » ne relance rien */
+  b.pc().connect();const np=b.pcs.length;s.say({type:'viewer-joined',keep:true});await tick();assert.strictEqual(b.pcs.length,np,'liaison saine : pas de nouvelle négociation');
+
+  /* 11) mode netteté : la définition et le débit ne sont jamais réduits (choix explicite) ; mode fluidité : jamais moins de 30 images/s */
+  b=load({ls:{prio:'sharp'}});await b.start();await b.connect();await b.run(30);
+  assert.strictEqual(b.vsender().p.degradationPreference,'maintain-resolution');assert.strictEqual(b.streams[0].getVideoTracks()[0].contentHint,'detail');
+  await b.run(60,{o:{qualityLimitationReason:'cpu'},loss:.1});assert.strictEqual(lvl(b),0,'netteté : aucune baisse');
+  b=load({ls:{prio:'fluid'}});await b.start();await b.connect();await b.run(30);
+  assert.strictEqual(b.vsender().p.degradationPreference,'maintain-framerate');assert.strictEqual(b.streams[0].getVideoTracks()[0].contentHint,'motion');
+  await b.run(60,{o:{qualityLimitationReason:'cpu'}});assert(lvl(b)>=3);assert.strictEqual(b.vsender().p.encodings[0].maxFramerate,30,'fluidité : 30 images/s même au dernier palier');
+  /* changement de priorité en direct depuis le PC : de « auto » à « netteté », retour immédiat à la pleine qualité */
+  b=load();await b.start();await b.connect();await b.run(30);await b.run(20,{o:{qualityLimitationReason:'cpu'}});assert(lvl(b)>=1);
+  await b.ev("applySet({prio:'sharp'})");await tick();assert.strictEqual(lvl(b),0);assert.strictEqual(b.vsender().p.encodings[0].scaleResolutionDownBy,1);
+  assert.strictEqual(b.vsender().p.degradationPreference,'maintain-resolution');
+  await b.ev("applySet({prio:'auto'})");await tick();assert.strictEqual(b.vsender().p.degradationPreference,undefined);assert.strictEqual(b.streams[0].getVideoTracks()[0].contentHint,'');
+
+  /* 12) caméra à moins de 20 images/s (pénombre) : « Image fluide de nuit » s'active toute seule, une seule fois, sauf choix contraire */
+  b=load();await b.start();await b.connect();await b.run(20);
+  assert.strictEqual(b.cons.length,0);
+  await b.run(12,{cfps:8,o:{framesPerSecond:8}});
+  assert(b.cons.some(c=>JSON.stringify(c).includes('"frameRate":30')),'30 images/s demandées à la caméra : '+JSON.stringify(b.cons));
+  assert(/automatiquement/.test(b.$('fluidinfo').textContent),'la personne est prévenue : '+b.$('fluidinfo').textContent);
+  const nc=b.cons.length;await b.run(30,{cfps:8,o:{framesPerSecond:8}});assert.strictEqual(b.cons.length,nc,'une seule fois');
+  assert.strictEqual(b.$('fluid').value,'off','le réglage de la personne n\'est pas modifié');
+  b=load({ls:{fluid:'on'}});await b.start();await b.connect();const c0=b.cons.length;await b.run(40,{cfps:8,o:{framesPerSecond:8}});assert.strictEqual(b.cons.length,c0,'déjà activé par la personne : rien de plus');
+  b=load();await b.start();await b.connect();await b.run(20);await b.ev("applySet({fluid:'off'})");   /* choix explicite : pas d'activation automatique ensuite */
+  await b.ev("applyChanges(['fluid'])");await tick();const c1=b.cons.length;await b.run(40,{cfps:8,o:{framesPerSecond:8}});assert.strictEqual(b.cons.length,c1,'choix explicite de la personne respecté');
+
+  /* 13) caméra coupée pendant que OBS demande une liaison : on attend la reprise puis on négocie une seule fois (pas de tempête de renégociations) */
+  b=load();s=await b.start();await b.connect();b.pc().connectionState='failed';
+  b.streams[0].getVideoTracks()[0].readyState='ended';const np2=b.pcs.length;
+  s.say({type:'viewer-joined'});await tick();
+  assert.strictEqual(b.pcs.length,np2,'caméra coupée : pas de liaison sans image');assert.strictEqual(b.ev('pendingOffer'),true);
+  await b.ev('recoverCam()');await tick();
+  assert.strictEqual(b.pcs.length,np2+1,'caméra reprise : la négociation en attente est faite');assert.strictEqual(b.ev('pendingOffer'),false);
+
+  /* 13b) OBS : sa liaison de contrôle saute puis revient alors que la vidéo n'a jamais cessé : le téléphone ne ferme rien et ne renégocie rien */
+  b=load();s=await b.start();await b.connect();pc=b.pc();const np3=b.pcs.length;
+  assert.strictEqual(b.ev('obsHere'),true);
+  s.say({type:'viewer-left'});await tick();
+  assert(!pc.closed,'OBS parti (liaison de contrôle) : la liaison vidéo reste ouverte');assert(!b.body.classList.contains('live'));assert.strictEqual(b.ev('obsHere'),false);
+  s.say({type:'viewer-joined',keep:true});await tick();
+  assert.strictEqual(b.pcs.length,np3,'OBS revient avec sa liaison intacte : aucune renégociation');assert(b.body.classList.contains('live'),'l\'état « en direct » est rétabli');
+  /* OBS revient mais sa liaison est perdue (page rechargée) : nouvelle négociation */
+  s.say({type:'viewer-left'});await tick();s.say({type:'viewer-joined',keep:false});await tick();assert.strictEqual(b.pcs.length,np3+1,'page OBS rechargée : nouvelle liaison');
+  /* personne en face : pas de nouvelles offres dans le vide quand la liaison tombe */
+  b.pc().connect();s.say({type:'viewer-left'});await tick();const nt=b.timers.length,np4=b.pcs.length;b.pc().connectionState='failed';b.pc().onconnectionstatechange();
+  assert.strictEqual(b.timers.length,nt,'OBS absent : aucune nouvelle tentative programmée');assert.strictEqual(b.pcs.length,np4);
+  /* OBS présent : tentatives, avec attente croissante */
+  s.say({type:'viewer-joined',keep:false});await tick();b.pc().connect();const nt2=b.timers.length;b.pc().connectionState='failed';b.pc().onconnectionstatechange();assert.strictEqual(b.timers.length,nt2+1,'OBS présent : nouvelle tentative programmée');
+
+  /* 14) échecs de liaison de suite : attente de plus en plus longue (1, 2, 4, 8 s) */
+  b=load();await b.start();await b.connect();const waits=[];
+  for(let i=0;i<5;i++){const t=b.timers.length;b.pc().connectionState='failed';b.pc().onconnectionstatechange();waits.push(b.timers[t].ms)}
+  assert.deepStrictEqual(waits,[1000,2000,4000,8000,8000],'attente croissante : '+waits);
+
+  /* 15) téléphone modeste : interface légère d'emblée, vidéo d'attente déchargée pendant le direct, aperçu en pause quand les commandes sont cachées */
+  b=load({mem:2,cores:4,ua:'Mozilla/5.0 (Linux; Android 8.1.0; Redmi) Chrome/90'});
+  assert(b.body.classList.contains('lite'),'téléphone modeste : mode économique d\'emblée');
+  const w=b.$('wait');b.ev('updateWait()');assert(w.querySelectorAll()[0].attrs.src,'avant le direct : vidéo d\'attente chargée');
+  await b.start();await b.connect();b.ev('updateWait()');
+  assert(!w.querySelectorAll()[0].attrs.src&&!w.querySelectorAll()[1].attrs.src,'direct en cours : la vidéo d\'attente libère sa mémoire');
+  b.ev('hideUI()');assert.strictEqual(b.$('v').paused,true,'commandes cachées : aperçu en pause');assert.strictEqual(b.$('v').style.visibility,'hidden');
+  b.ev('showUI()');assert.strictEqual(b.$('v').paused,false,'commandes visibles : aperçu rallumé');assert.strictEqual(b.$('v').style.visibility,'');
+  await b.$('go').onclick();b.ev('updateWait()');assert(w.querySelectorAll()[0].attrs.src,'direct terminé : écran d\'attente rechargé');
+  assert.strictEqual(b.ac.opts.latencyHint,'playback','audio : tampons longs en mode économique');
+  b=load();assert.strictEqual(b.ev('liteWanted()'),false);await b.ev("applySet({lite:'on'})");assert(b.body.classList.contains('lite'),'PC : mode économique forcé');
+  await b.ev("applySet({lite:'off'})");assert(!b.body.classList.contains('lite'));assert.strictEqual(b.$('lite').value,'off');
+  await b.ev("applySet({lite:'zzz'})");assert.strictEqual(b.$('lite').value,'off','valeur fausse ignorée');
+
+  /* 16) écran sombre : seulement après 30 s de direct, commandes cachées et téléphone non branché ; il se rallume au toucher et à l'arrêt */
+  b=load({native:bb=>({status:()=>JSON.stringify({charging:false,battery:70}),dim:on=>bb.dims.push(on),keepAlive(){}})});
+  await b.start();await b.connect();await b.run(3);b.ev('hideUI()');assert.deepStrictEqual(b.dims,[],'moins de 30 s de direct : écran inchangé');
+  await b.run(30);assert.deepStrictEqual(b.dims,[true],'plus de 30 s, commandes cachées, pas sur secteur : écran sombre');
+  b.ev('showUI()');assert.deepStrictEqual(b.dims,[true,false],'toucher : l\'écran revient');
+  b.ev('hideUI()');assert.deepStrictEqual(b.dims,[true,false,true]);await b.$('go').onclick();assert.deepStrictEqual(b.dims,[true,false,true,false],'fin du direct : écran normal');
+  b=load({native:bb=>({status:()=>JSON.stringify({charging:true,battery:100}),dim:on=>bb.dims.push(on),keepAlive(){}})});
+  await b.start();await b.connect();await b.run(40);b.ev('hideUI()');await b.run(2);assert.deepStrictEqual(b.dims,[],'sur secteur (mode automatique) : écran inchangé');
+  b.$('eco').value='on';b.ev('applyDim()');assert.deepStrictEqual(b.dims,[true],'mode « toujours » : écran sombre même sur secteur');
+  b=load();await b.start();await b.connect();await b.run(40);b.ev('hideUI()');await b.run(2);   /* ancien APK : pas de méthode dim, aucune erreur */
+  assert(true);
+
+  /* 17) arrêt du direct : tout repart de zéro (palier, débit retenu, modes automatiques) */
+  b=load();await b.start();await b.connect();await b.run(30);await b.run(30,{o:{qualityLimitationReason:'cpu'}});assert(lvl(b)>0&&b.body.classList.contains('lite'));
+  await b.$('go').onclick();
+  assert.strictEqual(lvl(b),0);assert.strictEqual(b.ev('goodKbps'),0);assert.strictEqual(b.ev('liteAuto'),false);assert(!b.body.classList.contains('lite'),'fin du direct : l\'interface normale revient');
+  assert.strictEqual(b.ev('running'),false);
+
+  /* 18) code refusé par le serveur Internet : message adapté */
+  b=load({ls:{net:'internet',haddr:'live.eglise.org',hcode:'000000'}});s=await b.start(null);s.drop(4003);
+  assert(/serveur Internet/.test(b.$('m').textContent),'code refusé : on parle du serveur Internet : '+b.$('m').textContent);
+
+  /* 19) PC pas relié au relais (4010) : message clair, le téléphone reste en attente et réessaie, sans tout arrêter */
+  b=load({ls:{net:'internet',haddr:'live.eglise.org',hcode:'000000'}});s=await b.start(null);s.drop(4010);
+  assert(/pas relié au relais/.test(b.$('m').textContent),'PC hors ligne : '+b.$('m').textContent);assert.strictEqual(b.ev('running'),true,'le téléphone n\'abandonne pas');
+
+  console.log('OK page téléphone complète (départ doux, paliers, Internet/TURN, économie, reprise)');
+})().catch(e=>{console.error(e);process.exit(1)});

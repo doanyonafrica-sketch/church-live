@@ -49,6 +49,12 @@ Onglet **Caméras PTZ** dans la fenêtre du PC : image en direct, rotation (haut
 5. Les caméras et leurs mots de passe sont enregistrés sur le PC (dossier de données de TPR Live), jamais envoyés ailleurs. Seul le PC lui-même peut les voir et les commander : les téléphones du réseau n'y ont pas accès.
 6. Sécurité : un ordre de déplacement s'arrête tout seul au bout de 1,5 s si l'ordre « stop » se perd. Réservez les caméras à un réseau privé et changez le mot de passe d'usine.
 
+## Téléphones faibles et mode Internet (nouveau)
+
+- **Qualité automatique** et **mode économique** : l'application s'adapte seule au réseau et au téléphone (réglage « Automatique » par défaut). Un téléphone n'est plus déclaré « non apte » à cause de sa seule mémoire ou de sa version d'Android : c'est la mesure réelle qui décide.
+- **Mode Internet (relais)**, optionnel : pour un Wi-Fi d'église saturé, la vidéo passe par un petit serveur. Installation une fois : `relay/GUIDE-INTERNET.md`. Cadre « Internet (relais) » dans la fenêtre du PC (onglet Connexion).
+- Analyse du dernier journal et décisions : `docs/ANALYSE-JOURNAL.md`.
+
 ## Développement
 `cd server && npm install && npm test` ; `npm start` pour lancer le serveur seul.
 

@@ -3,9 +3,10 @@ const {WebSocketServer}=require('ws');
 const {isLocalAddr,hostOk,originOk,localRequestOk}=require('./security');
 const {createJournal,cleanClientLog,summarize,evaluateDevice,evaluateQuick}=require('./journal');
 const {scanPC,fromPhone,mergeNetworks}=require('./wifi');
+const hubMod=require('./hub');
 const RELAY=new Set(['offer','answer','candidate']);
-const NUM=['cam','fps','cfps','mbps','rtt','loss','sec','q','rssi','link','freq','battery','thermal','jitter','buf','dropped','lost'],
-  STR=['res','codec','limit','level','diag','ssid'],BOOL=['muted','charging'];
+const NUM=['cam','fps','cfps','mbps','rtt','loss','sec','q','rssi','link','freq','battery','thermal','jitter','buf','dropped','lost','lv','encms','nack','pli','jt','fz'],
+  STR=['res','codec','limit','level','diag','ssid','enc','route','net'],BOOL=['muted','charging','pe','lite'];
 /* Ne garde que les champs connus, avec des types simples (les statistiques viennent du réseau) */
 const clean=m=>{const o={};
   for(const k of NUM)if(typeof m[k]==='number'&&isFinite(m[k]))o[k]=m[k];
@@ -14,11 +15,11 @@ const clean=m=>{const o={};
   if(o.ssid)o.ssid=o.ssid.slice(0,32);
   o.t=Date.now();return o};
 /* Réglages du téléphone modifiables depuis le PC. Valeurs strictement vérifiées : le PC les envoie, le téléphone les revérifie. */
-const SETK={q:[480,720,1080],prio:['sharp','fluid'],fluid:['off','on','max'],codec:['auto','h264','vp8']};
+const SETK={q:[480,720,1080],prio:['auto','sharp','fluid'],fluid:['off','on','max'],codec:['auto','h264','vp8'],lite:['auto','on','off']};
 const num=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b;
 function cleanSet(m){const o={};if(!m||typeof m!=='object')return o;
   if(SETK.q.includes(m.q))o.q=m.q;
-  for(const k of['prio','fluid','codec'])if(SETK[k].includes(m[k]))o[k]=m[k];
+  for(const k of['prio','fluid','codec','lite'])if(SETK[k].includes(m[k]))o[k]=m[k];
   if(Number.isInteger(m.mvol)&&m.mvol>=0&&m.mvol<=100)o.mvol=m.mvol;
   for(const k of['muted','torch'])if(typeof m[k]==='boolean')o[k]=m[k];
   if(num(m.zoom,0,100))o.zoom=m.zoom;
@@ -62,6 +63,30 @@ function createServer(opts={}){
       return originOk(req.headers.origin,req.headers.host,local)&&(!local||hostOk(req.headers.host))}});
   const rooms=new Map();
   const live=w=>!!w&&w.readyState===1;
+  /* Relais Internet (facultatif) : adresse, secret et « code Internet » enregistrés dans le dossier de données (lecture réservée au PC) */
+  const hubFile=opts.dataDir?path.join(opts.dataDir,'hub.json'):null;
+  const newCode=()=>{const A='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';let c='';for(let i=0;i<12;i++)c+=A[crypto.randomInt(0,A.length)];return c};   /* 12 signes sans I, O, 0, 1 : facile à recopier */
+  let hubCfg=null;
+  if(opts.hub!==undefined)hubCfg=opts.hub;
+  else if(hubFile)try{const c=JSON.parse(fs.readFileSync(hubFile,'utf8'));if(c&&typeof c.url==='string'&&typeof c.secret==='string')hubCfg={url:c.url,secret:c.secret,code:typeof c.code==='string'?c.code:''}}catch{}
+  const saveHub=()=>{if(!hubFile)return;try{if(hubCfg){fs.mkdirSync(path.dirname(hubFile),{recursive:true});fs.writeFileSync(hubFile,JSON.stringify(hubCfg),{mode:0o600})}else fs.rmSync(hubFile,{force:true})}catch{}};
+  if(hubCfg&&!hubCfg.code){hubCfg.code=newCode();saveHub()}
+  const HUB=hubMod.create({wss,log:jlog,WS:opts.hubWS,pingMs:opts.hubPing});
+  srv.hub=HUB;
+  if(hubCfg)HUB.start(hubCfg);
+  const hubInfo=()=>{const {ice,...st}=HUB.status();return {configured:!!hubCfg,url:hubCfg?hubCfg.url:'',code:hubCfg?hubCfg.code:'',...st}};   /* sans la liste STUN/TURN : l'écran n'en a pas besoin */
+  const localOnly=(q,r)=>localRequestOk(q)||(r.status(403).json({ok:false,error:'Réservé au PC qui exécute TPR Live.'}),false);
+  app.get('/api/hub',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...hubInfo()})});
+  app.post('/api/hub',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    const b=q.body||{},url=typeof b.url==='string'?b.url.trim():'',secret=typeof b.secret==='string'&&b.secret.trim()?b.secret.trim():(hubCfg?hubCfg.secret:'');   /* secret laissé vide : on garde l'ancien */
+    if(!hubMod.wsBase(url))return r.status(400).json({ok:false,error:'Adresse du relais invalide (exemple : live.monegliseexemple.org).'});
+    if(!/^[\w.+\/=-]{16,200}$/.test(secret))return r.status(400).json({ok:false,error:'Secret du relais invalide (16 caractères au moins : lettres, chiffres, - _ . + / =).'});
+    hubCfg={url,secret,code:hubCfg&&hubCfg.code||newCode()};saveHub();HUB.start(hubCfg);jlog('hub-config',{url:url.slice(0,80)});r.json({ok:true,...hubInfo()})});
+  app.post('/api/hub/code',(q,r)=>{   /* nouveau code Internet (si l'ancien a été diffusé) : les téléphones devront le ressaisir */
+    if(!localOnly(q,r))return;if(!hubCfg)return r.status(400).json({ok:false,error:'Relais non configuré.'});
+    hubCfg={...hubCfg,code:newCode()};saveHub();HUB.start(hubCfg);r.json({ok:true,...hubInfo()})});
+  app.delete('/api/hub',(q,r)=>{if(!localOnly(q,r))return;hubCfg=null;saveHub();HUB.stop();jlog('hub-config',{url:''});r.json({ok:true,...hubInfo()})});
   /* Espace libre du disque où TPR Live range ses données (relu au plus toutes les 30 s) */
   let disk=null,diskAt=0;
   const readDisk=()=>{if(Date.now()-diskAt<30000)return;diskAt=Date.now();try{fs.statfs(opts.dataDir||os.homedir(),(e,st)=>{if(!e&&st)disk={free:st.bavail*st.bsize,total:st.blocks*st.bsize}})}catch{}};
@@ -179,7 +204,7 @@ function createServer(opts={}){
     A.samples.push({t:Date.now(),fps:st.fps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,freq:st.freq,link:st.link,rssi:st.rssi});
     if(A.samples.length>=autoN)finishAuto(k,x)}},autoStep);autoT.unref();
   const snapT=setInterval(()=>{for(const [k,x] of rooms){const pub=live(x.publisher),view=live(x.viewer);
-    const st=x.stats||{},vs=x.vstats||{},row={room:k,pub,view,onair:view&&!!x.onair,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf};
+    const st=x.stats||{},vs=x.vstats||{},row={room:k,pub,view,onair:view&&!!x.onair,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz};
     if(J&&(pub||view))J.log('snap',row);
     /* Alerte Wi-Fi : téléphone en 2,4 GHz (ou vitesse typique du 2,4 GHz si la bande est inconnue) avec une mauvaise connexion depuis 30 s */
     const is24=typeof st.freq==='number'&&st.freq>0&&st.freq<3000,g24=typeof st.freq!=='number'&&typeof st.link==='number'&&st.link>0&&st.link<=72;
@@ -187,7 +212,7 @@ function createServer(opts={}){
     x.w24n=trouble?(x.w24n||0)+1:0;const was=!!x.w24;x.w24=x.w24n>=3;x.w24guess=x.w24&&g24;
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
-  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
@@ -207,10 +232,13 @@ function createServer(opts={}){
         const nr=String(m.room||'main').slice(0,64),nrole=m.role==='publisher'?'publisher':'viewer',cid=typeof m.id==='string'?m.id.slice(0,40):'';
         /* Code d'appairage (sauf pour le PC lui-même) */
         const ip=ws._ip||'';
-        if(PIN&&!isLocalAddr(ip)){
+        /* Un téléphone venu par le relais Internet présente le « code Internet » (jamais le code Wi-Fi) et ne peut être que caméra */
+        const want=ws._hub?(hubCfg&&hubCfg.code)||'':PIN;
+        if(ws._hub&&(!want||nrole!=='publisher')){jlog('denied',{room:nr,role:nrole,ip,why:'hub'});ws.close(4003,'code');return}
+        if(want&&!isLocalAddr(ip)){
           const f=fails.get(ip)||{n:0,until:0};
           if(Date.now()<f.until){jlog('denied',{room:nr,role:nrole,ip,why:'blocked'});ws.close(4003,'blocked');return}
-          if(String(m.code||'')!==PIN){if(++f.n>=10){f.until=Date.now()+60000;f.n=0}fails.set(ip,f);jlog('denied',{room:nr,role:nrole,ip,why:'code'});send(ws,{type:'denied'});ws.close(4003,'code');return}
+          if(String(m.code||'')!==want){if(++f.n>=10){f.until=Date.now()+60000;f.n=0}fails.set(ip,f);jlog('denied',{room:nr,role:nrole,ip,why:'code'});send(ws,{type:'denied'});ws.close(4003,'code');return}
           fails.delete(ip);
         }
         /* Place déjà prise par un autre appareil : on REFUSE le nouveau venu (4001) au lieu de couper celui qui est en ligne.
@@ -226,8 +254,9 @@ function createServer(opts={}){
         if(role==='publisher'&&r.test&&!r.test.result){if(r.test.ip&&r.test.ip!==ip)r.test.ipChanges=(r.test.ipChanges||0)+1;r.test.ip=ip}   /* changement d'adresse = reconnexion au Wi-Fi */  /* 4000 : remplacé par le même appareil, ne pas se reconnecter */
         /* Contrôle automatique : un nouvel appareil est mesuré pendant 1 minute dès sa connexion (sauf test d'aptitude en cours) */
         if(role==='publisher'&&!(r.test&&!r.test.result)&&(how==='new'||!r.auto||r.auto.id!==cid.slice(0,6)))r.auto={t0:Date.now(),samples:[],drops:0,result:null,done:null,id:cid.slice(0,6),ip};
-        if(role==='viewer'){r.active=m.active===true;r.onair=m.onair===true;send(r.publisher,{type:'viewer-joined',keep:r.active});send(r.publisher,{type:'onair',value:r.onair})}
-        else{if(r.viewer)send(ws,{type:'viewer-joined',keep:!!r.active});send(ws,{type:'onair',value:live(r.viewer)&&!!r.onair})}  /* le téléphone connaît tout de suite son statut */
+        if(role==='viewer'){r.iceSig=null;r.active=m.active===true;r.onair=m.onair===true;send(r.publisher,{type:'viewer-joined',keep:r.active});send(r.publisher,{type:'onair',value:r.onair})}
+        else{if(ws._hub&&HUB.ice.length)send(ws,{type:'ice',iceServers:HUB.ice});   /* serveurs STUN/TURN pour la vidéo, avant toute négociation */
+          if(r.viewer)send(ws,{type:'viewer-joined',keep:!!r.active});send(ws,{type:'onair',value:live(r.viewer)&&!!r.onair})}  /* le téléphone connaît tout de suite son statut */
         return;
       }
       /* Battement de coeur applicatif : le client sait ainsi que la liaison vit (un Wi-Fi coupé sans fermeture propre ne se voit pas autrement) */
@@ -248,12 +277,14 @@ function createServer(opts={}){
       if(m.type==='active'){if(role==='viewer')r.active=!!m.value;return}
       /* « à l'antenne » : OBS dit si cette caméra est dans le programme ET reçue. Seul OBS (viewer) peut l'affirmer. */
       if(m.type==='onair'){if(role==='viewer'){r.onair=m.value===true;send(r.publisher,{type:'onair',value:r.onair})}return}
-      if(m.type==='settings'){if(role==='publisher'){const n=cleanRep(m),sig=['q','prio','fluid','codec','mvol','muted'].map(k=>k+'='+n[k]).join(' ');
-        if(sig!==r.sig){r.sig=sig;jlog('settings',{room,q:n.q,prio:n.prio,fluid:n.fluid,codec:n.codec,mvol:n.mvol,muted:n.muted})}   /* changement de réglage du téléphone */
+      if(m.type==='settings'){if(role==='publisher'){const n=cleanRep(m),sig=['q','prio','fluid','codec','lite','mvol','muted'].map(k=>k+'='+n[k]).join(' ');
+        if(sig!==r.sig){r.sig=sig;jlog('settings',{room,q:n.q,prio:n.prio,fluid:n.fluid,codec:n.codec,lite:n.lite,mvol:n.mvol,muted:n.muted})}   /* changement de réglage du téléphone */
         r.settings=n}return}
       if(m.type==='stats'){if(role==='publisher')r.stats=clean(m);return}
       if(m.type==='vstats'){if(role==='viewer')r.vstats=clean(m);return}
       if(!RELAY.has(m.type))return;
+      /* OBS reçoit la liste STUN/TURN seulement quand le téléphone vient d'Internet (liste vide pour un téléphone en Wi-Fi local), avant l'offre */
+      if(role==='publisher'&&m.type==='offer'){const want=ws._hub?HUB.ice:[],sig=JSON.stringify(want);if(r.iceSig!==sig){r.iceSig=sig;send(r.viewer,{type:'ice',iceServers:want})}}
       send(role==='publisher'?r.viewer:r.publisher,m);
     });
     ws.on('close',code=>{

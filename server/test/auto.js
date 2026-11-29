@@ -27,19 +27,21 @@ assert(r.advice.length>=2,'plusieurs actions à faire');
 
 /* 2 Go mais mesures parfaites et branché : apte sous conditions (mémoire juste) */
 r=evaluateQuick(samples(),{...ref,ram:2});assert.strictEqual(r.verdict,'conditions');assert(r.advice.some(a=>/Mémoire juste/.test(a)));
-/* 1 Go : non apte même avec de bonnes mesures */
-r=evaluateQuick(samples(),{...ref,ram:1});assert.strictEqual(r.verdict,'non');
-/* ancien Android */
-let s=staticChecks({ua:UA(8)});assert.strictEqual(s.find(c=>c.key==='android').status,'fail');
+/* 1 Go mais mesures parfaites : plus de condamnation d'office (c'est la mesure réelle qui décide), apte sous conditions avec conseils */
+r=evaluateQuick(samples(),{...ref,ram:1});assert.strictEqual(r.verdict,'conditions');assert(r.advice.some(a=>/Mémoire faible/.test(a)));
+/* 1 Go ET mesures mauvaises : non apte (la mesure le dit) */
+r=evaluateQuick(samples({fps:8,cfps:8,limit:'cpu',charging:false}),{ua:UA(10),ram:1,cores:4,battery:60,charging:false,drops:0,step:2});assert.strictEqual(r.verdict,'non');
+/* ancien Android : simple réserve, jamais bloquant à lui seul */
+let s=staticChecks({ua:UA(8)});assert.strictEqual(s.find(c=>c.key==='android').status,'warn');
 s=staticChecks({ua:UA(9)});assert.strictEqual(s.find(c=>c.key==='android').status,'warn');
 /* informations absentes : aucune supposition */
 assert.deepStrictEqual(staticChecks({}),[],'sans information, pas de contrôle inventé');
 
 /* connexion qui coupe pendant le contrôle */
 r=evaluateQuick(samples({}),{...ref,drops:3});assert.strictEqual(r.verdict,'non');assert(r.checks.some(c=>c.key==='drops'&&c.status==='fail'));
-/* trop peu de mesures : pas de verdict sur les mesures, mais un téléphone à 1 Go reste non apte */
+/* trop peu de mesures : pas de verdict sur les mesures ; un téléphone à 1 Go reste « sous conditions » (jamais condamné sans mesure) */
 r=evaluateQuick(samples({},8),ref);assert.strictEqual(r.verdict,'insuffisant');assert.strictEqual(r.title,'Contrôle trop court');
-r=evaluateQuick(samples({},8),{...ref,ram:1});assert.strictEqual(r.verdict,'non');
+r=evaluateQuick(samples({},8),{...ref,ram:1});assert.strictEqual(r.verdict,'conditions');
 assert(REFERENCE.text.includes('4 Go'));
 
 /* le test d'aptitude habituel n'est pas modifié (10 s par mesure, 30 premières secondes ignorées) */
