@@ -3,6 +3,7 @@
    - Image : le flux RTSP de la caméra est converti en MJPEG par ffmpeg (navigateurs et Electron ne lisent pas le RTSP).
    Tout est réservé au PC lui-même (127.0.0.1) : un téléphone du réseau ne peut ni lire ni modifier les caméras. */
 const {localRequestOk}=require('./security');
+const {discover}=require('./discover');
 const http=require('http'),net=require('net'),crypto=require('crypto'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
 
 /* ───────────── Sécurité ───────────── */
@@ -186,6 +187,13 @@ function mount(app,express,opts={}){
         return ok(r,{port,info:s.info,ptz:s.canPtz,profiles:s.profiles.length,resolution:s.main.w+'×'+s.main.h,rtsp:withAuth(s.rtspMain,f.v.user,pass)})}
       catch(e){err=e;if(e.auth)break}}
     throw err}));
+  /* Recherche des caméras du réseau (switch PoE) : ONVIF WS-Discovery + balayage des sous-réseaux de ce PC (voir discover.js).
+     Une seule recherche à la fois : un second clic pendant la recherche reprend la même. Les adresses déjà enregistrées sont marquées « known ». */
+  let scanning=null;
+  app.post(A+'/discover',wrap(async(q,r)=>{
+    if(!scanning)scanning=Promise.resolve().then(()=>(opts.discover||discover)({known:db.list().map(c=>c.host)})).finally(()=>{scanning=null});
+    const d=await scanning;
+    ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
   app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const s=await sess(c);
     ok(r,{info:s.info,ptz:s.canPtz,resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{

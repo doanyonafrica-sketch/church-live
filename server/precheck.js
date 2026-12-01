@@ -22,6 +22,34 @@ function build(f){
   const w24=pubs.filter(r=>r.wifi&&(r.wifi.band==='2,4'||r.wifi.trouble));
   w24.length?add('wifi','warn','Téléphone en Wi-Fi 2,4 GHz'+(w24.some(r=>r.wifi.trouble)?' avec une mauvaise connexion':''),'Passez-le sur le réseau 5 GHz : c\'est le plus gros gain de fluidité.')
     :pubs.length&&add('wifi','ok','Wi-Fi des téléphones correct','Pas de 2,4 GHz problématique détecté.');
+  /* Téléphones : les causes des pannes du journal du 29/11 (batterie vidée faute de chargeur, application ancienne gardant d'anciens réglages,
+     caméra jugée « non apte » mise à l'antenne, encodage par le processeur, application figée en arrière-plan). Chaque contrôle est ignoré tant que le fait est inconnu. */
+  const nm=r=>r.name||'Caméra',list=a=>a.map(nm).join(', ');
+  const known=pubs.filter(r=>typeof r.battery==='number'&&typeof r.charging==='boolean');
+  if(known.length){
+    const un=known.filter(r=>!r.charging),low=un.filter(r=>r.battery<20),txt=a=>a.map(r=>nm(r)+' ('+r.battery+' %)').join(', ');
+    if(low.length)add('power','bad','Téléphone presque vide et non branché : '+txt(low),'Branchez-le avant le culte : en direct, un téléphone perd 20 à 45 % de batterie par heure.');
+    else if(un.length)add('power','warn','Téléphone non branché : '+txt(un),'Branchez-le sur un chargeur d\'au moins 2 A : en direct, un téléphone perd 20 à 45 % de batterie par heure.');
+    else add('power','ok',known.length>1?'Téléphones branchés':'Téléphone branché')}
+  const SEM=/^\d+\.\d+\.\d+$/;
+  if(f.apk&&SEM.test(f.apk)&&pubs.length){
+    const older=(a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]<y[i];return false};
+    const rows=pubs.map(r=>({r,v:String(r.ver||'')})).filter(o=>o.v!=='dev');
+    const old=rows.filter(o=>SEM.test(o.v)&&older(o.v,f.apk)),unk=rows.filter(o=>!SEM.test(o.v)),ahead=rows.filter(o=>SEM.test(o.v)&&older(f.apk,o.v));
+    if(old.length||unk.length)add('version','warn','Application du téléphone pas à jour : '+[...old.map(o=>nm(o.r)+' ('+o.v+')'),...unk.map(o=>nm(o.r)+' (version inconnue)')].join(', '),
+      'La dernière est la '+f.apk+'. Hors direct : Réglages du téléphone, Mise à jour. Une ancienne version garde d\'anciens réglages (journal du 29/11 : VP8 et « Netteté » encore actifs).');
+    else if(ahead.length)add('version','warn','Ce PC est moins récent que le téléphone : '+f.apk+' contre '+ahead.map(o=>o.v).join(', '),'Redémarrez TPR Live (ou installez la dernière version) pour que les téléphones et le PC parlent la même langue.');
+    else if(rows.length)add('version','ok','Applications des téléphones à jour ('+f.apk+')')}
+  const fits=pubs.filter(r=>r.fit&&r.fit.verdict);
+  if(fits.length){
+    const non=fits.filter(r=>r.fit.verdict==='non'),cond=fits.filter(r=>r.fit.verdict==='conditions'),why=a=>a.map(r=>nm(r)+' : '+(r.fit.advice||r.fit.title||'')).join(' ');
+    if(non.length)add('fit','warn',(non.length>1?'Téléphones jugés non aptes au direct : ':'Téléphone jugé non apte au direct : ')+list(non),'Ne les mettez pas à l\'antenne avant de les avoir corrigés. '+why(non));
+    else if(cond.length)add('fit','info','Apte sous conditions : '+list(cond),why(cond));
+    else add('fit','ok','Contrôle automatique des téléphones : aptes')}
+  const soft=pubs.filter(r=>r.soft);
+  if(soft.length)add('encoder','warn','Image encodée par le processeur du téléphone : '+list(soft),'Il chauffe et se vide plus vite (journal du 29/11 : 44 % de batterie par heure, contre 17 à 21 % avec la puce vidéo). Réglages du téléphone, compression : H.264.');
+  const mute=pubs.filter(r=>r.silent);
+  if(mute.length)add('silent','bad',list(mute)+(mute.length>1?' ne répondent plus':' ne répond plus'),'Le téléphone est relié mais n\'envoie plus de mesures : l\'application est probablement passée en arrière-plan. Rouvrez TPR Live sur le téléphone.');
   /* PC */
   f.cpu>=85?add('cpu','warn','Processeur du PC très chargé ('+f.cpu+' %)','Fermez les programmes inutiles avant le direct.'):add('cpu','ok','Processeur du PC calme ('+(f.cpu||0)+' %)');
   if(f.disk&&f.disk.free!=null){const g=(f.disk.free/GB);const t=g.toFixed(1).replace('.',',')+' Go libres';

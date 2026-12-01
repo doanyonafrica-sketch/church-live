@@ -217,6 +217,22 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 .nl{margin:6px 0 12px;padding-left:20px;color:var(--mute)}.nl li{margin:4px 0}.chk{display:flex;gap:10px;align-items:center;margin:8px 0 12px;font-weight:600}.chk input{width:18px;height:18px;accent-color:var(--gold)}
 .rh{font:600 17px var(--serif);margin:18px 0 6px;padding-top:14px;border-top:1px solid var(--line)}.rem{display:grid;gap:12px}.days{display:flex;gap:8px;flex-wrap:wrap}.days label{display:flex;gap:6px;align-items:center;background:var(--surf2);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-weight:600;cursor:pointer}.days input{accent-color:var(--gold)}.rrow{display:flex;gap:14px;flex-wrap:wrap;align-items:end}.rrow label{display:flex;flex-direction:column;gap:4px;color:var(--mute);font-size:13px}input[type=time]{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 12px}
 .badge.va{background:#1f6b3a;color:#fff}.badge.vc{background:#8a6410;color:#fff}.badge.vn{background:#a33a3a;color:#fff}.tdet[data-v=apte]>summary{color:#5fcf86}.tdet[data-v=conditions]>summary{color:#e6b34a}.tdet[data-v=non]>summary{color:#ef6b6b}
+/* TPR Live ne répond plus : bandeau rouge, et les chiffres affichés sont grisés (ils ne sont plus à jour) */
+#banner.down{border-color:var(--live);background:linear-gradient(135deg,#5a1a1a,var(--surf))}#banner.down i{background:var(--live);box-shadow:0 0 0 7px rgba(255,90,78,.22)}
+#srvalert{margin:0 0 12px;padding:12px 16px;border-radius:14px;border:1px solid var(--live);background:rgba(255,90,78,.16);font:600 16px var(--serif)}#srvalert[hidden]{display:none}
+#srvalert small{display:block;font:400 14px/1.4 system-ui,sans-serif;margin-top:4px}
+body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
+/* Recherche des caméras du réseau */
+.cm-row{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:10px 12px 10px 16px;margin-bottom:8px}
+.cm-row small{display:block;color:var(--mute);margin-top:2px;line-height:1.35}.cm-row small.warn{color:var(--warn)}.cm-row .btn:disabled{opacity:.55}
+#cm-found{margin-bottom:16px}
+/* Internet : un message clair et un seul bouton */
+.hsum{display:flex;gap:12px;align-items:flex-start;background:var(--surf);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:10px 0}
+.hsum i{flex:none;width:12px;height:12px;border-radius:50%;margin-top:6px;background:var(--mute)}
+.hsum b{display:block;font:600 17px var(--serif)}.hsum span{display:block;color:var(--mute);margin-top:2px;line-height:1.4}
+.hsum.ok i{background:var(--ok)}.hsum.warn i{background:var(--warn)}.hsum.warn{border-color:var(--warn)}.hsum.bad i{background:var(--live)}.hsum.bad{border-color:var(--live)}
+.hsum.work i{background:var(--gold);animation:hpulse 1.2s ease-in-out infinite}@keyframes hpulse{50%{opacity:.3}}
+#hcodebox{margin-top:12px}#hcodebox .acts,#hubcard>.acts{justify-content:flex-start;margin-top:10px}#hubmore{margin-top:14px}
 </style>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
 <div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div></header>
@@ -224,6 +240,7 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
 
 <div id="live">
+<div id="srvalert" hidden role="alert"></div>
 <div id="batalert" hidden role="alert"></div>
 <div id="wifialert" hidden role="alert"></div>
 <div class="pair"><div class="tile" id="p"><span>Téléphone</span><b id="pt">En attente</b></div><div class="tile" id="o"><span>OBS</span><b id="ot">En attente</b></div><div class="tile nd" id="c"><span>Processeur du PC</span><b id="ct">—</b></div></div>
@@ -234,15 +251,19 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <div id="link" hidden>
 <div class="card"><div class="sec"><h2>Avant le culte</h2><p>Un clic pour vérifier OBS, les téléphones, le Wi-Fi, le PC et l'accès Internet.</p><div class="acts"><button class="btn" id="chk" type="button">Tout vérifier</button></div><ul class="cklist" id="chkout" aria-live="polite"></ul></div></div>
 <div class="grid2"><div class="card"><div class="sec"><h2>Adresse à saisir sur le téléphone</h2><p>Dans Réglages de l'application, champ « Adresse du PC ».</p><div id="ips"></div><div id="pinbox" hidden><p style="margin-top:14px">Code d'appairage, à saisir une fois dans les Réglages du téléphone (champ « Code »). Il empêche un autre appareil du Wi-Fi de prendre la place d'une caméra.</p><div class="addr"><span class="nm">Code</span><code id="pin"></code><button data-c="pin">Copier</button></div></div></div>
-</div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div>
+</div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div><div class="sec" id="natsec"><h2>Direct natif (sans navigateur ni WebRTC)</h2><p>Pour un téléphone réglé sur « Direct natif » (Réglages du téléphone, Mode d'envoi). Dans OBS : <b>+ → Source média</b>, décochez « Fichier local », collez l'adresse, <b>Format d'entrée : mpegts</b>, <b>Mise en mémoire réseau : 0 Mo</b>. OBS lit le flux tel que le PC le reçoit : le PC ne décode rien.</p><div id="natl"></div></div>
 </div></div>
 <div class="card"><h2>Réseau Wi-Fi 5 GHz</h2><div id="netset"><label for="net5">Réseau Wi-Fi 5 GHz, proposé aux téléphones en cas de problème</label>
 <div class="nrow"><input id="net5" maxlength="32" placeholder="Choisissez dans la liste (ou saisissez le nom)" autocomplete="off"><button class="btn" id="netscan" type="button">Rechercher les réseaux</button></div>
 <div id="netlist" role="group" aria-label="Réseaux Wi-Fi trouvés" hidden></div><small id="netmsg" role="status"></small></div>
 </div>
-<div class="card" id="hubcard"><h2>Internet (relais)</h2>
-<p class="hint">Option pour un téléphone dont le Wi-Fi de l'église est trop chargé, ou qui est loin : la vidéo passe alors par Internet. Le Wi-Fi reste le mode normal.</p>
-<div id="hubset"><div id="ownbox"><p><b>Le plus simple : ce PC fait lui-même le relais.</b> Gratuit, rien à installer, il démarre avec TPR Live. TPR Live demande tout seul à la box d'ouvrir le port <b id="ownport">8080</b> (UPnP) ; si la box ne le permet pas, il faut rediriger ce port (TCP) vers ce PC dans la box.</p>
+<div class="card" id="hubcard"><h2>Internet (téléphones hors du Wi-Fi)</h2>
+<p class="hint">Facultatif. Le Wi-Fi de l'église reste le mode normal ; Internet sert à un téléphone qui est loin, ou quand le Wi-Fi est surchargé.</p>
+<div id="hsum" class="hsum off" role="status"><i></i><div><b id="hsumt">Internet est désactivé</b><span id="hsumd"></span></div></div>
+<div class="acts"><button class="btn" id="hmain" type="button">Activer Internet</button></div>
+<div id="hcodebox" hidden><p><b>Sur le téléphone</b> : Réglages, « Type de connexion » = Internet, puis saisissez ces deux informations. Ce code est différent de celui du Wi-Fi.</p><div class="addr"><span class="nm">Adresse</span><code id="hadr"></code><button data-c="hadr">Copier</button></div><div class="addr"><span class="nm">Code</span><code id="hcode"></code><button data-c="hcode">Copier</button></div>
+<div class="acts"><button class="btn sec2" id="hnew" type="button">Changer le code</button><button class="btn sec2" id="hoff" type="button">Désactiver Internet</button></div></div>
+<details id="hubmore"><summary>Options avancées</summary><div id="hubset"><div id="ownbox"><p><b>Le plus simple : ce PC fait lui-même le relais.</b> Gratuit, rien à installer, il démarre avec TPR Live. TPR Live demande tout seul à la box d'ouvrir le port <b id="ownport">8080</b> (UPnP) ; si la box ne le permet pas, il faut rediriger ce port (TCP) vers ce PC dans la box.</p>
 <div class="acts"><button class="btn" id="ownon" type="button">Activer le relais sur ce PC</button><button class="btn sec2" id="ownoff" type="button" hidden>Arrêter le relais sur ce PC</button></div>
 <label class="chk" id="upnprow" hidden><input type="checkbox" id="upnpon"> Ouvrir le port automatiquement sur la box (UPnP)</label>
 <p class="hint" id="upnpst" role="status" hidden></p>
@@ -252,9 +273,7 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <div class="nrow"><input id="hurl" maxlength="200" placeholder="wss://live.votre-domaine.org" autocomplete="off" spellcheck="false"></div>
 <label for="hsec">Secret du relais</label>
 <div class="nrow"><input id="hsec" type="password" maxlength="200" placeholder="Laisser vide pour garder l'actuel" autocomplete="off" spellcheck="false"><button class="btn" id="hsave" type="button">Enregistrer</button></div>
-</details><p id="hstate" role="status"></p>
-<div id="hcodebox" hidden><p>À saisir sur le téléphone : Réglages, « Type de connexion » = Internet, puis ces deux champs. Ce code est différent de celui du Wi-Fi.</p><div class="addr"><span class="nm">Adresse</span><code id="hadr"></code><button data-c="hadr">Copier</button></div><div class="addr"><span class="nm">Code</span><code id="hcode"></code><button data-c="hcode">Copier</button></div>
-<div class="acts"><button class="btn sec2" id="hnew" type="button">Changer le code</button><button class="btn sec2" id="hoff" type="button">Désactiver Internet</button></div></div></div>
+</details><p id="hstate" role="status"></p></div></details>
 </div>
 <div class="card" id="autocard" hidden><h2>Au démarrage de Windows</h2>
 <label style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="autostart"> Ouvrir TPR Live automatiquement quand Windows démarre</label>
@@ -267,7 +286,7 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 <div class="card"><h2>Téléphone de référence</h2><p>Chaque téléphone qui se connecte est comparé à ces valeurs, mémorisées une fois pour toutes dans l'application. Elles viennent du téléphone qui a très bien tenu le culte du 15 novembre. Elles ne changent jamais quand un autre téléphone se connecte, même sur l'emplacement « Caméra 1 ».</p>
 <ul class="nl"><li>mémoire : 4 Go ou plus ;</li><li>Android 10 ou plus ;</li><li>Wi-Fi 5 GHz, liaison d'environ 140 Mb/s ;</li><li>30 images par seconde, latence d'environ 10 ms, aucune perte ;</li><li>branché pendant tout le direct (en direct, la batterie baissait d'environ 40 % par heure).</li></ul></div>
 <div class="card"><h2>Notifications sur le PC</h2><p>Une notification Windows apparaît, une seule fois par problème, avec un son d'alerte (trois bips pour une alerte critique, avec clignotement dans la barre des tâches) quand :</p>
-<ul class="nl"><li>le Wi-Fi 2,4 GHz est mauvais (il faut demander au téléphone de passer sur le 5 GHz) ;</li><li>la batterie d'un téléphone non branché passe sous 50 %, puis 30 %, puis 15 % ;</li><li>le téléphone signale un problème (il chauffe, le réseau est instable…) ;</li><li>OBS ne reçoit plus l'image d'un téléphone connecté ;</li><li>un téléphone à l'antenne se déconnecte (et quand il revient) ;</li><li>le processeur du PC est surchargé depuis plus de 30 secondes ;</li><li>l'espace libre du disque où TPR Live range ses données passe sous 5 Go, puis sous 1 Go ;</li><li>le direct est terminé : bilan avec la durée, les coupures et la batterie restante.</li></ul>
+<ul class="nl"><li>le Wi-Fi 2,4 GHz est mauvais (il faut demander au téléphone de passer sur le 5 GHz) ;</li><li>la batterie d'un téléphone non branché passe sous 50 %, puis 30 %, puis 15 % ;</li><li>le téléphone signale un problème (il chauffe, le réseau est instable…) ;</li><li>OBS ne reçoit plus l'image d'un téléphone connecté ;</li><li>un téléphone relié n'envoie plus rien depuis 20 secondes (application passée en arrière-plan, téléphone figé : l'image est gelée) ;</li><li>un téléphone à l'antenne se déconnecte (et quand il revient) ;</li><li>le processeur du PC est surchargé depuis plus de 30 secondes ;</li><li>l'espace libre du disque où TPR Live range ses données passe sous 5 Go, puis sous 1 Go ;</li><li>le direct est terminé : bilan avec la durée, les coupures et la batterie restante.</li></ul>
 <label class="chk"><input type="checkbox" id="notifon"> Recevoir les notifications Windows</label>
 <label class="chk"><input type="checkbox" id="notifsnd"> Son d'alerte</label>
 <div class="acts" style="justify-content:flex-start"><button class="btn sec2" id="notiftest" type="button">Envoyer une notification de test</button></div><p class="hint" id="notifmsg" role="status"></p>
@@ -287,8 +306,9 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 </div>
 
 <section id="cam" hidden>
-  <div class="cm-top"><div class="cm-list" id="cm-list" role="group" aria-label="Caméras"></div><button class="btn" id="cm-add">+ Ajouter une caméra</button></div>
-  <div class="empty" id="cm-empty" hidden>Aucune caméra enregistrée. Touchez « Ajouter une caméra », saisissez son adresse IP (par exemple <code class="i">192.168.1.182</code>) ainsi que son nom d'utilisateur et son mot de passe.</div>
+  <div class="cm-top"><div class="cm-list" id="cm-list" role="group" aria-label="Caméras"></div><button class="btn sec2" id="cm-scan" type="button">Rechercher les caméras du réseau</button><button class="btn" id="cm-add">+ Ajouter une caméra</button></div>
+  <div class="sec" id="cm-found" hidden><div class="sechead"><h2 id="cm-found-t">Caméras trouvées</h2><button class="btn sec2" id="cm-found-x" type="button">Fermer</button></div><p class="hint" id="cm-found-h" role="status"></p><div id="cm-found-l"></div></div>
+  <div class="empty" id="cm-empty" hidden>Aucune caméra enregistrée. Touchez <b>« Rechercher les caméras du réseau »</b> : TPR Live trouve tout seul les caméras branchées sur le switch PoE. Vous pouvez aussi « Ajouter une caméra » à la main avec son adresse IP (par exemple <code class="i">192.168.1.182</code>), son nom d'utilisateur et son mot de passe.</div>
   <div id="cm-main" hidden>
     <div class="cm-grid">
       <div>
@@ -384,6 +404,14 @@ function wifiAlert(rs){
   return{rooms:L.map(x=>x.room),html:'<b>Connexion mauvaise sur le Wi-Fi 2,4 GHz</b>'
     +L.map(x=>'<div class="wr"><span>'+cam(x.room)+(x.wifi.ssid?' (réseau « '+E(x.wifi.ssid)+' »)':'')+(x.wifi.guess?' : probablement le 2,4 GHz (déduit de la vitesse de liaison)':'')+'</span><button class="btn" data-notice="'+E(x.room)+'">'+(x.wifi.noticed?'Prévenir à nouveau':'Prévenir le téléphone')+'</button>'+(x.wifi.noticed?'<span>demande envoyée à '+hm(x.wifi.noticed)+'</span>':'')+'</div>').join('')
     +'<small>Android ne permet pas de changer le Wi-Fi d’un téléphone à distance. Le bouton affiche la demande sur l’écran du téléphone (avec une vibration) : la personne qui le tient doit passer sur le réseau 5 GHz (Réglages, Wi-Fi).</small>'}}
+/* Version de l'application d'un téléphone, comparée à celle que ce PC propose (« apk » de /info). Une application ancienne garde d'anciens réglages (VP8, netteté…) : on le dit. */
+const VERN=v=>/^\d+\.\d+\.\d+$/.test(v||'')?v.split('.').map(Number):null;
+function verInfo(ver,apk){
+  if(ver==='dev')return{t:'Version de développement',c:''};
+  const a=VERN(ver),p=VERN(apk);
+  if(!a)return{t:'Ancienne version (numéro inconnu)',c:'warn2'};
+  if(p)for(let k=0;k<3;k++)if(a[k]!==p[k])return a[k]<p[k]?{t:ver+' (la '+apk+' est disponible)',c:'warn2'}:{t:ver+' (plus récente que ce PC)',c:''};
+  return{t:ver,c:''}}
 const NOTIFIED={};
 function statHtml(x,st,vs){
   const n=x.room==='main'?1:String(x.room).replace('cam',''),v=verdict(x,st,vs);
@@ -401,7 +429,7 @@ function statHtml(x,st,vs){
       +kv('Réseau Wi-Fi',(x.wifi&&x.wifi.band?x.wifi.band+' GHz':'bande inconnue')+(x.wifi&&x.wifi.ssid?' · '+esc(x.wifi.ssid):''),x.wifi&&x.wifi.band==='2,4'?'warn2':'')
       +kv('Micro',st.muted?'Coupé':'Actif',st.muted?'warn2':'')+kv('Limité par',LIM[st.limit]||st.limit,st.limit&&st.limit!=='none'?'warn2':'')
       +(st.lv!=null?kv('Qualité automatique',st.lv===0?'Pleine qualité':'Palier '+st.lv+' sur 4',st.lv>=3?'warn2':''):'')+(st.lite!=null?kv('Mode économique',st.lite?'Actif':'Non'):'')
-      +(st.net?kv('Réseau utilisé',(st.net==='internet'?'Internet':'Wi-Fi local')+(st.route?' · '+(st.route==='relay'?'via le relais':st.route==='srflx'?'direct (Internet)':'direct'):'')):'')+(st.enc?kv('Encodeur',st.enc+(st.pe?' (matériel)':' (logiciel)'),st.pe===false?'warn2':''):'')+'</div>';
+      +(st.net?kv('Réseau utilisé',(st.net==='internet'?'Internet':'Wi-Fi local')+(st.route?' · '+(st.route==='relay'?'via le relais':st.route==='srflx'?'direct (Internet)':'direct'):'')):'')+(st.enc?kv('Encodeur',st.enc+(st.pe?' (matériel)':' (logiciel)'),st.pe===false?'warn2':''):'')+(()=>{const v=verInfo(x.ver,INFO&&INFO.apk);return kv('Application du téléphone',v.t,v.c)})()+'</div>';
     if(st.diag)t+='<p class="dg">'+esc(st.diag)+'</p>'}
   if(vs)t+='<div class="sub"><span>Ce que reçoit OBS</span><div class="kv">'+kv('Image reçue',vs.res+' à '+vs.fps+' i/s')+kv('Paquets perdus',vs.lost+' /s',vs.lost>0?'warn2':'')
     +kv('Images perdues',vs.dropped+' /s',vs.dropped>0?'warn2':'')+kv('Gigue',vs.jitter+' ms',vs.jitter>30?'warn2':'')+kv('Tampon',vs.buf+' ms')+'</div></div>';
@@ -414,7 +442,7 @@ const RS_HTML='<details class="rs acc"><summary>Régler ce téléphone depuis le
   +'<label class="f"><span>Priorité</span><select data-k="prio"><option value="auto">Automatique (recommandé)</option><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select></label>'
   +'<label class="f"><span>Mode économique</span><select data-k="lite"><option value="auto">Automatique</option><option value="on">Toujours (téléphone faible)</option><option value="off">Jamais</option></select></label>'
   +'<label class="f"><span>Image fluide de nuit</span><select data-k="fluid"><option value="off">Normal</option><option value="on">Priorité fluidité</option><option value="max">Fluidité maximale (image plus sombre)</option></select></label>'
-  +'<label class="f"><span>Compression vidéo</span><select data-k="codec"><option value="auto">Automatique</option><option value="h264">H.264 (soulage le téléphone)</option><option value="vp8">VP8</option></select></label>'
+  +'<label class="f"><span>Compression vidéo</span><select data-k="codec"><option value="auto">Automatique (H.264 si possible)</option><option value="h264">H.264 (soulage le téléphone)</option><option value="vp8">VP8</option></select></label>'
   +'<label class="f"><span>Volume du micro : <output data-o="mvol"></output> %</span><input type="range" min="0" max="100" step="5" data-k="mvol"></label>'
   +'<div class="f"><span>Micro</span><button class="btn sec2" data-a="muted">Couper le micro</button></div>'
   +'<div class="f" data-cap="torch" hidden><span>Flash</span><button class="btn sec2" data-a="torch">Allumer</button></div>'
@@ -496,6 +524,11 @@ function watch(key,bad,delay,onBad,onBack){const w=W[key]||(W[key]={t:0,n:0}),no
   if(bad){if(!w.t)w.t=now;if(!w.n&&now-w.t>=delay){w.n=1;onBad()}}
   else{if(w.n&&onBack)onBack();w.t=0;w.n=0}}
 const BATL=[['Batterie critique',' : le téléphone va s\'éteindre. Branchez-le tout de suite.'],['Batterie faible',' : branchez le téléphone maintenant.'],['La batterie se décharge',' : pensez à brancher le téléphone.']];
+const CHG={};   /* par caméra : batterie la plus haute vue depuis le branchement (voir plus bas) */
+/* Une autre caméra prête à prendre le relais : son téléphone envoie bien, OBS la reçoit déjà, elle n'est pas à l'antenne et sa batterie tient */
+function spare(rs,r){
+  const o=rs.filter(y=>y.room!==r&&y.publisher&&y.viewer&&!y.onair&&y.stats&&y.stats.age<5000&&y.stats.level==='ok'&&y.stats.fps>=24&&!(y.stats.battery!=null&&y.stats.battery<15&&!y.stats.charging)).sort((a,b)=>b.stats.fps-a.stats.fps);
+  return o.length?' '+camName(o[0].room)+' est prête ('+o[0].stats.fps+' images/s) : vous pouvez basculer dessus dans OBS.':''}
 function alerts(rs){
   const pub=new Set();
   for(const x of rs){
@@ -511,9 +544,31 @@ function alerts(rs){
       else{const k=st.battery<15?3:st.battery<30?2:st.battery<50?1:0;
         if(k>(BAT[r]||0)){BAT[r]=k;const L=BATL[3-k];notify('TPR Live : '+L[0],n+' : '+st.battery+' %'+L[1],'bat'+r,k===3)}}}
     /* problème signalé par le téléphone (chauffe, réseau instable…) ; le cas du Wi-Fi 2,4 GHz a sa propre notification */
-    watch('bad'+r,!!(st&&st.level==='bad'&&!(x.wifi&&x.wifi.trouble)),10000,()=>notify('TPR Live : problème sur '+n,st.diag||'Cette caméra a un problème.','bad'+r,true));
+    watch('bad'+r,!!(st&&st.level==='bad'&&!(x.wifi&&x.wifi.trouble)),10000,()=>notify('TPR Live : problème sur '+n+(x.onair?' (à l\'antenne)':''),(st.diag||'Cette caméra a un problème.')+(x.onair?spare(rs,r):''),'bad'+r,true));
+    /* Caméra à l'antenne alors que le contrôle de son téléphone la juge « non apte au direct » : une alerte par passage à l'antenne */
+    {const R=x.test&&x.test.result?x.test.result:(x.auto&&x.auto.result);
+      watch('unfit'+r,!!(x.onair&&R&&R.verdict==='non'),3000,()=>notify('TPR Live : '+n+' est à l\'antenne, mais jugée non apte','Le contrôle de ce téléphone conclut : « '+R.title+' ». '+((R.advice&&R.advice[0])||'')+spare(rs,r),'unfit'+r,false))}
+    /* Image saccadée à l'antenne, vue d'OBS : le téléphone dit « tout va bien » mais OBS décode moins de 18 images/s (Wi-Fi du PC, processeur du PC chargé…).
+       Quand c'est le téléphone lui-même qui rame, l'alerte « problème sur la caméra » ci-dessus s'en charge. */
+    {const vs=x.vstats&&x.vstats.age<5000?x.vstats:null;
+      watch('chop'+r,!!(x.onair&&x.viewer&&vs&&vs.fps>0&&vs.fps<18&&!(st&&st.level==='bad')),8000,
+        ()=>notify('TPR Live : image saccadée sur '+n+' (à l\'antenne)','OBS ne reçoit que '+vs.fps+' images par seconde'+(st&&st.fps?' alors que le téléphone en envoie '+st.fps:'')+'. Les spectateurs voient une image qui saccade : vérifiez le Wi-Fi du PC (câble réseau si possible) et la charge de son processeur.'+spare(rs,r),'chop'+r,true),
+        ()=>{if(x.onair)notify('TPR Live : '+n+' fluide de nouveau','OBS reçoit de nouveau une image normale.','chop'+r)})}
+    /* Téléphone branché dont la batterie baisse quand même (chargeur trop faible, câble fatigué). Les alertes de batterie ci-dessus se taisent dès qu'un téléphone est branché :
+       un chargeur trop faible ne prévenait donc personne avant l'extinction. On compare à la batterie la plus haute vue depuis le branchement : 3 points perdus après au moins 8 minutes. */
+    {const now=Date.now();let c=CHG[r];
+      if(!x.publisher||(c&&now-c.seen>30000)){delete CHG[r];c=undefined}
+      if(st&&st.battery!=null&&st.charging===true){
+        if(!c||st.battery>c.b0)CHG[r]=c={t0:now,b0:st.battery,seen:now,fired:false};
+        else{c.seen=now;
+          if(!c.fired&&now-c.t0>=480000&&c.b0<95&&st.battery<=c.b0-3){c.fired=true;
+            notify('TPR Live : '+n+' est branchée, mais sa batterie baisse',n+' : '+c.b0+' % puis '+st.battery+' % en '+dur(now-c.t0)+' alors que le téléphone est branché. Le chargeur ou le câble est trop faible : prenez un chargeur d\'au moins 2 A (idéalement celui du téléphone) et un câble court.','chg'+r,st.battery<20)}}}
+      else if(st&&st.charging===false)delete CHG[r]}
     /* OBS ne reçoit plus l'image alors que le téléphone diffuse */
-    watch('obs'+r,!!(x.publisher&&!x.viewer&&HADV[r]),10000,()=>notify('TPR Live : OBS ne reçoit plus '+n,'Le téléphone est connecté, mais OBS n\'a plus l\'image. Vérifiez la Source Navigateur dans OBS.','obs'+r,true))}
+    watch('obs'+r,!!(x.publisher&&!x.viewer&&HADV[r]),10000,()=>notify('TPR Live : OBS ne reçoit plus '+n,'Le téléphone est connecté, mais OBS n\'a plus l\'image. Vérifiez la Source Navigateur dans OBS.','obs'+r,true));
+    /* Téléphone relié, OBS aussi, mais plus aucune mesure depuis 20 s : application passée en arrière-plan ou téléphone figé. La liaison réseau reste « vivante », donc rien d'autre ne le signalait
+       (culte du 29/11 : 17 min d'image noire sur la caméra 1, sans aucune alerte). */
+    watch('mute'+r,!!(x.publisher&&x.viewer&&x.stats&&x.stats.age>20000),0,()=>notify('TPR Live : '+n+' ne répond plus','Le téléphone est relié mais n\'envoie plus de mesures depuis '+Math.round(x.stats.age/1000)+' s : l\'image est probablement figée (application passée en arrière-plan, téléphone gelé). Regardez l\'écran du téléphone et rouvrez TPR Live.','mute'+r,true),()=>notify('TPR Live : '+n+' répond de nouveau','Le téléphone envoie de nouveau ses mesures.','mute'+r))}
   /* bilan : une session commence au premier téléphone en direct et se termine 60 s après le dernier ; coupure = téléphone revenu après une absence */
   {const now=Date.now();
     if(SESS.on)for(const r of SESS.was)if(!pub.has(r))SESS.gone.add(r);
@@ -576,7 +631,27 @@ function cams(list){
       td.hidden=!th;if(sm._l!==lab){sm._l=lab;sm.textContent=lab}td.dataset.v=R?R.verdict:'';
       if((tr&&!el._tr)||(ak&&ak!==el._ak&&R&&R.verdict!=='apte'))td.open=true;el._tr=tr;el._ak=ak}   /* ne réécrit la zone du test que si elle change */
     updSettings(x.room,el,x)})}
-async function r(){let i;try{i=await (await fetch('/info')).json()}catch{return}
+/* Le serveur du PC répond-il encore ? Toutes les alertes se calculent avec ses réponses : s'il se fige, cette fenêtre resterait sur d'anciens chiffres « tout va bien » sans rien dire.
+   Une seule requête à la fois, limitée à 4 s ; au bout de 5 s sans réponse : bandeau rouge, alerte sonore et notification. */
+const SRV={lastOk:Date.now(),tick:Date.now(),busy:false,down:false};
+function srvCheck(now,ok){
+  if(now-SRV.tick>5000)SRV.lastOk=now;   /* la fenêtre elle-même était suspendue (PC en veille) : rien n'est reproché au serveur avant d'avoir essayé */
+  SRV.tick=now;if(ok)SRV.lastOk=now;
+  const gap=now-SRV.lastOk,down=gap>=5000,sec=Math.round(gap/1000);SRV.down=down;
+  watch('srv',down,0,()=>notify('TPR Live ne répond plus','Plus aucune réponse depuis '+sec+' s : les chiffres de cette fenêtre ne sont plus à jour et les alertes sont suspendues. Si l\'image est coupée dans OBS, fermez puis relancez TPR Live.','srv',true),
+    ()=>notify('TPR Live répond de nouveau','La fenêtre est de nouveau à jour.','srv'));
+  document.body.classList.toggle('srvdown',down);
+  const a=$('srvalert'),h=down?'<b>TPR Live ne répond plus</b><small>Plus aucune réponse depuis '+sec+' s : les chiffres affichés ne sont plus à jour et les alertes sont suspendues. Si l\'image est coupée dans OBS, fermez puis relancez TPR Live.</small>':'';
+  if(a&&a._h!==h){a._h=h;a.innerHTML=h;a.hidden=!down}
+  if(down){$('banner').className='down';$('bt').textContent='TPR Live ne répond plus';$('bs').textContent='Plus de réponse depuis '+sec+' s : les chiffres affichés sont anciens.'}}
+async function r(){
+  srvCheck(Date.now(),false);   /* d'abord : une requête restée sans réponse ne doit pas retarder l'alerte */
+  if(SRV.busy)return;SRV.busy=true;
+  let i=null;const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),4000);
+  try{i=await (await fetch('/info',{signal:ac.signal})).json()}catch{i=null}
+  clearTimeout(tm);SRV.busy=false;
+  if(!i)return;
+  srvCheck(Date.now(),true);
 INFO=i;
 watch('cpu',i.cpu!=null&&i.cpu>85,30000,()=>notify('TPR Live : PC surchargé','Le processeur du PC est à '+i.cpu+' %. L\'image risque de saccader : fermez les programmes inutiles.','cpu',true));
 if(i.disk){const go=v=>(v/1e9).toFixed(1).replace('.',',')+' Go';
@@ -621,6 +696,35 @@ let hubArm=null;
 async function hubCall(method,body,path){const o={method,headers:{}};if(body){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}return await (await fetch(path||'/api/hub',o)).json()}
 let hubIp='';
 async function hubIpLoad(){try{const j=await hubCall('GET',null,'/api/hub/ip');if(j.ip){hubIp=j.ip;hubLoad()}}catch{}}
+/* Internet en mots simples : un message, au plus une action. j = réponse de /api/hub. `ready` = on peut déjà donner l'adresse et le code aux téléphones. */
+function hubSummary(j){
+  j=j||{};const own=j.own||0,u=j.upnp||{},t=j.tunnel||{},ph=j.phones?' · '+j.phones+' téléphone'+(j.phones>1?'s':'')+' par Internet':'';
+  if(!j.configured)return{lvl:'off',t:'Internet est désactivé',d:'Les téléphones passent par le Wi-Fi de l\'église : c\'est le mode normal. Activez Internet pour un téléphone qui est loin, ou quand le Wi-Fi est surchargé.',act:'on',label:'Activer Internet',ready:false};
+  if(!own){   /* serveur Internet à soi (réglages avancés) */
+    return j.state==='connected'?{lvl:'ok',t:'Internet est prêt',d:'Relié à votre serveur Internet'+ph+'.',act:null,ready:true}
+      :j.state==='error'?{lvl:'bad',t:'Impossible de joindre le serveur Internet',d:j.error||'Vérifiez l\'adresse et le secret dans les options avancées.',act:null,ready:false}
+      :{lvl:'work',t:'Connexion au serveur Internet…',d:'',act:null,ready:false}}
+  if(j.ownError)return{lvl:'bad',t:'Le relais de ce PC ne démarre pas',d:j.ownError,act:'on',label:'Réessayer',ready:false};
+  if(j.state==='error')return{lvl:'bad',t:'Le relais de ce PC ne répond pas',d:j.error||'',act:'on',label:'Réessayer',ready:false};
+  if(j.state!=='connected')return{lvl:'work',t:'Mise en route…',d:'Démarrage du relais sur ce PC.',act:null,ready:false};
+  const fw=j.firewall==='declined'?' Pare-feu Windows : non autorisé, les téléphones en Internet risquent d\'être bloqués.':j.firewall==='error'?' Pare-feu Windows : la règle n\'a pas pu être ajoutée.':'';
+  if(t.enabled){
+    if(t.state==='up')return{lvl:fw?'warn':'ok',t:'Internet est prêt',d:'Passage par un tunnel gratuit (service sans garantie)'+ph+'.'+(t.changes?' ATTENTION : l\'adresse a changé, ressaisissez-la sur les téléphones.':'')+fw,act:null,ready:true};
+    if(t.state==='error')return{lvl:'bad',t:'Le tunnel gratuit ne s\'ouvre pas',d:t.error||'',act:'tunnel',label:'Réessayer',ready:false};
+    return{lvl:'work',t:'Ouverture du tunnel…',d:'',act:null,ready:false}}
+  if(u.enabled!==false&&u.available!==false){
+    if(u.state==='open')return{lvl:fw?'warn':'ok',t:'Internet est prêt',d:'Port '+own+' ouvert sur la box'+(u.externalIp?' (adresse publique '+u.externalIp+')':'')+ph+'.'+fw,act:null,ready:true};
+    if(u.state==='cgnat'||u.state==='error'){const tun=t.available!==false;
+      return{lvl:'warn',t:'La box ne laisse pas passer les téléphones',d:(u.state==='cgnat'?'Votre opérateur partage l\'adresse Internet de la box : aucune redirection ne marchera.':(u.error||'La box a refusé d\'ouvrir le port.')+' Vous pouvez aussi rediriger le port '+own+' (TCP) vers ce PC dans la box.')+(tun?' Le tunnel gratuit est la solution la plus simple.':''),
+        act:tun?'tunnel':'upnp',label:tun?'Utiliser le tunnel gratuit':'Réessayer',ready:false}}
+    return{lvl:'work',t:'Mise en route…',d:'Recherche de la box (jusqu\'à 30 secondes).',act:null,ready:false}}
+  return{lvl:'warn',t:'Redirection automatique coupée',d:'Redirigez le port '+own+' (TCP) vers ce PC dans la box'+(u.available===false?'.':', ou réactivez la redirection automatique.'),act:u.available===false?null:'upnp',label:'Réactiver la redirection automatique',ready:false}}
+let HS=null;
+function hubPaint(j){
+  const s=HS=hubSummary(j),b=$('hsum'),m=$('hmain');
+  b.className='hsum '+s.lvl;$('hsumt').textContent=s.t;$('hsumd').textContent=s.d;
+  m.hidden=!s.act;m.textContent=s.label||'';m.className='btn'+(s.lvl==='off'||s.act==='tunnel'?'':' sec2');
+  $('hcodebox').hidden=!s.ready}
 function hubShow(j){
   const st=j.state||'off',h=$('hstate'),own=j.own||0,bad=own&&j.ownError;
   $('ownon').hidden=!!own;$('ownoff').hidden=!own;$('hubadv').hidden=!!own;
@@ -643,10 +747,15 @@ function hubShow(j){
     $('tunst').className='hint '+(tn.state==='up'?'ok':tn.state==='error'?'err':'');
     if(tn.state==='up')$('hadr').textContent=tn.host;
     if(!tn.enabled&&u.enabled&&(u.state==='cgnat'||u.state==='error'))$('upnpst').textContent+=' Essayez le tunnel gratuit ci-dessous.'}
-  $('hcodebox').hidden=!j.configured;$('hcode').textContent=j.code||'';
+  $('hcode').textContent=j.code||'';hubPaint(j);
   if(own){if(!hubIp)hubIpLoad();$('ownport').textContent=own;$('hadr').textContent=(hubIp||'(adresse publique en recherche…)')+':'+own}
   else $('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
 async function hubLoad(){try{hubShow(await hubCall('GET'))}catch{}}
+/* le bouton principal : une seule action à la fois, selon l'état */
+$('hmain').onclick=async()=>{const a=HS&&HS.act;if(!a)return;const b=$('hmain');b.disabled=true;
+  try{const j=a==='on'?await hubCall('POST',{on:true},'/api/hub/own'):await hubCall('POST',{on:true},a==='tunnel'?'/api/hub/tunnel':'/api/hub/upnp');
+    if(j.ok)hubShow(j);else{$('hsumt').textContent='Impossible pour le moment';$('hsumd').textContent=j.error||'Erreur'}}
+  catch{$('hsumt').textContent='Impossible pour le moment';$('hsumd').textContent='Erreur de communication avec le PC.'}b.disabled=false};
 $('hsave').onclick=async()=>{const b=$('hsave');b.disabled=true;
   try{const j=await hubCall('POST',{url:$('hurl').value.trim(),secret:$('hsec').value.trim()});if(j.ok){$('hsec').value='';hubShow(j)}else{$('hstate').textContent=j.error||'Erreur';$('hstate').className='err'}}
   catch{$('hstate').textContent='Erreur de communication avec le PC.';$('hstate').className='err'}b.disabled=false};
@@ -671,6 +780,14 @@ hubTwice('ownoff','Confirmer : arrêter le relais sur ce PC',()=>hubCall('POST',
 /* Démarrage avec Windows : la case n'apparaît que dans l'application Windows installée */
 async function autoLoad(){try{const j=await hubCall('GET',null,'/api/autostart');if(j.ok&&j.available){$('autocard').hidden=false;$('autostart').checked=!!j.on}}catch{}}
 $('autostart').onchange=async()=>{try{const j=await hubCall('POST',{on:$('autostart').checked},'/api/autostart');if(j.ok)$('autostart').checked=!!j.on}catch{}};
+async function natLoad(){
+  let j=null;try{j=await (await fetch('/api/native')).json()}catch{}
+  const nm={};((j&&j.rooms)||[]).forEach(x=>nm[x.room]=x);
+  const h=[1,2,3,4].map(n=>{const room=n===1?'main':'cam'+n,u=location.origin+'/native/'+room+'.ts',x=nm[room];
+    const st=x&&x.online?'● téléphone '+x.kbps+' kb/s'+(x.rot===180?' (image à l\'envers)':'')+(x.viewers?' ● OBS':''):(x&&x.viewers?'● OBS':'');
+    return '<div class="addr"><span class="nm">Caméra '+n+'</span><code>'+u+'</code><span class="st">'+st+'</span><button data-t="'+u+'">Copier</button></div>'}).join('');
+  if(h!==window.lastNat){window.lastNat=h;$('natl').innerHTML=h}}
+natLoad();setInterval(natLoad,3000);
 hubLoad();autoLoad();setInterval(()=>{if(!$('link').hidden)hubLoad()},3000);
 document.addEventListener('click',()=>{try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch{}},{once:true});
 document.addEventListener('click',async e=>{

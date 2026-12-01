@@ -2,7 +2,7 @@
 const assert=require('assert'),fs=require('fs'),vm=require('vm'),path=require('path');
 const html=fs.readFileSync(path.join(__dirname,'../public/control.html'),'utf8');
 const slice=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert(i>=0&&j>i,'repère introuvable : '+a);return html.slice(i,j)};
-const ctx=vm.runInContext(slice('const hq=','function statHtml(')+';({hq,conn,verdict,lowBat,testHtml,wifiAlert})',vm.createContext({}));
+const ctx=vm.runInContext(slice('const hq=','function statHtml(')+';({hq,conn,verdict,lowBat,testHtml,wifiAlert,verInfo})',vm.createContext({}));
 
 /* définition en mots */
 assert.strictEqual(ctx.hq('1920×1080'),'Full HD 1080p');assert.strictEqual(ctx.hq('1280×720'),'HD 720p');assert.strictEqual(ctx.hq('854×480'),'480p');assert.strictEqual(ctx.hq(''),'—');
@@ -53,4 +53,117 @@ assert(wa&&wa.rooms.length===1&&wa.rooms[0]==='cam2'&&/Caméra 2/.test(wa.html)&
 wa=ctx.wifiAlert([wr('main',{band:'2,4',trouble:true,noticed:Date.now()})]);assert(/Caméra 1/.test(wa.html)&&/Prévenir à nouveau/.test(wa.html)&&/demande envoyée à \d\d:\d\d/.test(wa.html),'demande déjà envoyée : heure et nouveau bouton');
 wa=ctx.wifiAlert([wr('cam3',{band:null,trouble:true,guess:true})]);assert(/probablement le 2,4 GHz/.test(wa.html),'bande déduite signalée');
 wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>'})]);assert(!/<img|<b>x/.test(wa.html),'aucune injection de HTML');
+
+/* alerte « téléphone muet » : relié, OBS relié, mais plus aucune mesure depuis 20 s (application masquée) ; elle ne se déclenche qu'une fois par épisode */
+{const calls=[],sb=vm.createContext({W:{},WAS:{},HADV:{},AUTO:{},BAT:{},SESS:{on:false,gone:new Set(),was:new Set(),bat:{},gap:0,drops:0,t0:0},camName:r=>'Caméra '+r,dur:x=>String(x),Date,
+    notify:(t,b,tag,crit)=>{calls.push({t,b,tag,crit});return true}});
+  vm.runInContext(slice('function watch(',"function alerts(rs){")+slice('function alerts(rs){',"{const c=$('notifon')")+';this.alerts=alerts;',sb);
+  const cam=(age,viewer=true)=>[{room:'main',publisher:true,viewer,onair:true,stats:{age,battery:80,level:'ok'}}],mute=()=>calls.filter(c=>c.tag==='mutemain');
+  sb.alerts(cam(3000));assert.strictEqual(mute().length,0,'mesures fraîches : aucune alerte');
+  sb.alerts(cam(25000,false));assert.strictEqual(mute().length,0,'sans OBS le téléphone n\'envoie rien : ce n\'est pas une panne');
+  sb.alerts(cam(25000));assert.strictEqual(mute().length,1,'muet depuis 25 s : une alerte');assert(/ne répond plus/.test(mute()[0].t)&&mute()[0].crit===true,'alerte critique');
+  assert(/arrière-plan/.test(mute()[0].b)&&/25 s/.test(mute()[0].b),'le message dit la durée et la cause probable');
+  sb.alerts(cam(60000));assert.strictEqual(mute().length,1,'une seule alerte par épisode');
+  sb.alerts(cam(2000));assert.strictEqual(mute().length,2,'les mesures reviennent : message de retour');assert(/répond de nouveau/.test(mute()[1].t));
+}
+
+/* version de l'application d'un téléphone, comparée à celle du PC (détails techniques) */
+{const vi=ctx.verInfo;
+  assert(vi('1.3.9','1.4.0').c==='warn2'&&/la 1\.4\.0 est disponible/.test(vi('1.3.9','1.4.0').t),'application en retard : en orange, avec la version disponible');
+  assert.strictEqual(JSON.stringify(vi('1.4.0','1.4.0')),'{"t":"1.4.0","c":""}');
+  assert(vi('1.9.0','1.10.0').c==='warn2','1.9.0 est plus ancienne que 1.10.0 (nombres, pas lettres)');
+  assert(vi('1.10.0','1.9.0').c===''&&/plus récente/.test(vi('1.10.0','1.9.0').t),'téléphone plus récent que le PC : pas d\'alarme');
+  assert(vi('dev','1.4.0').c===''&&/développement/.test(vi('dev','1.4.0').t));
+  assert(vi('','1.4.0').c==='warn2'&&/Ancienne version/.test(vi('','1.4.0').t),'très ancienne application : aucun numéro');
+  assert.strictEqual(JSON.stringify(vi('1.4.0','')),'{"t":"1.4.0","c":""}','PC sans version de référence : pas de comparaison');}
+
+/* alertes à l'antenne, chargeur et serveur muet : horloge simulée, une seule alerte par épisode */
+{const calls=[],clk={t:1e12},els={},cls={};
+  const sb=vm.createContext({W:{},WAS:{},HADV:{},AUTO:{},BAT:{},SESS:{on:false,gone:new Set(),was:new Set(),bat:{},gap:0,drops:0,t0:0},camName:r=>'Caméra '+r,dur:x=>Math.round(x/60000)+' min',Date:{now:()=>clk.t},
+    $:id=>els[id]||(els[id]={hidden:true,innerHTML:'',className:'',textContent:''}),document:{body:{classList:{toggle:(c,on)=>{cls[c]=!!on}}}},
+    notify:(t,b,tag,crit)=>{calls.push({t,b,tag,crit});return true}});
+  vm.runInContext(slice('function watch(',"function alerts(rs){")+slice('function alerts(rs){',"{const c=$('notifon')")+slice('const SRV=','async function r(){')+';this.alerts=alerts;this.srvCheck=srvCheck;',sb);
+  const by=tag=>calls.filter(c=>c.tag===tag),adv=ms=>{clk.t+=ms},
+    st=(o={})=>({age:1000,battery:80,charging:true,level:'ok',fps:30,...o}),
+    cam=(room,o={})=>({room,publisher:true,viewer:true,onair:false,stats:st(),vstats:{age:1000,fps:30},...o});
+  /* problème d'une caméra à l'antenne : on dit « à l'antenne » et on propose la caméra de remplacement */
+  let rs=[cam('main',{onair:true,stats:st({level:'bad',diag:'Le réseau est instable.'})}),cam('cam2',{stats:st({fps:29})})];
+  sb.alerts(rs);adv(11000);sb.alerts(rs);
+  assert.strictEqual(by('badmain').length,1);assert(/à l'antenne/.test(by('badmain')[0].t)&&/Le réseau est instable/.test(by('badmain')[0].b)&&/Caméra cam2 est prête \(29 images\/s\)/.test(by('badmain')[0].b),'caméra de remplacement proposée');
+  rs=[cam('cam3',{onair:true,stats:st({level:'bad',diag:'Panne.'})}),cam('cam4',{viewer:false}),cam('cam5',{stats:st({level:'warn'})}),cam('cam6',{stats:st({fps:20})}),cam('cam7',{stats:st({battery:9,charging:false})})];
+  sb.alerts(rs);adv(11000);sb.alerts(rs);
+  assert(!/prête/.test(by('badcam3')[0].b),'pas de remplaçante : sans OBS, en difficulté, trop lente ou batterie vide, une caméra n\'est pas proposée');
+  /* caméra à l'antenne jugée « non apte » : une alerte par passage à l'antenne */
+  const R={verdict:'non',title:'Non apte au direct',advice:['Passez en 5 GHz.']};
+  rs=[cam('main',{onair:false,auto:{result:R}})];sb.alerts(rs);adv(5000);sb.alerts(rs);assert.strictEqual(by('unfitmain').length,0,'pas à l\'antenne : rien à dire');
+  rs=[cam('main',{onair:true,auto:{result:R}})];sb.alerts(rs);adv(2000);sb.alerts(rs);assert.strictEqual(by('unfitmain').length,0,'moins de 3 s : on attend');
+  adv(2000);sb.alerts(rs);adv(60000);sb.alerts(rs);assert.strictEqual(by('unfitmain').length,1,'une seule alerte');assert(/à l'antenne, mais jugée non apte/.test(by('unfitmain')[0].t)&&/Non apte au direct/.test(by('unfitmain')[0].b)&&/Passez en 5 GHz/.test(by('unfitmain')[0].b)&&by('unfitmain')[0].crit===false);
+  rs=[cam('main',{onair:true,auto:{result:{verdict:'apte',title:'Apte',advice:[]}}})];sb.alerts(rs);adv(9000);sb.alerts(rs);assert.strictEqual(by('unfitmain').length,1,'un téléphone apte ne déclenche rien');
+  rs=[cam('main',{onair:true,test:{result:{verdict:'apte',title:'Apte',advice:[]}},auto:{result:R}})];sb.alerts(rs);adv(9000);sb.alerts(rs);assert.strictEqual(by('unfitmain').length,1,'le test complet l\'emporte sur le contrôle automatique');
+  /* image saccadée à l'antenne vue d'OBS (le téléphone, lui, croit que tout va bien) */
+  rs=[cam('main',{onair:true,vstats:{age:1000,fps:12}}),cam('cam2')];sb.alerts(rs);adv(7000);sb.alerts(rs);assert.strictEqual(by('chopmain').length,0,'moins de 8 s : on attend');
+  adv(2000);sb.alerts(rs);adv(30000);sb.alerts(rs);assert.strictEqual(by('chopmain').length,1,'une seule alerte');
+  assert(/image saccadée sur Caméra main \(à l'antenne\)/.test(by('chopmain')[0].t)&&/12 images par seconde/.test(by('chopmain')[0].b)&&/téléphone en envoie 30/.test(by('chopmain')[0].b)&&/Caméra cam2 est prête/.test(by('chopmain')[0].b)&&by('chopmain')[0].crit===true);
+  rs=[cam('main',{onair:true,vstats:{age:1000,fps:30}})];sb.alerts(rs);assert(/fluide de nouveau/.test(by('chopmain')[1].t),'retour à la normale annoncé');
+  rs=[cam('cam9',{onair:true,vstats:{age:1000,fps:12},stats:st({level:'bad',diag:'x'})})];sb.alerts(rs);adv(9000);sb.alerts(rs);assert.strictEqual(by('chopcam9').length,0,'téléphone déjà en difficulté : l\'alerte « problème » s\'en charge');
+  rs=[cam('cam8',{onair:false,vstats:{age:1000,fps:12}})];sb.alerts(rs);adv(9000);sb.alerts(rs);assert.strictEqual(by('chopcam8').length,0,'pas à l\'antenne : rien à dire');
+  rs=[cam('cam8',{onair:true,vstats:{age:1000,fps:0}})];sb.alerts(rs);adv(9000);sb.alerts(rs);assert.strictEqual(by('chopcam8').length,0,'0 image/s = image figée : autre alerte, pas « saccadée »');
+  /* téléphone branché dont la batterie baisse quand même : chargeur trop faible (la fenêtre appelle alerts() chaque seconde : ici toutes les 5 s) */
+  const ch=(b,o={})=>[cam('main',{stats:st({battery:b,charging:true,...o})})],run=(rs,ms)=>{for(let k=0;k<ms/5000;k++){adv(5000);sb.alerts(rs)}},
+    unplug=()=>run([cam('main',{stats:st({battery:40,charging:false})})],5000),min=m=>m*60000;
+  run(ch(60),5000);run(ch(59),min(9));assert.strictEqual(by('chgmain').length,0,'1 point perdu en 9 minutes : pas d\'alerte');
+  run(ch(57),min(1));assert.strictEqual(by('chgmain').length,1,'3 points perdus en plus de 8 minutes, branché : alerte');
+  assert(/branchée, mais sa batterie baisse/.test(by('chgmain')[0].t)&&/60 % puis 57 %/.test(by('chgmain')[0].b)&&/ 9 min/.test(by('chgmain')[0].b)&&/2 A/.test(by('chgmain')[0].b)&&by('chgmain')[0].crit===false);
+  run(ch(55),min(1));assert.strictEqual(by('chgmain').length,1,'une seule alerte par branchement');
+  unplug();run(ch(50),5000);run(ch(46),min(9));assert.strictEqual(by('chgmain').length,2,'débranché puis rebranché : nouvelle mesure, nouvelle alerte');assert.strictEqual(by('chgmain')[1].crit,false);
+  unplug();run(ch(15),5000);run(ch(11),min(9));assert.strictEqual(by('chgmain').length,3);assert.strictEqual(by('chgmain')[2].crit,true,'sous 20 % : alerte critique');
+  unplug();run(ch(60),5000);run(ch(65),min(9));run(ch(75),min(9));assert.strictEqual(by('chgmain').length,3,'batterie qui monte : le chargeur fonctionne');
+  unplug();run(ch(99),5000);run(ch(95),min(9));assert.strictEqual(by('chgmain').length,3,'téléphone plein : les petites baisses de fin de charge ne comptent pas');
+  unplug();run(ch(70),5000);run([cam('main',{stats:st({battery:60,charging:undefined})})],min(9));assert.strictEqual(by('chgmain').length,3,'branchement inconnu : on ne conclut pas');
+  unplug();run(ch(70),min(9));adv(80000);sb.alerts(ch(60));assert.strictEqual(by('chgmain').length,3,'téléphone parti puis revenu : la mesure repart de zéro');
+  unplug();run(ch(70),5000);run([cam('main',{publisher:false,stats:st({battery:60,charging:true})})],min(9));assert.strictEqual(by('chgmain').length,3,'téléphone déconnecté : aucune mesure');
+  /* le serveur du PC ne répond plus : alerte au bout de 5 s, retour annoncé, et aucune accusation si c'est la fenêtre qui était suspendue (PC en veille) */
+  const before=calls.length,srv=()=>calls.slice(before).filter(c=>c.tag==='srv');
+  sb.srvCheck(clk.t,true);adv(3000);sb.srvCheck(clk.t,false);assert.strictEqual(srv().length,0,'3 s sans réponse : trop tôt');assert.strictEqual(cls.srvdown,false);assert.strictEqual(els.srvalert.hidden,true);
+  adv(2500);sb.srvCheck(clk.t,false);assert.strictEqual(srv().length,1,'5 s sans réponse : alerte');assert(/ne répond plus/.test(srv()[0].t)&&srv()[0].crit===true&&/relancez TPR Live/.test(srv()[0].b));
+  assert.strictEqual(cls.srvdown,true);assert.strictEqual(els.srvalert.hidden,false);assert(/ne répond plus/.test(els.srvalert.innerHTML));assert.strictEqual(els.banner.className,'down');assert(/ne répond plus/.test(els.bt.textContent));
+  for(let k=0;k<21;k++){adv(1000);sb.srvCheck(clk.t,false)}assert.strictEqual(srv().length,1,'une seule alerte par panne');assert(/2[5-9] s/.test(els.srvalert.innerHTML),'la durée est mise à jour dans le bandeau');
+  adv(500);sb.srvCheck(clk.t,true);assert.strictEqual(srv().length,2,'réponse revenue : message de retour');assert(/répond de nouveau/.test(srv()[1].t));assert.strictEqual(cls.srvdown,false);assert.strictEqual(els.srvalert.hidden,true);
+  adv(10*60000);sb.srvCheck(clk.t,false);assert.strictEqual(srv().length,2,'fenêtre réveillée après une longue suspension : on essaie avant d\'accuser le serveur');assert.strictEqual(cls.srvdown,false);
+}
+
+
+/* Internet (relais) en mots simples : un message, au plus une action */
+{const hs=vm.runInContext(slice('function hubSummary(','let HS=null;')+';hubSummary',vm.createContext({})),S=j=>JSON.parse(JSON.stringify(hs(j)));
+  const own={configured:true,own:8080,state:'connected',phones:0};
+  let r=S({configured:false});assert(r.lvl==='off'&&r.act==='on'&&r.label==='Activer Internet'&&!r.ready&&/Wi-Fi/.test(r.d),'désactivé : un seul bouton « Activer Internet »');
+  r=S({});assert.strictEqual(r.act,'on','réponse vide : jamais d\'erreur');r=S(null);assert.strictEqual(r.lvl,'off');
+  r=S({...own,ownError:'Le port 8080 est déjà utilisé.'});assert(r.lvl==='bad'&&r.act==='on'&&r.label==='Réessayer'&&/8080/.test(r.d)&&!r.ready);
+  r=S({...own,state:'error',error:'refusé'});assert(r.lvl==='bad'&&r.act==='on'&&/refusé/.test(r.d));
+  r=S({...own,state:'connecting'});assert(r.lvl==='work'&&r.act===null,'mise en route : pas de bouton');
+  r=S({...own,upnp:{available:true,enabled:true,state:'searching'}});assert(r.lvl==='work'&&/Recherche de la box/.test(r.d)&&r.act===null&&!r.ready);
+  r=S({...own,phones:2,upnp:{available:true,enabled:true,state:'open',externalIp:'82.1.2.3'}});assert(r.lvl==='ok'&&r.ready&&r.act===null&&/Internet est prêt/.test(r.t)&&/8080/.test(r.d)&&/82\.1\.2\.3/.test(r.d)&&/2 téléphones par Internet/.test(r.d));
+  r=S({...own,phones:1,upnp:{available:true,enabled:true,state:'open'}});assert(/1 téléphone par Internet/.test(r.d)&&!/téléphones/.test(r.d),'singulier');
+  r=S({...own,upnp:{available:true,enabled:true,state:'cgnat',error:'x'},tunnel:{available:true,enabled:false}});assert(r.lvl==='warn'&&r.act==='tunnel'&&r.label==='Utiliser le tunnel gratuit'&&/partage/.test(r.d)&&!r.ready,'adresse partagée par l\'opérateur : proposer le tunnel');
+  r=S({...own,upnp:{available:true,enabled:true,state:'error',error:'La box a refusé.'},tunnel:{available:true,enabled:false}});assert(r.lvl==='warn'&&r.act==='tunnel'&&/La box a refusé/.test(r.d)&&/port 8080/.test(r.d)&&/tunnel gratuit/.test(r.d));
+  r=S({...own,upnp:{available:true,enabled:true,state:'error',error:'Refusé.'},tunnel:{available:false,enabled:false}});assert(r.act==='upnp'&&r.label==='Réessayer'&&!/tunnel gratuit/.test(r.d),'sans tunnel dans cette installation : réessayer');
+  r=S({...own,upnp:{available:true,enabled:true,state:'error'},tunnel:{available:true,enabled:true,state:'starting'}});assert(r.lvl==='work'&&/tunnel/.test(r.t),'tunnel demandé : on le suit, même si la box a refusé');
+  r=S({...own,tunnel:{available:true,enabled:true,state:'up',host:'abc.example'}});assert(r.lvl==='ok'&&r.ready&&/tunnel gratuit/.test(r.d)&&!/ATTENTION/.test(r.d));
+  r=S({...own,tunnel:{available:true,enabled:true,state:'up',host:'abc.example',changes:1}});assert(/ATTENTION : l'adresse a changé/.test(r.d)&&r.ready,'adresse du tunnel changée : prévenir');
+  r=S({...own,tunnel:{available:true,enabled:true,state:'error',error:'ssh introuvable'}});assert(r.lvl==='bad'&&r.act==='tunnel'&&r.label==='Réessayer'&&/ssh introuvable/.test(r.d));
+  r=S({...own,upnp:{available:true,enabled:false,state:'closed'},tunnel:{available:true,enabled:false}});assert(r.lvl==='warn'&&r.act==='upnp'&&/Redirection automatique coupée/.test(r.t)&&/port 8080/.test(r.d));
+  r=S({...own,upnp:{available:false,enabled:false},tunnel:{available:false,enabled:false}});assert(r.lvl==='warn'&&r.act===null&&/Redirigez le port 8080/.test(r.d),'rien d\'automatique possible : dire quoi faire à la main');
+  r=S({...own,firewall:'declined',upnp:{available:true,enabled:true,state:'open'}});assert(r.lvl==='warn'&&r.ready&&/Pare-feu Windows/.test(r.d),'tout marche mais le pare-feu peut bloquer : orange, adresse donnée quand même');
+  r=S({...own,firewall:'ok',upnp:{available:true,enabled:true,state:'open'}});assert.strictEqual(r.lvl,'ok');
+  r=S({configured:true,own:0,state:'connected',phones:1});assert(r.lvl==='ok'&&/votre serveur Internet/.test(r.d)&&r.ready);
+  r=S({configured:true,own:0,state:'error',error:'secret refusé'});assert(r.lvl==='bad'&&/secret refusé/.test(r.d)&&!r.ready);
+  r=S({configured:true,own:0,state:'connecting'});assert.strictEqual(r.lvl,'work');
+  r=S({configured:true,own:8080,state:'connected'});assert(r.lvl==='work'&&/Recherche de la box/.test(r.d),'données incomplètes : jamais d\'erreur, on attend');
+  /* chaque résultat est complet : titre, niveau, et bouton seulement avec un libellé */
+  for(const j of[{configured:false},own,{...own,upnp:{enabled:true,state:'open'}},{...own,upnp:{enabled:true,state:'cgnat'},tunnel:{available:true}}]){const x=S(j);assert(x.t&&/^(off|work|ok|warn|bad)$/.test(x.lvl)&&(!x.act||x.label)&&typeof x.ready==='boolean')}
+  /* la fenêtre : message, bouton principal, adresse et code, options avancées */
+  for(const id of['hsum','hsumt','hsumd','hmain','hcodebox','hcode','hadr','hubmore','hubset','ownon','tunon','upnpon','hurl'])assert(html.includes('id="'+id+'"'),'élément '+id);
+  assert(html.includes("$('hmain').onclick")&&html.includes('hubPaint(j)'),'bouton principal branché');
+  const card=html.slice(html.indexOf('id="hubcard"'),html.indexOf('id="autocard"'));assert(card.indexOf('id="hmain"')<card.indexOf('<details id="hubmore">')&&card.indexOf('id="ownon"')>card.indexOf('<details id="hubmore">')&&card.indexOf('id="upnpon"')>card.indexOf('<details id="hubmore">')&&card.indexOf('id="hcodebox"')<card.indexOf('<details id="hubmore">'),'réglages techniques rangés dans « Options avancées », bouton et code au-dessus');}
+
 console.log('OK vue simple du PC (états, connexion en mots)');

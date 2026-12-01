@@ -29,6 +29,20 @@ function cleanRep(m){const o=cleanSet(m);
   for(const k of['zmin','zmax','zstep'])if(num(m[k],0,1000))o[k]=m[k];
   if(typeof m.ctorch==='boolean')o.ctorch=m.ctorch;
   o.t=Date.now();return o}
+/* Modèle, mémoire et version de l'application du téléphone. Annoncés à CHAQUE connexion (message « device »), et aussi par le journal (anciennes versions de l'application).
+   Avant, le téléphone ne les disait qu'une fois par ouverture de l'application : si le PC redémarrait ensuite, il ne les apprenait jamais (contrôle automatique sans modèle ni mémoire). */
+const VER_RE=/^[\w.+-]{1,20}$/;
+function mergeDevice(old,m){
+  const o={...(old||{})};if(!m||typeof m!=='object')return o;
+  if(typeof m.ua==='string')o.ua=m.ua.replace(/[<>&"'`\r\n]/g,'').slice(0,160);
+  if(num(m.cores,0,256))o.cores=m.cores;
+  if(num(m.ram,0,1024))o.ram=m.ram;
+  if(typeof m.v==='string'&&VER_RE.test(m.v))o.v=m.v;
+  return o}
+const camLabel=k=>k==='main'?'Caméra 1':'Caméra '+String(k).replace(/^cam/,'').replace(/[^0-9a-z]/gi,'');
+/* Version de l'application que CE PC propose aux téléphones (apk-version.json, écrit par la compilation Windows) ; vide en développement. Relue au plus une fois par minute. */
+function readApkVersion(file){
+  try{const j=JSON.parse(fs.readFileSync(file,'utf8'));return /^\d+\.\d+\.\d+$/.test(String(j.version||''))?String(j.version):''}catch{return ''}}
 /* Code d'appairage (6 chiffres) : sans lui, n'importe quel appareil du Wi-Fi pourrait se faire passer pour une caméra ou pour OBS.
    Il est créé une fois, enregistré dans le dossier de données du PC et affiché dans la fenêtre TPR Live.
    Désactivable avec la variable d'environnement TPR_NO_PIN=1. Le PC lui-même (127.0.0.1, donc OBS) n'en a pas besoin. */
@@ -51,11 +65,15 @@ function createServer(opts={}){
   const jlog=(ev,d,t)=>{if(J)J.log(ev,d,t)};
   jlog('server-start',{node:process.version});
   const PIN=opts.pin||null,fails=new Map();   /* échecs de code par adresse : au-delà de 10, blocage d'une minute */
+  let apkAt=0,apkV='';
+  const apkVer=()=>{if(opts.apkVersion!==undefined)return opts.apkVersion;if(Date.now()-apkAt>60000){apkAt=Date.now();apkV=readApkVersion(path.join(__dirname,'public','apk-version.json'))}return apkV};
   const app=express();
   /* Le téléphone (origine http://localhost dans l'APK) doit pouvoir lire la version de l'APK proposée par le PC */
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
-  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher});
+  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras});
+  const NAT=require('./native').create({pin:PIN,log:(e,d)=>jlog(e,d)});   /* direct natif : flux MPEG-TS du téléphone vers OBS (voir native.js) */
+  app.use((q,r,n)=>{if(!NAT.handle(q,r))n()});
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
@@ -140,6 +158,16 @@ function createServer(opts={}){
     hubCfg={...hubCfg,tunnel:on?true:undefined};saveHub();
     if(ownRelay){if(on)TUN.start(hubCfg.own);else TUN.stop()}
     jlog('hub-config',{tunnel:on});r.json({ok:true,...hubInfo()})});
+  /* Ce que « Tout vérifier avant le culte » sait de chaque téléphone. Seules les mesures récentes comptent : une vieille mesure ne dit rien de l'état actuel. */
+  const roomFacts=(k,x)=>{
+    const now=Date.now(),pub=live(x.publisher),st=x.stats&&now-x.stats.t<=15000?x.stats:null,R=x.test&&x.test.result?x.test.result:(x.auto&&x.auto.result);
+    return{name:camLabel(k),publisher:pub,viewer:live(x.viewer),
+      wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,trouble:!!x.w24}:null,
+      battery:pub&&st&&typeof st.battery==='number'?st.battery:null,charging:pub&&st&&typeof st.charging==='boolean'?st.charging:null,
+      ver:x.device&&x.device.v||'',
+      fit:R&&R.verdict&&R.verdict!=='insuffisant'?{verdict:R.verdict,title:String(R.title||'').slice(0,120),advice:Array.isArray(R.advice)&&R.advice[0]?String(R.advice[0]).slice(0,240):''}:null,
+      soft:!!(pub&&st&&st.pe===false),
+      silent:!!(pub&&live(x.viewer)&&x.stats&&now-x.stats.t>20000)}};
   /* « Tout vérifier avant le culte » : réservé au PC ; le seul vrai test réseau est le PC qui se joint lui-même par son adresse Internet */
   app.get('/api/check',async(q,r)=>{
     if(!localOnly(q,r))return;
@@ -149,7 +177,7 @@ function createServer(opts={}){
     readDisk();
     r.json({ok:true,...precheck.build({cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
       hub:{configured:hi.configured,own,state:hi.state,error:hi.error,ownError:hi.ownError,phones:hi.phones},upnp:u,tunnel:t,
-      rooms:[...rooms.values()].map(x=>({publisher:live(x.publisher),viewer:live(x.viewer),wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,trouble:!!x.w24}:null}))})})});
+      apk:apkVer(),rooms:[...rooms.entries()].map(([k,x])=>roomFacts(k,x))})})});
   /* Adresse publique de la box (à saisir sur les téléphones) */
   const ipLookup=()=>new Promise((res,rej)=>{const q=https.get('https://api.ipify.org',{timeout:5000},x=>{let t='';x.on('data',d=>{if(t.length<64)t+=d});x.on('end',()=>/^\d{1,3}(\.\d{1,3}){3}$/.test(t.trim())?res(t.trim()):rej(new Error('adresse illisible')))});q.on('timeout',()=>q.destroy(new Error('délai dépassé')));q.on('error',rej)});
   app.get('/api/hub/ip',(q,r)=>{if(!localOnly(q,r))return;const u=UP.status();if(u.state==='open'&&u.externalIp)return r.json({ok:true,ip:u.externalIp});(opts.ipLookup||ipLookup)().then(ip=>r.json({ok:true,ip}),()=>r.json({ok:false,ip:''}))});
@@ -172,8 +200,8 @@ function createServer(opts={}){
     for(const l of Object.values(os.networkInterfaces()))for(const i of l)if(i.family==='IPv4'&&!i.internal)ips.push(i.address+':'+port);
     const all=[...rooms.values()];
     r.json({app:'tpr-live',pin:PIN,name:os.hostname().replace(/[^\w .-]/g,'').slice(0,40)||'PC',obs:'http://localhost:'+port+'/obs.html',addresses:ips,viewers:all.filter(x=>live(x.viewer)).length,publishers:all.filter(x=>live(x.publisher)).length,
-      cpu:cpuPct(),disk:(readDisk(),disk),
-      rooms:[...rooms.entries()].map(([k,x])=>({room:k,publisher:live(x.publisher),viewer:live(x.viewer),onair:live(x.viewer)&&!!x.onair,
+      cpu:cpuPct(),disk:(readDisk(),disk),apk:apkVer(),
+      rooms:[...rooms.entries()].map(([k,x])=>({room:k,publisher:live(x.publisher),viewer:live(x.viewer),onair:live(x.viewer)&&!!x.onair,ver:x.device&&x.device.v||'',
         settings:x.settings?{...x.settings,age:Date.now()-x.settings.t}:null,stats:x.stats?{...x.stats,age:Date.now()-x.stats.t}:null,vstats:x.vstats?{...x.vstats,age:Date.now()-x.vstats.t}:null,
         wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,ssid:x.stats.ssid||null,link:x.stats.link==null?null:x.stats.link,trouble:!!x.w24,guess:!!x.w24guess,since:x.w24at||null,noticed:x.noticeAt||null}:null,
         test:x.test?{running:!x.test.result,elapsed:Math.min(Date.now()-x.test.t0,x.test.dur),dur:x.test.dur,drops:x.test.drops,result:x.test.result}:null,auto:x.auto?{running:!x.auto.result,elapsed:Math.min(x.auto.samples.length*autoStep,autoStep*autoN),dur:autoStep*autoN,drops:x.auto.drops,done:x.auto.done||null,result:x.auto.result}:null}))});});
@@ -254,6 +282,7 @@ function createServer(opts={}){
     const fl=J.files(days,date);let i=0;const next=()=>{if(i>=fl.length)return r.end();const st=fs.createReadStream(fl[i++]);st.on('error',next);st.on('end',next);st.pipe(r,{end:false})};next()});
 
   /* Détecte les connexions mortes (Wi-Fi coupé sans fermeture propre) et garde la liaison éveillée */
+  srv.requestTimeout=0;   /* le flux du téléphone est une requête qui dure des heures : pas de limite de durée (Node 18+ coupe sinon à 5 min) */
   const hb=setInterval(()=>{for(const w of wss.clients){if(w.dead){jlog('dead',{room:w._room,role:w._role,ip:w._ip});w.terminate();continue}w.dead=true;try{w.ping()}catch{}}},10000);
   hb.unref();
   /* Fin d'un test d'aptitude : verdict calculé sur les mesures du test, gardé en mémoire (affiché dans la fenêtre du PC) et noté dans le journal */
@@ -273,7 +302,9 @@ function createServer(opts={}){
     A.samples.push({t:Date.now(),fps:st.fps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,freq:st.freq,link:st.link,rssi:st.rssi});
     if(A.samples.length>=autoN)finishAuto(k,x)}},autoStep);autoT.unref();
   const snapT=setInterval(()=>{for(const [k,x] of rooms){const pub=live(x.publisher),view=live(x.viewer);
-    const st=x.stats||{},vs=x.vstats||{},row={room:k,pub,view,onair:view&&!!x.onair,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz};
+    /* Mesures plus vieilles que 15 s (téléphone figé ou en arrière-plan) : on ne les répète plus comme si elles étaient récentes (journal du 29/11 : 17 min de chiffres identiques),
+       la ligne est marquée « stale ». */
+    const fresh=o=>!!(o&&Date.now()-o.t<=15000),st=fresh(x.stats)?x.stats:{},vs=fresh(x.vstats)?x.vstats:{},row={room:k,pub,view,onair:view&&!!x.onair,stale:(pub&&x.stats&&!fresh(x.stats))||undefined,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz};
     if(J&&(pub||view))J.log('snap',row);
     /* Alerte Wi-Fi : téléphone en 2,4 GHz (ou vitesse typique du 2,4 GHz si la bande est inconnue) avec une mauvaise connexion depuis 30 s */
     const is24=typeof st.freq==='number'&&st.freq>0&&st.freq<3000,g24=typeof st.freq!=='number'&&typeof st.link==='number'&&st.link>0&&st.link<=72;
@@ -281,7 +312,7 @@ function createServer(opts={}){
     x.w24n=trouble?(x.w24n||0)+1:0;const was=!!x.w24;x.w24=x.w24n>=3;x.w24guess=x.w24&&g24;
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
-  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();stopOwn();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{NAT.close();HUB.stop();stopOwn();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
@@ -342,7 +373,8 @@ function createServer(opts={}){
         const ms=Math.max(1,S.t1-S.t0),mbps=S.n>1?Math.min(500,Math.round((S.bytes-S.first)*8/ms/1000*10)/10):null;   /* le premier message sert de départ : on mesure le reste */
         if(mbps!=null&&r.test&&!r.test.result)r.test.speed=mbps;
         jlog('speedtest',{room,ip:ws._ip,mbps,ms,kb:Math.round(S.bytes/1024)});send(ws,{type:'speed-result',mbps,ms})}return}
-      if(m.type==='log'){for(const it of cleanClientLog(m,Date.now())){const{t,ev,...d}=it;if(J)J.log('c:'+ev,{...d,room,role},t);if(role==='publisher'&&ev==='device')r.device={ua:d.ua,cores:d.cores,ram:d.ram}}return}
+      if(m.type==='log'){for(const it of cleanClientLog(m,Date.now())){const{t,ev,...d}=it;if(J)J.log('c:'+ev,{...d,room,role},t);if(role==='publisher'&&ev==='device')r.device=mergeDevice(r.device,d)}return}
+      if(m.type==='device'){if(role==='publisher')r.device=mergeDevice(r.device,m);return}
       if(m.type==='active'){if(role==='viewer')r.active=!!m.value;return}
       /* « à l'antenne » : OBS dit si cette caméra est dans le programme ET reçue. Seul OBS (viewer) peut l'affirmer. */
       if(m.type==='onair'){if(role==='viewer'){r.onair=m.value===true;send(r.publisher,{type:'onair',value:r.onair})}return}

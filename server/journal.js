@@ -151,9 +151,34 @@ function diagnose(r,endT){
     if(ch>=2)D.push('⚠ Le téléphone d\'identifiant '+id+' a changé d\'adresse IP '+ch+' fois ('+[...new Set(a.filter(Boolean))].join(', ')+') : il s\'est reconnecté au Wi-Fi à chaque fois. Son Wi-Fi est instable.')}
   /* 1 ter) Alertes Wi-Fi 2,4 GHz déclenchées pendant le direct, et demandes envoyées au téléphone */
   if(r.w24.length)D.push('⚠ Alerte Wi-Fi 2,4 GHz déclenchée '+r.w24.length+' fois (à '+r.w24.slice(0,5).map(e=>clock(e.t)).join(', ')+(r.w24.length>5?', …':'')+') : connexion mauvaise sur le 2,4 GHz pendant plus de 30 secondes.'+(r.notices.length?' Le PC a prévenu le téléphone '+r.notices.length+' fois (à '+r.notices.slice(0,5).map(e=>clock(e.t)).join(', ')+').':' Personne n\'a prévenu le téléphone depuis le PC.'));
+  /* Anciens journaux : un téléphone figé voyait ses dernières mesures répétées telles quelles. Une suite de 6 lignes strictement identiques (images/s, débit, latence, signal, vitesse, pertes, batterie)
+     est traitée comme périmée : elle ne compte ni dans la consommation de batterie, ni dans la charge. */
+  const same=(a,b)=>(num(a.rtt)||num(a.fps)||num(a.battery))&&['fps','mbps','rtt','loss','rssi','link','battery','charging'].every(k=>a[k]===b[k]),frozen=new Set();   /* des lignes sans aucune mesure (OBS pas encore relié) ne sont pas des mesures répétées */
+  {let i=0;while(i<n){let j=i;while(j+1<n&&same(ps[j],ps[j+1]))j++;if(j-i>=5)for(let k=i+1;k<=j;k++)frozen.add(ps[k]);i=j+1}}
+  /* 1 quater) Caméra sans image alors que le téléphone restait relié : application passée en arrière-plan, téléphone figé.
+     Ligne « stale » (journal récent) ou 0 image/s (ancien journal, qui répétait les dernières mesures), pendant 90 s ou plus. */
+  {const dead=s=>s.stale===true||frozen.has(s)||(num(s.fps)&&s.fps===0),runs=[];let i=0;
+    while(i<n){if(!dead(ps[i])){i++;continue}let j=i;while(j+1<n&&dead(ps[j+1])&&ps[j+1].t-ps[j].t<=30000)j++;
+      const secs=(ps[j].t-ps[i].t)/1000+10;
+      if(secs>=90)runs.push({a:ps[i],b:ps[j],secs,air:ps.slice(i,j+1).filter(s=>s.onair).length*10,hid:r.hidden.find(h=>h>=ps[i].t-90000&&h<=ps[i].t+30000)});
+      i=j+1}
+    for(const o of runs.slice(0,4))D.push('⚠ Caméra sans image pendant '+fmtDur(o.secs)+' (de '+clock(o.a.t)+' à '+clock(o.b.t)+') alors que le téléphone restait relié'+(o.air?', dont '+fmtDur(o.air)+' à l\'antenne':'')+
+      (o.hid?' : l\'application était passée en arrière-plan à '+clock(o.hid)+' (le téléphone se fige, plus rien n\'est envoyé)':' : le téléphone ne fournissait plus d\'image')+'. Gardez TPR Live ouvert et l\'écran allumé ; si l\'application a été quittée, rouvrez-la.')}
   /* 2) Consommation de batterie */
-  let dt=0,dd=0;for(let i=1;i<n;i++){const a=ps[i-1],b=ps[i];if(b.t-a.t<=30000&&num(a.battery)&&num(b.battery)&&a.charging!==true&&b.charging!==true&&b.battery<=a.battery){dt+=b.t-a.t;dd+=a.battery-b.battery}}
+  let dt=0,dd=0;for(let i=1;i<n;i++){const a=ps[i-1],b=ps[i];if(!b.stale&&!frozen.has(b)&&b.t-a.t<=30000&&num(a.battery)&&num(b.battery)&&a.charging!==true&&b.charging!==true&&b.battery<=a.battery){dt+=b.t-a.t;dd+=a.battery-b.battery}}
   if(dt>=600000){const rate=dd/(dt/3600000);if(rate>=15)D.push('⚠ Le téléphone perd environ '+Math.round(rate)+' % de batterie par heure sans être branché : il tient environ '+(Math.round(100/rate*10)/10)+' h depuis 100 %. Branchez-le pendant le direct.')}
+  /* 2 bis) Encodage par le processeur (VP8 ou logiciel) : c'est lui qui vide la batterie */
+  {const drain=dt>=600000?dd/(dt/3600000):0,soft=ps.filter(s=>s.codec==='VP8'||s.pe===false||/libvpx|openh264|software/i.test(s.enc||'')).length;
+    if(drain>=30&&n>=20&&soft/n>=0.8)D.push('⚠ Le téléphone encode la vidéo avec son processeur ('+(ps.some(s=>s.codec==='VP8')?'VP8':'encodeur logiciel')+') : c\'est ce qui vide sa batterie ('+Math.round(drain)+' % par heure). Réglage « Compression vidéo » : H.264 utilise la puce vidéo du téléphone, et la batterie dure souvent près de deux fois plus longtemps.')}
+  /* 2 ter) Branché, mais la batterie ne monte pas : chargeur ou câble trop faible (en direct le téléphone consomme plus que ce que le chargeur donne) */
+  {const C=ps.filter(s=>s.charging===true&&num(s.battery)&&!s.stale&&!frozen.has(s)),W=[];let i=0;
+    while(i<C.length){let j=i;while(j+1<C.length&&C[j+1].t-C[j].t<=600000)j++;
+      const a=C[i],b=C[j],top=Math.max(...C.slice(i,j+1).map(s=>s.battery));
+      if(a.battery<=20&&b.t-a.t>=900000&&top-a.battery<=1)W.push({a,b});i=j+1}
+    for(const o of W.slice(0,3))D.push('⚠ Branché mais la batterie ne monte pas : '+o.a.battery+' % → '+o.b.battery+' % en '+fmtDur((o.b.t-o.a.t)/1000)+' de charge ('+clock(o.a.t)+' → '+clock(o.b.t)+') : chargeur ou câble trop faible. Utilisez un chargeur d\'au moins 2 A (10 W) et le câble d\'origine.')}
+  /* 2 quater) Priorité « Netteté » : jamais de baisse de qualité automatique (réglage par défaut des anciennes versions) */
+  if(n>=20&&r.sets.length&&r.sets.every(e=>e.prio==='sharp')&&ps.filter(s=>s.level==='bad'||(num(s.fps)&&s.fps>0&&s.fps<22)).length/n>=0.1)
+    D.push('⚠ Priorité « Netteté » (réglage des anciennes versions) : le téléphone ne baisse jamais la qualité tout seul, même quand le réseau ou le processeur ne suit pas : on obtient des images saccadées au lieu d\'une image un peu moins nette. Choisissez « Automatique » (recommandé).');
   /* 3) Wi-Fi : bande et vitesse, quand la connexion est difficile */
   if(n>=20){const badShare=ps.filter(s=>s.level==='bad').length/n,rtt90=q(ps.map(s=>s.rtt).filter(num),.9),hard=badShare>0.2||(rtt90!=null&&rtt90>300);
     const fr=ps.map(s=>s.freq).filter(num),lk=ps.map(s=>s.link).filter(num);
@@ -206,7 +231,7 @@ function summarizeSession(ev,L){
     const dg=diagnose(r,ev[ev.length-1].t);if(dg.length){L.push('Diagnostic automatique :');for(const d of dg)L.push('   → '+d)}
     const live=r.snaps.filter(s=>s.pub&&s.view);
     if(r.dev.length){const seen=new Set();for(const e of r.dev){const m=/Android [\d.]+; ([^)]*)\)/.exec(e.ua||'');
-      seen.add((m?m[1].replace(/ Build\/.*/,''):String(e.ua||'?').slice(0,40))+(e.cores?', '+e.cores+' cœurs':'')+(e.ram?', '+e.ram+' Go de mémoire':''))}
+      seen.add((m?m[1].replace(/ Build\/.*/,''):String(e.ua||'?').slice(0,40))+(e.cores?', '+e.cores+' cœurs':'')+(e.ram?', '+e.ram+' Go de mémoire':'')+(e.v?', version '+e.v:''))}
       L.push('Téléphone(s) utilisé(s) : '+[...seen].join(' ; ')+'.')}
     if(!r.pubJoin&&!r.pubClose&&r.viewJoin)L.push('Aucun téléphone n\'a utilisé cette caméra (seulement la source OBS).');
     L.push('Téléphone : '+r.pubJoin+' connexion(s), '+r.pubClose+' fermeture(s). OBS : '+r.viewJoin+' connexion(s), '+r.viewClose+' fermeture(s).');

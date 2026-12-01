@@ -11,6 +11,52 @@ const GB=1024**3;
   assert.deepStrictEqual(ids(r,'bad'),['disk']);assert.deepStrictEqual(ids(r,'warn').sort(),['cpu','obs','wifi']);assert.strictEqual(r.ready,false);
   assert(/Go libres/.test(r.items.find(x=>x.id==='disk').title)&&/1,2/.test(r.items.find(x=>x.id==='disk').title),'espace en français');
   r=build({cpu:10,hub:{configured:false},rooms:[]});assert(ids(r,'info').includes('cameras')&&ids(r,'warn').includes('obs'));assert.strictEqual(r.ready,'warn','que des avertissements : « à voir »');
+  /* Téléphones : batterie, version de l'application, aptitude, encodeur, téléphone muet (les pannes du journal du 29/11) */
+  {const ph=o=>({publisher:true,viewer:true,name:'Caméra 1',wifi:{band:'5',trouble:false},...o}),mk=(rooms,extra)=>build({cpu:10,disk:{free:50*GB},hub:{configured:false},rooms,...extra});
+   const it=(r,id)=>r.items.find(x=>x.id===id),st=(r,id)=>(it(r,id)||{}).status,NEW=['power','version','fit','encoder','silent'];
+   /* faits inconnus (ancien serveur, mesure trop vieille, aucun téléphone) : on n'invente aucun contrôle et le feu reste vert */
+   r=mk([ph({})],{});assert(!r.items.some(x=>NEW.includes(x.id)),'rien d\'inventé quand les faits manquent');assert.strictEqual(r.ready,true);
+   r=mk([ph({battery:null,charging:null,ver:'',fit:null,soft:false,silent:false})],{apk:'1.4.0'});assert(!r.items.some(x=>['power','fit','encoder','silent'].includes(x.id)),'valeurs « null » du serveur = inconnu');
+   r=mk([],{apk:'1.4.0',});assert(!r.items.some(x=>NEW.includes(x.id)),'sans téléphone relié : ni batterie ni version');
+   /* batterie */
+   r=mk([ph({battery:80,charging:true})]);assert.strictEqual(st(r,'power'),'ok');assert.strictEqual(r.ready,true);
+   r=mk([ph({battery:80,charging:false})]);assert.strictEqual(st(r,'power'),'warn');assert(/Caméra 1 \(80 %\)/.test(it(r,'power').title)&&/chargeur/.test(it(r,'power').detail)&&/20 à 45 %/.test(it(r,'power').detail));assert.strictEqual(r.ready,'warn');
+   r=mk([ph({battery:12,charging:false}),ph({name:'Caméra 2',battery:90,charging:true})]);assert.strictEqual(st(r,'power'),'bad','un seul téléphone presque vide suffit');assert(/Caméra 1 \(12 %\)/.test(it(r,'power').title)&&!/Caméra 2/.test(it(r,'power').title));assert.strictEqual(r.ready,false);
+   r=mk([ph({battery:5,charging:true})]);assert.strictEqual(st(r,'power'),'ok','presque vide mais branché : pas une alerte');
+   r=mk([ph({battery:0,charging:false})]);assert.strictEqual(st(r,'power'),'bad','0 % est un chiffre, pas « inconnu »');
+   r=mk([ph({battery:60,charging:true}),ph({name:'Caméra 2',battery:null,charging:null})]);assert.strictEqual(st(r,'power'),'ok');assert(/Téléphone branché|Téléphones branchés/.test(it(r,'power').title));
+   /* version de l'application */
+   r=mk([ph({ver:'1.4.0'})],{apk:'1.4.0'});assert.strictEqual(st(r,'version'),'ok');assert(/1\.4\.0/.test(it(r,'version').title));
+   r=mk([ph({ver:'1.3.9'})],{apk:'1.4.0'});assert.strictEqual(st(r,'version'),'warn');assert(/Caméra 1 \(1\.3\.9\)/.test(it(r,'version').title)&&/1\.4\.0/.test(it(r,'version').detail)&&/VP8/.test(it(r,'version').detail));
+   r=mk([ph({ver:'1.4.0'}),ph({name:'Caméra 2',ver:'1.2.0'})],{apk:'1.4.0'});assert.strictEqual(st(r,'version'),'warn');assert(/Caméra 2 \(1\.2\.0\)/.test(it(r,'version').title)&&!/Caméra 1/.test(it(r,'version').title),'seul le téléphone en retard est nommé');
+   r=mk([ph({ver:'1.9.0'})],{apk:'1.10.0'});assert.strictEqual(st(r,'version'),'warn','1.9.0 est plus ancienne que 1.10.0 (comparaison par nombres, pas par lettres)');
+   r=mk([ph({ver:'1.10.0'})],{apk:'1.9.0'});assert.strictEqual(st(r,'version'),'warn');assert(/moins récent/.test(it(r,'version').title),'le PC est en retard sur le téléphone');
+   r=mk([ph({ver:''})],{apk:'1.4.0'});assert.strictEqual(st(r,'version'),'warn');assert(/version inconnue/.test(it(r,'version').title),'une très ancienne application ne donne aucune version');
+   r=mk([ph({ver:'dev'})],{apk:'1.4.0'});assert.strictEqual(it(r,'version'),undefined,'application de développement : jamais « en retard »');
+   r=mk([ph({ver:'1.3.0'})],{});assert.strictEqual(it(r,'version'),undefined,'PC sans version de référence (développement) : pas de comparaison');
+   r=mk([ph({ver:'1.3.0'})],{apk:''});assert.strictEqual(it(r,'version'),undefined);
+   r=mk([ph({ver:'1.3.0'})],{apk:'pas-une-version'});assert.strictEqual(it(r,'version'),undefined,'référence illisible : on se tait');
+   /* aptitude au direct (contrôle automatique du téléphone) */
+   r=mk([ph({fit:{verdict:'apte',title:'Apte',advice:''}})]);assert.strictEqual(st(r,'fit'),'ok');assert.strictEqual(r.ready,true);
+   r=mk([ph({fit:{verdict:'non',title:'Non apte',advice:'Passez en 5 GHz.'}})]);assert.strictEqual(st(r,'fit'),'warn');assert(/non apte/.test(it(r,'fit').title)&&/Caméra 1/.test(it(r,'fit').title)&&/Passez en 5 GHz\./.test(it(r,'fit').detail)&&/Ne les mettez pas à l'antenne/.test(it(r,'fit').detail));
+   r=mk([ph({fit:{verdict:'non',title:'Non apte',advice:'a'}}),ph({name:'Caméra 2',fit:{verdict:'non',title:'Non apte',advice:'b'}})]);assert(/Téléphones jugés non aptes/.test(it(r,'fit').title)&&/Caméra 1, Caméra 2/.test(it(r,'fit').title),'pluriel');
+   r=mk([ph({fit:{verdict:'conditions',title:'Apte sous conditions',advice:'Restez en 720p.'}})]);assert.strictEqual(st(r,'fit'),'info');assert(/Restez en 720p/.test(it(r,'fit').detail));assert.strictEqual(r.ready,true,'« sous conditions » ne bloque pas');
+   r=mk([ph({fit:{verdict:'non',title:'x',advice:'y'}}),ph({name:'Caméra 2',fit:{verdict:'apte',title:'Apte',advice:''}})]);assert.strictEqual(st(r,'fit'),'warn','un téléphone non apte l\'emporte sur un apte');assert(!/Caméra 2/.test(it(r,'fit').title));
+   r=mk([ph({fit:{verdict:'non',title:'Titre seul',advice:''}})]);assert(/Titre seul/.test(it(r,'fit').detail),'sans conseil : le titre sert d\'explication');
+   /* encodage par le processeur du téléphone */
+   r=mk([ph({soft:true})]);assert.strictEqual(st(r,'encoder'),'warn');assert(/Caméra 1/.test(it(r,'encoder').title)&&/H\.264/.test(it(r,'encoder').detail)&&/44 %/.test(it(r,'encoder').detail));
+   r=mk([ph({soft:false})]);assert.strictEqual(it(r,'encoder'),undefined,'encodeur matériel ou inconnu : rien à dire');
+   /* téléphone relié mais qui n'envoie plus rien */
+   r=mk([ph({silent:true})]);assert.strictEqual(st(r,'silent'),'bad');assert(/Caméra 1 ne répond plus/.test(it(r,'silent').title)&&/arrière-plan/.test(it(r,'silent').detail));assert.strictEqual(r.ready,false);
+   r=mk([ph({silent:true}),ph({name:'Caméra 2',silent:true})]);assert(/Caméra 1, Caméra 2 ne répondent plus/.test(it(r,'silent').title),'pluriel');
+   r=mk([ph({silent:false})]);assert.strictEqual(it(r,'silent'),undefined);
+   /* un téléphone absent n'est pas jugé (les faits d'un téléphone déconnecté sont périmés) */
+   r=mk([{publisher:false,viewer:true,name:'Caméra 1',battery:3,charging:false,ver:'0.1.0',soft:true,silent:true,fit:{verdict:'non',title:'x',advice:'y'}}],{apk:'1.4.0'});assert(!r.items.some(x=>NEW.includes(x.id)),'téléphone déconnecté : aucun reproche');
+   /* tout ensemble : l'ordre et le décompte restent cohérents */
+   r=mk([ph({battery:15,charging:false,ver:'1.0.0',soft:true,silent:true,fit:{verdict:'non',title:'N',advice:'A'}})],{apk:'1.4.0'});
+   assert.deepStrictEqual(ids(r,'bad').sort(),['power','silent']);assert.deepStrictEqual(ids(r,'warn').sort(),['encoder','fit','version']);assert.strictEqual(r.summary.bad,2);assert.strictEqual(r.ready,false);
+   const order=r.items.map(x=>x.id);assert(order.indexOf('wifi')<order.indexOf('power')&&order.indexOf('power')<order.indexOf('cpu'),'téléphones avant le PC');
+   for(const x of r.items)assert(x.id&&x.title&&/^(ok|warn|bad|info)$/.test(x.status),'élément bien formé : '+x.id)}
   /* Internet : cas par cas */
   const base={cpu:10,disk:{free:50*GB},hub:{configured:true,own:8080,state:'connected',phones:1},rooms:[{publisher:true,viewer:true,wifi:{band:'5'}}],firewall:'ok'};
   r=build({...base,upnp:{enabled:true,state:'open',externalIp:'203.0.113.7',port:8080},addr:'203.0.113.7:8080',probe:{kind:'direct',ok:true,detail:''}});

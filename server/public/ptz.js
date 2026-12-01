@@ -159,4 +159,36 @@ $('cm-f').onsubmit=async e=>{
 $('f-del').onclick=async()=>{
   if(!editing||!confirm('Supprimer la caméra « '+editing.name+' » de TPR Live ?'))return;
   try{await api('DELETE',A+'/'+editing.id);dlg.close();cur=null;stopImg();await load()}catch(err){res(err.message,'bad')}};
+
+/* ── Recherche des caméras du réseau (switch PoE) : le PC les trouve, on touche « Ajouter » ── */
+const sb=$('cm-scan'),fd=$('cm-found'),fl=$('cm-found-l'),fh=$('cm-found-h'),ft=$('cm-found-t');
+$('cm-found-x').onclick=()=>{fd.hidden=true};
+function foundRow(c){
+  const row=el('div',{className:'cm-row'}),txt=el('div'),name=c.hardware||c.name||'';
+  txt.append(el('b',null,c.ip+(name?' · '+name:'')));
+  txt.append(el('small',null,(c.kind==='onvif'?'Caméra ONVIF : image et rotation PTZ possibles':'Image seulement (flux RTSP) : rotation PTZ non détectée')+(c.port&&c.port!==80?' · port '+c.port:'')));
+  if(c.reachable===false)txt.append(el('small',{className:'warn'},'Pas dans le même réseau que ce PC : '+(c.fix?'réglez la carte réseau Ethernet du PC sur l\'adresse fixe '+c.fix.ip+' (masque '+c.fix.mask+'), puis relancez la recherche.':'relancez la recherche après avoir réglé la carte réseau du PC.')));
+  row.append(txt);
+  const b=el('button',{type:'button',className:'btn'+(c.known?' sec2':'')},c.known?'Déjà ajoutée':'Ajouter');
+  b.disabled=!!c.known||c.reachable===false;
+  b.onclick=()=>{openForm();$('f-name').value=name?name.slice(0,60):'Caméra '+c.ip;$('f-host').value=c.ip;$('f-port').value=c.port||80;$('f-user').focus()};
+  row.append(b);return row}
+function foundShow(d){
+  const f=d.found||[],nets=(d.ifaces||[]).map(i=>i.name+' ('+i.address+')');fl.textContent='';
+  const ll=(d.ifaces||[]).some(i=>/^169\.254\./.test(i.address));
+  if(f.length){
+    const n=f.filter(c=>!c.known).length;
+    ft.textContent=f.length+(f.length>1?' caméras trouvées':' caméra trouvée');
+    fh.textContent=n?'Touchez « Ajouter », puis saisissez le nom d\'utilisateur et le mot de passe de la caméra.':'Toutes ces caméras sont déjà dans la liste.';
+    for(const c of f)fl.append(foundRow(c))}
+  else{
+    ft.textContent='Aucune caméra trouvée';
+    fh.textContent=(nets.length?'Réseaux explorés : '+nets.join(', ')+'. ':'Ce PC n\'est relié à aucun réseau local (câble ou Wi-Fi). ')
+      +'Vérifiez que les caméras sont alimentées (voyant allumé sur le switch PoE) et que le switch est bien relié à ce PC par un câble réseau.'
+      +(ll?' La carte réseau du PC est en 169.254.x.x : le switch n\'a pas de serveur d\'adresses. Réglez-la sur une adresse fixe du réseau des caméras (par exemple 192.168.1.10, masque 255.255.255.0), puis relancez la recherche.':'')}}
+sb.onclick=async()=>{
+  sb.disabled=true;sb.textContent='Recherche en cours… (jusqu\'à 12 s)';fd.hidden=false;fl.textContent='';ft.textContent='Recherche…';fh.textContent='TPR Live interroge le réseau des caméras. Ne débranchez rien.';
+  try{foundShow(await api('POST',A+'/discover'))}
+  catch(e){ft.textContent='Recherche impossible';fh.textContent=e.message}
+  sb.disabled=false;sb.textContent='Rechercher les caméras du réseau'};
 })();

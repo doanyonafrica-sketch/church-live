@@ -21,7 +21,7 @@ function load(opt={}){
   const vt=()=>({kind:'video',readyState:'live',contentHint:'',stop(){this.readyState='ended'},
     getCapabilities:()=>({torch:true,zoom:{min:1,max:4,step:.1},exposureMode:['continuous','manual'],exposureCompensation:{min:-2,max:2}}),applyConstraints:async c=>{b.cons.push(c)}});
   const at=()=>({kind:'audio',readyState:'live',stop(){this.readyState='ended'}});
-  class MS{constructor(t){this.t=t||[]}getTracks(){return this.t}getVideoTracks(){return this.t.filter(x=>x.kind==='video')}getAudioTracks(){return this.t.filter(x=>x.kind==='audio')}}
+  class MS{constructor(t){this.t=t||[]}addTrack(t){this.t.push(t)}getTracks(){return this.t}getVideoTracks(){return this.t.filter(x=>x.kind==='video')}getAudioTracks(){return this.t.filter(x=>x.kind==='audio')}}
   class WS{constructor(url){this.url=url;this.readyState=0;this.sent=[];b.sockets.push(this)}
     send(s){this.sent.push(JSON.parse(s))}close(){this.readyState=3}
     open(){this.readyState=1;this.onopen&&this.onopen()}drop(code){this.readyState=3;this.onclose&&this.onclose({code})}
@@ -46,7 +46,7 @@ function load(opt={}){
     setTimeout:(f,ms)=>{b.timers.push({f,ms});return b.timers.length},clearTimeout(){},
     setInterval:(f,ms)=>{b.intervals.push({f,ms});return b.intervals.length},clearInterval(){},addEventListener(){},...(opt.extra||{})};
   if(opt.native)ctx.TPRNative=opt.native(b);
-  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(script,ctx);
+  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(opt.script||script,ctx);
   b.ctx=ctx;b.ev=code=>vm.runInContext(code,ctx);b.sock=()=>b.sockets[b.sockets.length-1];b.pc=()=>b.pcs[b.pcs.length-1];b.$=gid;b.body=bodyEl;
   b.statsFn=b.intervals.find(i=>i.ms===1000&&String(i.f).includes('statsBusy')).f;
   b.vsender=()=>b.pc().senders.find(x=>x.track&&x.track.kind==='video');
@@ -178,7 +178,7 @@ const rep=(n,v)=>Array(n).fill(v);
   b.pc().connect();const np=b.pcs.length;s.say({type:'viewer-joined',keep:true});await tick();assert.strictEqual(b.pcs.length,np,'liaison saine : pas de nouvelle négociation');
 
   /* 11) mode netteté : la définition et le débit ne sont jamais réduits (choix explicite) ; mode fluidité : jamais moins de 30 images/s */
-  b=load({ls:{prio:'sharp'}});await b.start();await b.connect();await b.run(30);
+  b=load({ls:{prio:'sharp',cfg:'3'}});await b.start();await b.connect();await b.run(30);
   assert.strictEqual(b.vsender().p.degradationPreference,'maintain-resolution');assert.strictEqual(b.streams[0].getVideoTracks()[0].contentHint,'detail');
   await b.run(60,{o:{qualityLimitationReason:'cpu'},loss:.1});assert.strictEqual(lvl(b),0,'netteté : aucune baisse');
   b=load({ls:{prio:'fluid'}});await b.start();await b.connect();await b.run(30);
@@ -270,5 +270,100 @@ const rep=(n,v)=>Array(n).fill(v);
   b=load({ls:{net:'internet',haddr:'live.eglise.org',hcode:'000000'}});s=await b.start(null);s.drop(4010);
   assert(/pas relié au relais/.test(b.$('m').textContent),'PC hors ligne : '+b.$('m').textContent);assert.strictEqual(b.ev('running'),true,'le téléphone n\'abandonne pas');
 
-  console.log('OK page téléphone complète (départ doux, paliers, Internet/TURN, économie, reprise)');
+
+  /* 20) réglages hérités du culte du 29/11 : « Netteté » (ancien réglage par défaut) et codec « Automatique » (= VP8 logiciel) passent une fois à « Automatique » et H.264 ;
+         un choix fait ensuite est respecté ; « Automatique » demande H.264 en premier */
+  b=load({ls:{prio:'sharp',codec:'auto'}});
+  assert.strictEqual(b.$('prio').value,'auto','ancien « Netteté » par défaut : passe à « Automatique »');assert.strictEqual(b.$('codec').value,'h264','ancien codec « Automatique » : passe à H.264');
+  assert.strictEqual(b.ctx.localStorage.cfg,'3','la migration ne se refait pas');
+  b=load({ls:{prio:'sharp',codec:'vp8',cfg:'3'}});assert.strictEqual(b.$('prio').value,'sharp','choix explicite après migration : respecté');assert.strictEqual(b.$('codec').value,'vp8');
+  b=load({ls:{prio:'fluid',codec:'vp8'}});assert.strictEqual(b.$('prio').value,'fluid','autres choix : jamais touchés');assert.strictEqual(b.$('codec').value,'vp8','VP8 choisi : respecté');
+  b=load({ls:{codec:'h264',cfg:'3'}});b.$('codec').value='auto';await b.start();await b.connect();
+  assert(/h264/i.test(b.vsender().codecs[0].mimeType),'« Automatique » : H.264 passe en premier (pas de VP8 logiciel par défaut)');
+
+  /* 21) plus aucune image alors que le téléphone reste relié (application masquée) : alerte « bad » après quelques secondes, au lieu de « ok » pendant 17 min */
+  b=load();await b.start();await b.connect();await b.run(20);
+  assert.strictEqual(b.lastStats().level,'ok','image normale : niveau ok');
+  await b.run(8,{o:{framesPerSecond:0}});
+  const zz1=b.lastStats();assert.strictEqual(zz1.level,'bad','0 image/s depuis 8 s : alerte rouge');assert(/Plus aucune image/.test(zz1.diag),'le message dit quoi faire');
+  await b.run(3);assert.strictEqual(b.lastStats().level,'ok','les images reviennent : alerte levée');
+
+  /* 22) Wi-Fi 2,4 GHz + mauvaise liaison : le téléphone demande lui-même le 5 GHz (une seule fois par épisode), sans attendre « Prévenir le téléphone » */
+  b=load({native:bb=>({status:()=>JSON.stringify({freq:2437,link:58,ssid:'EGLISE',charging:true,battery:90}),keepAlive(){}})});
+  await b.start();await b.connect();await b.run(20);
+  await b.run(8,{rtt:.9,o:{qualityLimitationReason:'bandwidth'}});
+  const ww1=b.lastStats();assert.strictEqual(ww1.level,'bad');assert(/2,4 GHz/.test(ww1.diag)&&/5 GHz/.test(ww1.diag),'message : passer au 5 GHz');
+  await b.run(5,{rtt:.9,o:{qualityLimitationReason:'bandwidth'}});
+  assert.strictEqual(b.ev("LB.filter(x=>x.ev==='wifi24-ask').length"),1,'demande notée une seule fois dans le journal');
+  b=load({native:bb=>({status:()=>JSON.stringify({freq:5560,link:150,charging:true,battery:90}),keepAlive(){}})});
+  await b.start();await b.connect();await b.run(20);await b.run(8,{rtt:.9,o:{qualityLimitationReason:'bandwidth'}});
+  assert(!/2,4 GHz/.test(b.lastStats().diag||''),'en 5 GHz : pas de conseil 2,4 GHz');
+
+  /* 23) caméra introuvable : getUserMedia ne répond jamais (application masquée) → abandon après 10 s, nouvel essai, raison dans le journal ; le blocage ne dure plus */
+  b=load();await b.start();await b.connect();
+  b.streams[0].getVideoTracks()[0].readyState='ended';
+  const gum0=b.ctx.navigator.mediaDevices.getUserMedia;b.ctx.navigator.mediaDevices.getUserMedia=()=>new Promise(()=>{});
+  const rp1=b.ev('recoverCam()');await tick();
+  assert.strictEqual(b.ev('recBusy'),true,'reprise en cours');
+  b.timers.filter(t=>t.ms===10000).forEach(t=>t.f());
+  assert.strictEqual(await Promise.race([rp1.then(()=>'fini'),new Promise(r=>setTimeout(()=>r('bloqué'),300))]),'fini','getUserMedia muet : la reprise rend la main après 10 s');await tick();
+  assert.strictEqual(b.ev('recBusy'),false,'getUserMedia muet : la reprise est libérée après 10 s (avant, elle restait bloquée pour toujours)');
+  assert.strictEqual(b.ev("LB.filter(x=>x.ev==='cam-recover-fail').length"),1,'échec noté avec sa raison');
+  assert.strictEqual(b.ev('recTries'),1);
+  b.ctx.navigator.mediaDevices.getUserMedia=gum0;
+
+  /* 24) écran sombre : se rallume tant qu'une alerte demande une action près du téléphone, puis redevient sombre */
+  b=load({native:bb=>({status:()=>JSON.stringify({charging:false,battery:70}),dim:on=>bb.dims.push(on),keepAlive(){}})});
+  await b.start();await b.connect();await b.run(3);b.ev('hideUI()');await b.run(30);assert.deepStrictEqual(b.dims,[true],'écran sombre en direct normal');
+  await b.run(8,{o:{framesPerSecond:0}});assert.deepStrictEqual(b.dims,[true,false],'plus d\'image : l\'écran se rallume pour montrer le message');
+  await b.run(3);assert.deepStrictEqual(b.dims,[true,false,true],'problème terminé : l\'écran redevient sombre');
+
+  /* 25) modèle, mémoire et version de l'application : annoncés au PC à CHAQUE connexion, juste après « join ». Avant, une seule fois par ouverture de l'application :
+     si le PC redémarrait ensuite, il ne l'apprenait plus jamais (contrôle automatique sans modèle, aucune version dans « Tout vérifier avant le culte »). */
+  b=load({ua:'Mozilla/5.0 (Linux; Android 10; moto g pure Build/QPH30) Chrome/120',mem:3,cores:6});s=await b.start();
+  {const dv=x=>x.sent.filter(m=>m.type==='device'),d=dv(s);
+   assert.strictEqual(d.length,1,'une annonce à la connexion');assert.strictEqual(s.sent[0].type,'join');assert.strictEqual(s.sent.indexOf(d[0]),1,'juste après « join »');
+   assert.deepStrictEqual({v:d[0].v,cores:d[0].cores,ram:d[0].ram},{v:'dev',cores:6,ram:3});assert(/moto g pure/.test(d[0].ua)&&d[0].ua.length<=120);
+   const n=b.timers.length;s.drop(1006);b.timers.slice(n).filter(t=>t.ms===1000).forEach(t=>t.f());await tick();
+   const s2=b.sock();assert.notStrictEqual(s2,s,'nouvelle liaison après la coupure');s2.open();await tick();
+   assert.strictEqual(s2.sent[0].type,'join');assert.strictEqual(dv(s2).length,1,'annoncé de nouveau à la reconnexion');assert.deepStrictEqual(dv(s2)[0],d[0],'même annonce');
+   assert.strictEqual(b.ev("LB.filter(x=>x.ev==='device').length"),1,'au journal : une seule fois par ouverture de l\'application');
+   /* application installée : la compilation Windows/Android remplace « const VERSION='dev' » par le numéro de version, et c'est lui qui est annoncé */
+   assert(script.includes("const VERSION='dev'"),'la compilation retrouve la constante à remplacer');
+   const rel=load({script:script.replace("const VERSION='dev'","const VERSION='1.4.0'")}),rs=await rel.start();
+   assert.strictEqual(rs.sent.find(m=>m.type==='device').v,'1.4.0','version de la compilation annoncée');
+   assert.strictEqual(rel.ev("devInfo().v.length<=20"),true)}
+
+  /* 26) téléphones « difficiles » (marchaient avec Iriun, pas avec l'application) : micro pris, format refusé, caméra arrière refusée → le direct démarre quand même */
+  {const err=n=>Object.assign(new Error(n),{name:n});
+   const gumWith=rule=>{const g=async c=>{g.calls.push(JSON.stringify(c));const r=rule(c);if(r)throw err(r);const t=[];if(c.video)t.push({kind:'video',readyState:'live',contentHint:'',stop(){this.readyState='ended'},getSettings:()=>({}),getCapabilities:()=>({}),applyConstraints:async()=>{}});if(c.audio)t.push({kind:'audio',readyState:'live',stop(){this.readyState='ended'}});return new b.ctx.MediaStream(t)};g.calls=[];return g};
+   /* a) micro refusé : image seule, puis tentative de son à part, direct en image seule */
+   b=load();b.ctx.navigator.mediaDevices.getUserMedia=gumWith(c=>c.audio?'NotReadableError':'');
+   await b.start();
+   assert.strictEqual(b.ev('running'),true,'micro indisponible : le direct démarre quand même en image seule');
+   assert.strictEqual(b.ev("stream.getAudioTracks().length"),0,'image seule');
+   assert.strictEqual(b.ev("LB.some(x=>x.ev==='cam-mode'&&x.d.m==='image'&&x.d.au===0)"),true,'essai retenu et absence de micro notés dans le journal');
+   /* b) format 16:9 / 30 i/s refusé : contraintes assouplies */
+   b=load();b.ctx.navigator.mediaDevices.getUserMedia=gumWith(c=>c.video&&c.video.aspectRatio?'OverconstrainedError':'');
+   await b.start();
+   assert.strictEqual(b.ev('running'),true,'format refusé : le direct démarre avec des contraintes assouplies');
+   assert.strictEqual(b.ev("camMode"),'souple');
+   assert.strictEqual(b.ev("stream.getAudioTracks().length"),1,'le son est conservé');
+   /* c) tout est refusé sauf un objectif précis */
+   b=load();const g3=gumWith(c=>c.video&&!(c.video.deviceId)?'NotReadableError':'');b.ctx.navigator.mediaDevices.getUserMedia=g3;
+   b.ctx.navigator.mediaDevices.enumerateDevices=async()=>[{kind:'audioinput',deviceId:'a'},{kind:'videoinput',deviceId:'cam0'},{kind:'videoinput',deviceId:'cam1'}];
+   await b.start();
+   assert.strictEqual(b.ev('camMode'),'objectif','un objectif précis fonctionne : le direct démarre');
+   /* d) caméra vraiment refusée par l'utilisateur : on s'arrête vite, message clair, pas de boucle d'essais */
+   b=load();const g4=gumWith(c=>c.video?'NotAllowedError':'');b.ctx.navigator.mediaDevices.getUserMedia=g4;
+   b.$('addr').value='192.168.1.10:3000';await b.$('go').onclick();await tick();
+   assert.strictEqual(b.ev('running'),false);
+   assert(g4.calls.length<=2,'refus de l\'utilisateur : pas plus de 2 essais, pas de balayage inutile');
+   /* e) caméra prise par une autre application (Iriun…) : message qui nomme la cause */
+   b=load();b.ctx.navigator.mediaDevices.getUserMedia=gumWith(c=>c.video?'NotReadableError':'');
+   b.$('addr').value='192.168.1.10:3000';await b.$('go').onclick();await tick();
+   assert.strictEqual(b.ev('running'),false,'caméra occupée : le direct ne démarre pas');
+   assert(/autre application/.test(b.ev("$('m').textContent")),'caméra occupée : la cause est dite')}
+
+  console.log('OK page téléphone complète (départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
 })().catch(e=>{console.error(e);process.exit(1)});

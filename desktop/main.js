@@ -14,6 +14,12 @@ process.on('uncaughtException',e=>log('Erreur inattendue : '+(e&&e.stack||e)));
 process.on('unhandledRejection',e=>log('Promesse rejetée : '+(e&&e.stack||e)));
 process.on('exit',stopServer);
 
+/* La fenêtre de contrôle porte TOUTES les alertes (batterie, téléphone muet, OBS sans image, caméra à l'antenne en difficulté…) : elles tournent dans sa page.
+   Quand la fenêtre est réduite, ou cachée derrière OBS en plein écran, Chromium ralentit les minuteries de la page (une fois par seconde, puis une fois par minute
+   au bout de 5 minutes) : une alerte arriverait avec de longues minutes de retard, alors que c'est justement là qu'on ne regarde pas la fenêtre. On l'en empêche.
+   (À poser avant que l'application soit prête.) */
+try{for(const s of ['disable-renderer-backgrounding','disable-background-timer-throttling','disable-backgrounding-occluded-windows'])app.commandLine.appendSwitch(s)}catch{}
+
 /* Chiffrement des mots de passe des caméras IP (lié à la session Windows de l'utilisateur) */
 const makeCipher=()=>{try{if(safeStorage&&safeStorage.isEncryptionAvailable())return{enc:t=>safeStorage.encryptString(t).toString('base64'),dec:b=>safeStorage.decryptString(Buffer.from(b,'base64'))}}catch(e){log('Chiffrement indisponible : '+e.message)}return null};
 
@@ -91,8 +97,21 @@ function start(){
   srv.on('error',e=>{log('Serveur : '+e.message);dialog.showErrorBox('TPR Live','Impossible de démarrer le serveur (port 3000 déjà utilisé ?) : '+e.message);app.quit()});
   srv.listen(PORT,'0.0.0.0',()=>{
     Menu.setApplicationMenu(null);
-    win=new BrowserWindow({width:1000,height:820,minWidth:720,minHeight:560,backgroundColor:'#140d12',autoHideMenuBar:true,title:'TPR Live',icon:path.join(__dirname,'build','icon.png')});
+    win=new BrowserWindow({width:1000,height:820,minWidth:720,minHeight:560,backgroundColor:'#140d12',autoHideMenuBar:true,title:'TPR Live',icon:path.join(__dirname,'build','icon.png'),
+      webPreferences:{backgroundThrottling:false}});   /* les alertes de la page ne doivent jamais être ralenties (voir plus haut) */
     win.loadURL('http://localhost:'+PORT+'/control.html');
+    /* Si la page de contrôle plante (mémoire, pilote graphique), toutes les alertes s'arrêtent sans rien dire et la fenêtre reste figée sur d'anciens chiffres : on la recharge.
+       Au plus 5 rechargements par minute, pour ne pas tourner en boucle si le plantage revient aussitôt. */
+    {const wc=win.webContents;let reloads=[];
+      if(wc&&typeof wc.on==='function')wc.on('render-process-gone',(e,d)=>{
+        const why=d&&d.reason||'inconnu';log('Fenêtre de contrôle arrêtée ('+why+')');
+        if(why==='clean-exit')return;
+        const now=Date.now();reloads=reloads.filter(t=>now-t<60000);
+        if(reloads.length>=5){log('Rechargement abandonné : trop de plantages en une minute');return}
+        reloads.push(now);
+        setTimeout(()=>{try{if(win&&!win.isDestroyed()){wc.reload();log('Fenêtre de contrôle rechargée')}}catch(er){log('Rechargement impossible : '+(er&&er.message))}},500)});}
+    win.on('unresponsive',()=>log('La fenêtre de contrôle ne répond plus'));
+    win.on('responsive',()=>log('La fenêtre de contrôle répond de nouveau'));
     /* Fermer la fenêtre coupe l'image dans OBS : on demande confirmation tant qu'un téléphone est en direct */
     win.on('close',e=>{
       if(forceQuit)return;

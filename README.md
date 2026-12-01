@@ -40,6 +40,16 @@ La fenêtre TPR Live affiche, pour chaque caméra : image et images/s, débit (M
 ## Indicateur « à l'antenne » (téléphone)
 Chaque téléphone affiche un bandeau en haut de l'écran : **rouge « À L'ANTENNE »** (avec un liseré rouge autour de l'image) quand sa caméra est visible dans le **Programme** d'OBS, **« PAS À L'ANTENNE »** quand OBS utilise une autre caméra ou une autre scène, **orange « STATUT INCONNU »** si la liaison avec le PC est coupée. C'est la Source Navigateur d'OBS qui le détecte (la caméra doit être dans la scène en direct ; en mode Studio, l'aperçu ne compte pas). La fenêtre du PC affiche aussi « À l'antenne » à côté de la caméra concernée. Il faut mettre à jour **le PC et le téléphone** (nouvelle Release).
 
+## Direct natif : sans navigateur ni WebRTC (nouveau, APK seulement)
+Deux modes d'envoi, au choix **par téléphone** (Réglages → Image et son → « Mode d'envoi ») :
+- **Compatible (WebRTC)** : le mode habituel, Source Navigateur dans OBS. Il s'adapte seul au réseau.
+- **Direct natif** : l'application lit elle-même la caméra et le micro (Camera2), les encode avec la puce du téléphone (H.264 + AAC) et les envoie au PC dans un flux MPEG-TS. Plus de WebView ni de WebRTC : moins de mémoire et de processeur sur le téléphone. Le PC recopie le flux sans rien décoder.
+- **OBS** : **+ → Source média**, décochez « Fichier local », adresse `http://localhost:3000/native/main.ts` (caméra 2 : `cam2.ts`, etc.; adresses à copier dans la fenêtre du PC), Format d'entrée `mpegts`, Mise en mémoire réseau 0 Mo.
+- Une image clé par seconde : OBS affiche l'image moins d'une seconde après l'ouverture de la source. Si le réseau ralentit, les images sont abandonnées jusqu'à la prochaine image clé (retard borné à environ une seconde) ; si la liaison tombe ou si la caméra est prise par une autre application, tout est rétabli seul.
+- Limites : réseau local seulement (pas le relais Internet) ; pas de flash, zoom ni image de nuit ; la page OBS (indicateur « à l'antenne », écran d'attente) n'est pas utilisée ; image à l'envers (téléphone tourné dans l'autre sens du paysage) signalée sur le téléphone et dans la fenêtre du PC (retourner la source dans OBS de 180°).
+- Le code d'appairage, la place « une caméra = un téléphone », le journal et les mesures (images/s, débit) restent ceux du mode habituel.
+- Tests : `server/test/native.js` (relais) et `mobile/test/` (multiplexeur MPEG-TS vérifié avec ffmpeg).
+
 ## Caméras dômes IP (PTZ)
 Onglet **Caméras PTZ** dans la fenêtre du PC : image en direct, rotation (haut/bas/gauche/droite, zoom, vitesse), positions mémorisées (« Chaire », « Chorale »…) et adresse du flux à copier dans OBS.
 1. **Ajouter une caméra** : adresse IP (ex. `192.168.1.182`), nom d'utilisateur et mot de passe de la caméra, puis **Tester la connexion** (le port ONVIF est cherché automatiquement : 80, 8080, 2020, 8899…).

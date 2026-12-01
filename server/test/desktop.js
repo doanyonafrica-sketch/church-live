@@ -11,9 +11,9 @@ fs.copyFileSync(path.join(__dirname,'../../desktop/main.js'),path.join(app_,'mai
 fs.symlinkSync(path.join(__dirname,'..'),path.join(app_,'server'),process.platform==='win32'?'junction':'dir');   /* « junction » : Windows n'exige pas de droits administrateur pour ce type de lien */
 fs.writeFileSync(path.join(app_,'node_modules/electron/index.js'),`
 const EE=require('events');
-const g=global.__T=global.__T||{dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:false}};
-const app=Object.assign(new EE(),{isPackaged:true,getPath:()=>process.env.TPR_TEST_DATA,requestSingleInstanceLock:()=>g.lock,whenReady:()=>Promise.resolve(),quit(){g.quit++},getLoginItemSettings:()=>({openAtLogin:!!g.login}),setLoginItemSettings(o){g.login=!!o.openAtLogin}});
-class BW extends EE{constructor(){super();g.win=this}loadURL(u){g.url=u}isDestroyed(){return false}focus(){g.focus++}isMinimized(){return false}}
+const g=global.__T=global.__T||{switches:[],reloads:0,dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:false}};
+const app=Object.assign(new EE(),{commandLine:{appendSwitch(k){g.switches.push(k)}},isPackaged:true,getPath:()=>process.env.TPR_TEST_DATA,requestSingleInstanceLock:()=>g.lock,whenReady:()=>Promise.resolve(),quit(){g.quit++},getLoginItemSettings:()=>({openAtLogin:!!g.login}),setLoginItemSettings(o){g.login=!!o.openAtLogin}});
+class BW extends EE{constructor(o){super();g.win=this;g.winOpts=o;this.webContents=Object.assign(new EE(),{reload(){g.reloads++}})}loadURL(u){g.url=u}isDestroyed(){return false}focus(){g.focus++}isMinimized(){return false}}
 module.exports={app,BrowserWindow:BW,Menu:{setApplicationMenu(){}},powerSaveBlocker:{start(t){g.psb++;g.psbType=t}},
  dialog:{showMessageBoxSync(w,o){g.dialogs.push(o);return g.answer},showMessageBox:async()=>({response:1}),showErrorBox(){}},
  safeStorage:{isEncryptionAvailable:()=>true,encryptString:t=>Buffer.from('CHIFFRE:'+t),decryptString:b=>b.toString().replace('CHIFFRE:','')}};`);
@@ -23,7 +23,7 @@ const u=Object.assign(new EE(),{autoDownload:true,checkForUpdates:async()=>{g.up
 module.exports={autoUpdater:u};`);
 (async()=>{
   const port=await freePort();process.env.TPR_PORT=String(port);process.env.TPR_TEST_DATA=data;
-  global.__T={dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:true}};
+  global.__T={switches:[],reloads:0,dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:true}};
   /* on capture les minuteries du programme pour les déclencher à la main */
   const timers=[],realSet=global.setInterval;global.setInterval=(f,ms,...a)=>{timers.push({f,ms});return realSet(f,ms,...a)};
   require(path.join(app_,'main.js'));await wait(700);global.setInterval=realSet;
@@ -67,5 +67,15 @@ module.exports={autoUpdater:u};`);
   const {store}=require('../camera');const cipher={enc:t=>Buffer.from('CHIFFRE:'+t).toString('base64'),dec:b=>Buffer.from(b,'base64').toString().replace('CHIFFRE:','')};
   assert.strictEqual(store(data,cipher).list()[0].pass,'motdepasse-secret','relecture : mot de passe retrouvé');
   assert.strictEqual(store(data,null).list()[0].pass,'','sans la clé : mot de passe vide (jamais le texte chiffré)');
-  console.log('OK programme Windows (fermeture, anti-veille, mises à jour, journal, chiffrement)');process.exit(0);
+  /* alertes de la fenêtre : jamais ralenties quand elle est réduite ou cachée derrière OBS */
+  assert.strictEqual(T.winOpts.webPreferences.backgroundThrottling,false,'la page de contrôle n\'est pas ralentie en arrière-plan');
+  for(const s of ['disable-renderer-backgrounding','disable-background-timer-throttling','disable-backgrounding-occluded-windows'])assert(T.switches.includes(s),'option Chromium '+s);
+  assert(!('nodeIntegration' in T.winOpts.webPreferences)&&!('contextIsolation' in T.winOpts.webPreferences),'les réglages de sécurité d\'Electron restent ceux par défaut');
+  /* plantage de la page de contrôle : elle est rechargée (au plus 5 fois par minute), jamais en cas de sortie normale */
+  T.reloads=0;T.win.webContents.emit('render-process-gone',{},{reason:'clean-exit'});await wait(700);assert.strictEqual(T.reloads,0,'sortie normale : pas de rechargement');
+  T.win.webContents.emit('render-process-gone',{},{reason:'crashed'});await wait(700);assert.strictEqual(T.reloads,1,'plantage : la page est rechargée');
+  for(let i=0;i<8;i++)T.win.webContents.emit('render-process-gone',{},{reason:'oom'});await wait(700);assert.strictEqual(T.reloads,5,'pas de boucle de rechargement (5 par minute au plus)');
+  T.win.emit('unresponsive');T.win.emit('responsive');await wait(50);
+  const lg=fs.readFileSync(path.join(data,'tpr-live.log'),'utf8');assert(/Fenêtre de contrôle arrêtée \(crashed\)/.test(lg)&&/rechargée/.test(lg)&&/trop de plantages/.test(lg)&&/ne répond plus/.test(lg),'plantages et blocages notés dans le journal');
+  console.log('OK programme Windows (fermeture, anti-veille, mises à jour, journal, chiffrement, alertes jamais ralenties, rechargement après plantage)');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

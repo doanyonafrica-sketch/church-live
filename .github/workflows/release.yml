@@ -96,6 +96,7 @@ jobs:
           npx cap sync android
           cp patch/MainActivity.java android/app/src/main/java/africa/doanyon/churchlive/MainActivity.java
           cp patch/LiveService.java android/app/src/main/java/africa/doanyon/churchlive/LiveService.java
+          cp patch/NativeStreamer.java patch/TsMuxer.java android/app/src/main/java/africa/doanyon/churchlive/   # direct natif
           VER="${{ needs.version.outputs.v }}"; IFS=. read -r MA MI PA <<< "$VER"
           sed -i "s/versionCode 1/versionCode $((10#$MA*10000+10#$MI*100+10#$PA))/; s/versionName \"1.0\"/versionName \"$VER\"/" android/app/build.gradle
           # APK « release » (non débogable), signé ensuite avec la MÊME clé que précédemment : les mises à jour s'installent par-dessus.
