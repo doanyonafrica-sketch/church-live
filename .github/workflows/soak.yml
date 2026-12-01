@@ -16,7 +16,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm ci
+      - run: |
+          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
+          for essai in 1 2 3 4 5; do
+            npm ci && break
+            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
+            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
+            sleep 30
+          done
         working-directory: server
       - name: Test de longue durée
         working-directory: server

@@ -42,12 +42,19 @@ jobs:
         with:
           node-version: 22
       - name: Installer les dépendances
-        run: npm ci
+        run: |
+          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
+          for essai in 1 2 3 4 5; do
+            npm ci && break
+            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
+            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
+            sleep 30
+          done
         working-directory: server
       - name: Serveur RTSP de test (MediaMTX) pour le test du flux vidéo des caméras IP
         working-directory: server
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mtx.tgz" https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_linux_amd64.tar.gz
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/mtx.tgz" https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_linux_amd64.tar.gz
           echo "0a2ea7eba96023631efa1bea7804823a9145b043b6646a8a05798d4ac24ed635  $RUNNER_TEMP/mtx.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/mtx.tgz" -C "$RUNNER_TEMP" mediamtx
           echo "MEDIAMTX=$RUNNER_TEMP/mediamtx" >> "$GITHUB_ENV"
@@ -156,7 +163,15 @@ jobs:
           cp apk/church-live.apk desktop/server/public/church-live.apk
           SHA=$(sha256sum apk/church-live.apk | cut -d' ' -f1)
           printf '{"version":"%s","sha256":"%s"}' "${{ needs.version.outputs.v }}" "$SHA" > desktop/server/public/apk-version.json
-          cd desktop && npm install
+          cd desktop
+          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
+          for essai in 1 2 3 4 5; do
+            npm install && break
+            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
+            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
+            rm -rf node_modules/ffmpeg-static || true
+            sleep 30
+          done
           npm version "${{ needs.version.outputs.v }}" --no-git-tag-version --allow-same-version
           npx electron-builder --win --publish always
   attach:
