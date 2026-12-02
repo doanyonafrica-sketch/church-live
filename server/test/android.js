@@ -29,10 +29,7 @@ assert(/stopService\(new Intent\(this, LiveService\.class\)\)/.test(main),'MainA
 assert(rel.includes('cp patch/LiveService.java'),'LiveService.java copié dans le projet Android');
 assert(/<service android:name="\.LiveService"[^>]*android:foregroundServiceType="camera\|microphone"/.test(rel),'service déclaré dans le manifeste');
 assert(/<uses-permission android:name="android\.permission\.ACCESS_FINE_LOCATION"\/><application#/.test(rel),'localisation déclarée dans le manifeste (lecture du nom du réseau Wi-Fi)');
-assert(/SDK_INT >= 23[\s\S]*ACCESS_FINE_LOCATION[\s\S]*requestPermissions\(need\.toArray\(new String\[0\]\), 7101\)/.test(main)&&(main.match(/requestPermissions\(/g)||[]).length===2,'deux demandes d\'autorisations : notification + localisation (7101) et caméra + micro du direct natif (7102), protégées par la version d\'Android');
-assert(/SDK_INT >= 23 && checkSelfPermission\(Manifest\.permission\.CAMERA\)[\s\S]*requestPermissions\([^;]*7102\)/.test(main),'direct natif : demande caméra + micro seulement si elle manque');
-assert(rel.includes('cp patch/NativeStreamer.java patch/TsMuxer.java'),'direct natif : NativeStreamer.java et TsMuxer.java copiés dans le projet Android');
-assert(/TPRNative|JavascriptInterface/.test(main)&&['nativeStart','nativeStop','nativeStatus','nativeMute'].every(f=>main.includes('public '+(f==='nativeStop'||f==='nativeMute'?'void ':'String ')+f)),'direct natif : méthodes du pont (nativeStart/Stop/Status/Mute)');
+assert(/SDK_INT >= 23[\s\S]*ACCESS_FINE_LOCATION[\s\S]*requestPermissions\(need\.toArray\(new String\[0\]\), 7101\)/.test(main)&&(main.match(/requestPermissions\(/g)||[]).length===1,'une seule demande d\'autorisations (notification + localisation), protégée par la version d\'Android');
 for(const p of['REQUEST_DELETE_PACKAGES','REQUEST_INSTALL_PACKAGES','FOREGROUND_SERVICE','FOREGROUND_SERVICE_CAMERA','FOREGROUND_SERVICE_MICROPHONE','POST_NOTIFICATIONS','CAMERA','RECORD_AUDIO','ACCESS_FINE_LOCATION'])
   assert(rel.includes('android.permission.'+p+'"'),'permission '+p+' déclarée');
 assert(rel.includes('assembleRelease')&&!rel.includes('assembleDebug'),'APK de type release');

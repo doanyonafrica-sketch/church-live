@@ -13,16 +13,7 @@ jobs:
         shell: bash
         run: |
           mkdir desktop/server && cp server/*.js desktop/server/ && cp -r server/public desktop/server/
-          cd desktop
-          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
-          for essai in 1 2 3 4 5; do
-            npm install && break
-            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
-            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
-            rm -rf node_modules/ffmpeg-static || true
-            sleep 30
-          done
-          npx electron-builder --win --publish never
+          cd desktop && npm install && npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v4
         with:
           name: church-live-windows

@@ -206,7 +206,6 @@ body.lite .bar::after{width:100%;opacity:.5}
   <div class="fld"><label for="mvol">Volume du micro : <output id="mvo">50</output> %</label><input type="range" id="mvol" min="0" max="100" step="5" style="width:100%;accent-color:var(--text)"><p class="hint">Baissez si le son est trop fort ou si ça « siffle » (retour entre le téléphone et les haut-parleurs de la salle).</p></div>
   <div class="fld"><label for="q">Qualité de l'image</label><select id="q"><option value="720">HD 720p (recommandé)</option><option value="1080">Full HD 1080p</option><option value="480">Économique 480p</option></select><p class="hint">Ces réglages sont aussi modifiables depuis la fenêtre TPR Live du PC. Changer la qualité ou la compression pendant le direct coupe l'image une ou deux secondes.</p></div>
   <div class="fld"><label for="codec">Compression vidéo</label><select id="codec"><option value="auto">Automatique (H.264 si possible)</option><option value="h264">H.264 (soulage le processeur)</option><option value="vp8">VP8</option></select><p class="hint">Si l'image saccade et que le diagnostic parle du processeur, essayez H.264.</p></div>
-  <div class="fld" id="fl-mode"><label for="mode">Mode d'envoi</label><select id="mode"><option value="webrtc">Compatible (WebRTC, par défaut)</option><option value="native">Direct natif (sans navigateur ni WebRTC)</option></select><p class="hint">« Direct natif » : l'application lit elle-même la caméra et envoie l'image au PC presque telle quelle (moins de mémoire et de processeur). Dans OBS : Source média avec l'adresse « Direct natif » de la fenêtre du PC. Réseau local seulement. Si ça ne convient pas, revenez à « Compatible ».</p></div>
   <div class="fld"><label for="prio">Priorité</label><select id="prio"><option value="auto">Automatique (recommandé)</option><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select><p class="hint">Automatique : l'image reste en haute définition tant que tout va bien ; si le réseau ou le téléphone n'arrive plus à suivre, la définition, le débit puis les images par seconde baissent d'eux-mêmes (avant que l'image ne se fige), et remontent tout seuls quand ça va mieux. Netteté : jamais de baisse de définition, quitte à laisser sauter des images. Fluidité : garde les 30 images/s. Pris en compte tout de suite.</p></div>
   <div class="fld"><label for="lite">Mode économique</label><select id="lite"><option value="auto">Automatique (recommandé)</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">Enlève les effets de flou et d'animation et coupe l'aperçu de la caméra quand les commandes se cachent (touchez l'écran pour le revoir). Le téléphone travaille moins : utile sur un téléphone lent ou ancien. Automatique : s'active seul sur un téléphone ancien ou quand le processeur est surchargé.</p></div>
   <div class="fld"><label for="eco">Écran sombre pendant le direct</label><select id="eco"><option value="auto">Seulement si le téléphone n'est pas branché</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">L'écran est le plus gros consommateur de batterie. Quand les commandes se cachent, la luminosité descend au minimum ; elle revient quand on touche l'écran. Nécessite la dernière version de l'application.</p></div>
@@ -225,7 +224,6 @@ const $=id=>document.getElementById(id),BR={480:2e6,720:5e6,1080:8e6};
 /* Priorité d'image : indication donnée au navigateur (contentHint) et manière de dégrader (degradationPreference).
    « auto » : aucun des deux n'est imposé, le navigateur choisit (« balanced » : il baisse définition ET cadence selon ce qui manque), puis notre régulation affine. */
 const PRIO_HINT={sharp:'detail',fluid:'motion',auto:''},PRIO_DEG={sharp:'maintain-resolution',fluid:'maintain-framerate'};
-let nmode=false,nstarted=false,nT=0,nStart=0;   /* direct natif (voir plus bas) */
 let ws,pc,stream,facing='environment',running=false,wl,t0,last,ac,an,mt,rt,bad=0,muted=false,air=null;
 let outS,gn,cmp,hp,dst,lvl=0,okSince=0,lastAdapt=0,netBad=0,uiT,upWait=15000,lastUp=0;
 /* Adaptation et économie : goodKbps = dernier débit qui passait bien (départ d'une nouvelle liaison) ; rttMin = meilleure latence vue (référence pour juger un retard) ;
@@ -278,7 +276,7 @@ const TID=localStorage.tid||(localStorage.tid=Math.random().toString(36).slice(2
    donc un diaporama sur un réseau faible) et « Automatique » donnait du VP8 encodé par le processeur (batterie vidée deux fois plus vite). Une seule fois, on passe à « Automatique » et H.264 ;
    ensuite, tout choix reste respecté. */
 try{if(localStorage.cfg!=='3'){if(localStorage.prio==='sharp')localStorage.prio='auto';if(localStorage.codec==='auto')localStorage.codec='h264';localStorage.cfg='3'}}catch{}
-$('q').value=localStorage.q||'720';$('fluid').value=localStorage.fluid||'off';$('codec').value=localStorage.codec||'h264';$('prio').value=localStorage.prio||'auto';$('mode').value=localStorage.mode==='native'?'native':'webrtc';
+$('q').value=localStorage.q||'720';$('fluid').value=localStorage.fluid||'off';$('codec').value=localStorage.codec||'h264';$('prio').value=localStorage.prio||'auto';
 $('lite').value=localStorage.lite||'auto';$('eco').value=localStorage.eco||'auto';
 /* Téléphone ancien ou modeste : mémoire ≤ 2 Go, 4 cœurs ou moins, ou Android 9 et moins. Sert seulement à choisir l'interface légère (le flux vidéo, lui, s'adapte aux mesures). */
 const DEVLOW=(()=>{try{const m=/Android (\d+)/.exec(navigator.userAgent||''),av=m?+m[1]:99;return(navigator.deviceMemory>0&&navigator.deviceMemory<=2)||(navigator.hardwareConcurrency>0&&navigator.hardwareConcurrency<=4)||av<=9}catch{return false}})();
@@ -292,7 +290,7 @@ const alertBox=t=>{if(noticeTxt&&Date.now()<noticeUntil&&t!==noticeTxt)return;if
 const closeAlert=()=>{dismissed=$('alerttxt').textContent;noticeTxt='';noticeUntil=0;clearTimeout(noticeT);$('alert').classList.remove('show')};
 $('alertx').onclick=e=>{e.stopPropagation();closeAlert()};$('alert').onclick=closeAlert;
 const openSet=()=>$('sheet').showModal();
-['addr','q','codec','mode','prio','cam','code','fluid','net','haddr','hcode','lite','eco'].forEach(k=>$(k).onchange=()=>{localStorage[k]=$(k).value.trim();if(k==='net')syncNet();if(k==='lite'||k==='eco'){applyLite();applyDim()}if(running&&['q','codec','prio','fluid'].includes(k))applyChanges([k]);else reportSetSoon()});
+['addr','q','codec','prio','cam','code','fluid','net','haddr','hcode','lite','eco'].forEach(k=>$(k).onchange=()=>{localStorage[k]=$(k).value.trim();if(k==='net')syncNet();if(k==='lite'||k==='eco'){applyLite();applyDim()}if(running&&['q','codec','prio','fluid'].includes(k))applyChanges([k]);else reportSetSoon()});
 $('gear').onclick=openSet;$('close').onclick=()=>$('sheet').close();
 $('mvol').oninput=()=>{localStorage.mvol=$('mvol').value;$('mvo').textContent=$('mvol').value;applyGain();reportSetSoon()};
 /* Type de connexion : les champs de l'autre mode sont masqués */
@@ -346,7 +344,7 @@ async function lowLight(vt,c){
 /* Reprise automatique : appel téléphonique, autre application qui prend la caméra ou le micro, image figée… On rouvre la caméra et on
    remplace les pistes dans la connexion en cours, sans couper le direct. En cas d'échec, on réessaie (3 s, 6 s… puis toutes les 15 s). */
 let recT=0,recBusy=false,recTries=0,zeroFps=0,blackSec=0,w24ask=false;
-function scheduleRecover(ms){if(!running||nmode)return;plog('cam-recover');clearTimeout(recT);recT=setTimeout(recoverCam,ms)}
+function scheduleRecover(ms){if(!running)return;plog('cam-recover');clearTimeout(recT);recT=setTimeout(recoverCam,ms)}
 async function recoverCam(){
   if(!running||recBusy)return;recBusy=true;
   try{
@@ -428,41 +426,11 @@ function audioChain(){
     an.getByteTimeDomainData(d);let m=0;for(const x of d)m=Math.max(m,Math.abs(x-128));const l=Math.min(1,m/90);
     $('vui').style.height=l*100+'%';$('go').style.setProperty('--lv',running?l.toFixed(2):0)},100)}catch{outS=stream}
 }
-/* ===== Direct natif (APK) : l'application lit elle-même la caméra et le micro et envoie H.264 + AAC dans un flux MPEG-TS au PC, sans navigateur ni WebRTC (NativeStreamer.java).
-   La page ne garde que le contrôle : place (numéro de caméra), code, journal, mesures et réglages restent ceux du mode habituel. ===== */
-const nativeWanted=()=>$('mode').value==='native'&&NETMODE()==='local'&&!!(window.TPRNative&&TPRNative.nativeStart);
-function nativeGo(force){
-  if(!running||!nmode||(nstarted&&!force))return;
-  const h=+$('q').value||720,kb={480:1200,720:2500,1080:5000}[h]||2500;
-  let r='';try{r=TPRNative.nativeStart(JSON.stringify({base:httpBase(ADDR(),false),room:ROOM(),code:CODE(),id:TID,h:h,fps:30,kbps:kb,front:facing==='user'}))}catch(e){r='erreur : '+(e&&e.name||'?')}
-  if(r==='perm'){msg('Autorisez la caméra et le micro, puis appuyez de nouveau sur Démarrer.');alertBox('Autorisations demandées');if(running)$('go').click();return}
-  if(r!=='ok'){msg('Direct natif impossible ('+String(r).slice(0,60)+'). Choisissez « Compatible » dans les Réglages.');alertBox('Direct natif impossible');plog('native-fail',{r:String(r).slice(0,40)});if(running)$('go').click();return}
-  if(!nstarted)nStart=Date.now();nstarted=true;plog('native-start',{q:h,kb:kb});msg('');
-  clearInterval(nT);nT=setInterval(nativeTick,3000);setTimeout(nativeTick,1200)}
-function nativeTick(){
-  if(!running||!nmode)return;
-  let st={};try{st=JSON.parse(TPRNative.nativeStatus())}catch{}
-  try{dev=JSON.parse(window.TPRNative&&TPRNative.status?TPRNative.status():'{}')}catch{dev={}}
-  const on=!!st.online,err=String(st.err||''),fps=+st.fps||0,mb=+st.mbps||0;
-  let level='ok',diag='';
-  if(!on){level='warn';diag=err||'Connexion au PC…'}
-  else if(st.rot===180){level='warn';diag='Image à l\'envers : tournez le téléphone dans l\'autre sens (paysage), ou retournez la source dans OBS.'}
-  else if(err){level='warn';diag=err}
-  else if(fps>0&&fps<20){level='warn';diag='Peu d\'images ('+fps+' par seconde) : rapprochez le téléphone du routeur.'}
-  else if(st.queue>400){level='warn';diag='Réseau lent : des images sont abandonnées pour garder le direct en temps réel.'}
-  document.body.classList.toggle('live',on);
-  if(on)pill('En direct (natif)');else pill(err?'Reconnexion…':'Connexion au PC…','wait');
-  alertBox(level==='ok'?'':diag);
-  $('diag').textContent=level==='ok'?'Tout va bien : '+fps+' images par seconde, '+mb.toFixed(1)+' Mb/s (direct natif).':diag;
-  const s=Math.round((Date.now()-nStart)/1000);$('clock').textContent=[s/3600|0,(s/60|0)%60,s%60].map(x=>String(x).padStart(2,'0')).join(':');
-  sj({type:'stats',cam:+$('cam').value,res:(st.w||0)+'×'+(st.h||0),fps:Math.round(fps),mbps:mb,codec:'h264 natif',limit:'none',loss:0,level:level,diag:level==='ok'?'':diag,thermal:dev.thermal,sec:s,muted:muted,q:+$('q').value,
-    rssi:dev.rssi,link:dev.link,freq:dev.freq,ssid:dev.ssid,battery:dev.battery,charging:dev.charging,lv:0,lite:false,net:'local'})}
-function nstop(){if(!nmode)return;try{TPRNative.nativeStop()}catch{}nmode=false;nstarted=false;clearInterval(nT)}
 function connect(){
   if(!running)return;
   const w=ws=new WebSocket(wsUrl(ADDR(),NETMODE()==='internet'));
   let ok=false;
-  w.onopen=()=>{if(nmode)setTimeout(()=>{if(running&&nmode&&ws===w&&w.readyState===1)nativeGo()},700);ok=true;fails=0;lastRx=Date.now();obsHere=false;setAir(null);checkUpdate();sj({type:'join',role:'publisher',room:ROOM(),id:TID,code:CODE()});plog('ws-open',{fails:fails,net:NETMODE()});
+  w.onopen=()=>{ok=true;fails=0;lastRx=Date.now();obsHere=false;setAir(null);checkUpdate();sj({type:'join',role:'publisher',room:ROOM(),id:TID,code:CODE()});plog('ws-open',{fails:fails,net:NETMODE()});
     sj({type:'device',...devInfo()});   /* à CHAQUE connexion : si le PC a redémarré entre-temps, il ne sait plus rien de ce téléphone (modèle, mémoire, version de l'application) */
     if(!devSent){devSent=true;plog('device',devInfo())}   /* modèle du téléphone, pour comprendre les différences entre appareils : au journal une seule fois par ouverture de l'application */reportSet();pill('En attente d\'OBS','wait');msg('Connecté au PC. Ouvrez la source dans OBS.')};
   w.onclose=e=>{if(w!==ws)return;if(running){setAir(null);plog('ws-close',{code:e.code})}
@@ -573,8 +541,7 @@ function hwWarn(v){
   return '';
 }
 let offFail=0,tConn=0;   /* offFail : échecs de liaison de suite, l'attente avant un nouvel essai double (1 s, 2 s, 4 s, 8 s) au lieu de marteler un réseau qui ne répond pas ; tConn : instant où la liaison actuelle s'est établie */
-async function offer(){if(nmode)return;   /* direct natif : pas de WebRTC */
-
+async function offer(){
   plog('offer',{lv:lvl,ice:ICE.length});last=null;encPrev=null;rttMin=0;   /* nouvelle liaison : les compteurs repartent de zéro, sans quoi le premier débit mesuré serait négatif */
   if(pc)pc.close();pc=new RTCPeerConnection({iceServers:ICE});
   pc.onicecandidate=e=>e.candidate&&sj({type:'candidate',candidate:e.candidate});
@@ -697,13 +664,13 @@ setInterval(async()=>{
 /* Service Android au premier plan pendant le direct (l'application ne sera ni gelée ni tuée en arrière-plan). Absent des anciens APK : sans effet. */
 const keepAlive=on=>{try{window.TPRNative&&TPRNative.keepAlive&&TPRNative.keepAlive(on)}catch{}};
 $('go').onclick=async()=>{
-  if(running){keepAlive(false);nstop();running=false;clearTimeout(rt);clearInterval(mt);ws&&ws.close();pc&&pc.close();pc=null;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;wl&&wl.release();an=null;gn=null;outS=null;t0=last=null;bad=0;busy=0;peakH=0;lvl=0;netBad=0;ac&&ac.close();ac=null;document.body.classList.remove('nocam','ui');
+  if(running){keepAlive(false);running=false;clearTimeout(rt);clearInterval(mt);ws&&ws.close();pc&&pc.close();pc=null;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;wl&&wl.release();an=null;gn=null;outS=null;t0=last=null;bad=0;busy=0;peakH=0;lvl=0;netBad=0;ac&&ac.close();ac=null;document.body.classList.remove('nocam','ui');
     goodKbps=rttMin=lowFps=cpuSec=fluidWait=offFail=tConn=okSince=lastUp=blackSec=0;w24ask=false;upWait=15000;encPrev=null;fluidTried=fluidAuto=liteAuto=pendingOffer=false;clearTimeout(uiT);
     document.body.classList.remove('live','run','cam','wait','onair');setAir(null);$('v').srcObject=null;$('go').style.setProperty('--lv',0);$('go').setAttribute('aria-label','Démarrer le direct');$('gol').textContent='Démarrer';pill('Hors ligne');alertBox('');msg('Direct terminé.');$('clock').textContent='00:00:00';
     $('c2').textContent=$('c3').textContent=$('c4').textContent=$('c5').textContent='';applyLite();applyDim();return}
   if(!ADDR()){msg(NETMODE()==='internet'?'Saisissez l\'adresse du serveur Internet dans les réglages.':'Saisissez l\'adresse du PC dans les réglages.');openSet();if(NETMODE()==='local')discover();return}
   if(!navigator.mediaDevices){msg('Caméra bloquée par le navigateur. Utilisez l\'application TPR Live (APK).');return}
-  try{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}nmode=nativeWanted();if(!nmode)await cam();running=true;keepAlive(true);document.body.classList.add('run');showUI();$('go').setAttribute('aria-label','Terminer le direct');$('gol').textContent='Terminer';pill('Connexion…','wait');msg(NETMODE()==='internet'?'Connexion au serveur…':'Connexion au PC…');
+  try{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}await cam();running=true;keepAlive(true);document.body.classList.add('run');showUI();$('go').setAttribute('aria-label','Terminer le direct');$('gol').textContent='Terminer';pill('Connexion…','wait');msg(NETMODE()==='internet'?'Connexion au serveur…':'Connexion au PC…');
     try{wl=await navigator.wakeLock.request('screen')}catch{}connect()}
   catch(e){const n=e&&e.name;
     msg(n==='NotAllowedError'?'Caméra refusée. Autorisez la caméra et le micro dans les réglages du téléphone. ('+n+')'
@@ -711,7 +678,7 @@ $('go').onclick=async()=>{
       :n==='NotFoundError'||n==='OverconstrainedError'?'Aucune caméra utilisable trouvée sur ce téléphone. ('+n+')'
       :'La caméra ne démarre pas. ('+(n||'?')+')')}
 };
-$('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(nmode){nativeGo(true);return}if(!stream)return;await cam();
+$('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(!stream)return;await cam();
   if(pc)for(const x of pc.getSenders()){const t=(outS||stream).getTracks().find(t=>x.track&&t.kind===x.track.kind);if(t)await x.replaceTrack(t)}};
 $('mute').onclick=()=>setMuted(!muted);
 $('torch').onclick=()=>setTorch(!$('torch').classList.contains('on'));
@@ -719,7 +686,7 @@ $('zoom').oninput=()=>setZoom(+$('zoom').value);
 
 /* ===== Réglages modifiables depuis le PC (et ici) : un seul chemin pour les deux, donc toujours d'accord =====
    Le téléphone reste maître : il applique, enregistre, puis rapporte ses réglages réels au PC (au démarrage, à chaque changement, toutes les 3 s). */
-function setMuted(v){muted=!!v;if(nmode)try{TPRNative.nativeMute(muted)}catch{}applyGain();$('mute').classList.toggle('on',muted);$('mt').textContent=muted?'Muet':'Micro';reportSetSoon()}
+function setMuted(v){muted=!!v;applyGain();$('mute').classList.toggle('on',muted);$('mt').textContent=muted?'Muet':'Micro';reportSetSoon()}
 async function setTorch(on){
   const t=stream&&stream.getVideoTracks()[0];if(!t||!capsCur.torch){reportSetSoon();return}
   await t.applyConstraints({advanced:[{torch:!!on},...EXTRA]}).then(()=>$('torch').classList.toggle('on',!!on)).catch(()=>{});reportSetSoon()}
@@ -754,7 +721,6 @@ async function restartCam(reneg){
 let applyQ=Promise.resolve();
 const applyChanges=keys=>applyQ=applyQ.then(()=>applyChangesNow(keys)).catch(()=>{});
 async function applyChangesNow(keys){
-  if(nmode){if(keys.includes('q'))nativeGo(true);reportSet();return}
   if(!running||!stream){reportSet();return}
   let camR=false,reneg=false;
   for(const k of keys){

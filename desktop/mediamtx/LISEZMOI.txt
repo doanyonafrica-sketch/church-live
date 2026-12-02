@@ -1,0 +1,1 @@
+Le serveur vidéo du mode natif (mediamtx.exe, licence MIT) est téléchargé ici par desktop/get-mediamtx.sh au moment de fabriquer l installateur Windows.

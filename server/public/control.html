@@ -251,7 +251,7 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 <div id="link" hidden>
 <div class="card"><div class="sec"><h2>Avant le culte</h2><p>Un clic pour vérifier OBS, les téléphones, le Wi-Fi, le PC et l'accès Internet.</p><div class="acts"><button class="btn" id="chk" type="button">Tout vérifier</button></div><ul class="cklist" id="chkout" aria-live="polite"></ul></div></div>
 <div class="grid2"><div class="card"><div class="sec"><h2>Adresse à saisir sur le téléphone</h2><p>Dans Réglages de l'application, champ « Adresse du PC ».</p><div id="ips"></div><div id="pinbox" hidden><p style="margin-top:14px">Code d'appairage, à saisir une fois dans les Réglages du téléphone (champ « Code »). Il empêche un autre appareil du Wi-Fi de prendre la place d'une caméra.</p><div class="addr"><span class="nm">Code</span><code id="pin"></code><button data-c="pin">Copier</button></div></div></div>
-</div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div><div class="sec" id="natsec"><h2>Direct natif (sans navigateur ni WebRTC)</h2><p>Pour un téléphone réglé sur « Direct natif » (Réglages du téléphone, Mode d'envoi). Dans OBS : <b>+ → Source média</b>, décochez « Fichier local », collez l'adresse, <b>Format d'entrée : mpegts</b>, <b>Mise en mémoire réseau : 0 Mo</b>. OBS lit le flux tel que le PC le reçoit : le PC ne décode rien.</p><div id="natl"></div></div>
+</div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div>
 </div></div>
 <div class="card"><h2>Réseau Wi-Fi 5 GHz</h2><div id="netset"><label for="net5">Réseau Wi-Fi 5 GHz, proposé aux téléphones en cas de problème</label>
 <div class="nrow"><input id="net5" maxlength="32" placeholder="Choisissez dans la liste (ou saisissez le nom)" autocomplete="off"><button class="btn" id="netscan" type="button">Rechercher les réseaux</button></div>
@@ -278,6 +278,15 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 <div class="card" id="autocard" hidden><h2>Au démarrage de Windows</h2>
 <label style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="autostart"> Ouvrir TPR Live automatiquement quand Windows démarre</label>
 <p class="hint">Pratique si l'ordinateur est éteint chaque soir : TPR Live (et le relais intégré) repartent tout seuls.</p></div>
+<div class="card" id="natcard" hidden><h2>Mode natif (essai)</h2>
+<p class="hint">Un second système, à côté du mode actuel qui ne change pas : le téléphone envoie l'image de sa caméra sans navigateur (liaison SRT) et OBS la lit avec une « Source média ». À essayer un jour sans culte avant de s'en servir.</p>
+<div id="nsum" class="hsum off" role="status"><i></i><div><b id="nsumt">Le mode natif est arrêté</b><span id="nsumd"></span></div></div>
+<div class="acts"><button class="btn" id="nmain" type="button">Activer le mode natif</button></div>
+<div id="nbox" hidden><div id="nrows"></div>
+<p><b>Dans OBS</b>, pour chaque caméra : Sources, « + », « Source média ». Décochez « Fichier local », collez l'adresse « OBS » dans « Entrée », et mettez la mise en mémoire tampon réseau au plus bas.</p>
+<p class="hint" id="nfw" role="status"></p>
+<p class="hint">Étape actuelle : le PC est prêt à recevoir. L'écran d'envoi dans l'application du téléphone n'existe pas encore ; en attendant, une application de diffusion SRT peut envoyer à l'adresse « téléphone ».</p></div>
+</div>
 <div class="card"><div class="sec"><h2>Démarrage</h2><ol><li>Ajoutez la Source Navigateur dans OBS avec l'adresse ci-dessus.</li><li>Sur le téléphone, saisissez l'adresse du PC puis touchez le bouton rouge.</li><li>Le téléphone passe en EN DIRECT quand OBS reçoit l'image.</li></ol></div>
 </div>
 </div>
@@ -780,15 +789,39 @@ hubTwice('ownoff','Confirmer : arrêter le relais sur ce PC',()=>hubCall('POST',
 /* Démarrage avec Windows : la case n'apparaît que dans l'application Windows installée */
 async function autoLoad(){try{const j=await hubCall('GET',null,'/api/autostart');if(j.ok&&j.available){$('autocard').hidden=false;$('autostart').checked=!!j.on}}catch{}}
 $('autostart').onchange=async()=>{try{const j=await hubCall('POST',{on:$('autostart').checked},'/api/autostart');if(j.ok)$('autostart').checked=!!j.on}catch{}};
-async function natLoad(){
-  let j=null;try{j=await (await fetch('/api/native')).json()}catch{}
-  const nm={};((j&&j.rooms)||[]).forEach(x=>nm[x.room]=x);
-  const h=[1,2,3,4].map(n=>{const room=n===1?'main':'cam'+n,u=location.origin+'/native/'+room+'.ts',x=nm[room];
-    const st=x&&x.online?'● téléphone '+x.kbps+' kb/s'+(x.rot===180?' (image à l\'envers)':'')+(x.viewers?' ● OBS':''):(x&&x.viewers?'● OBS':'');
-    return '<div class="addr"><span class="nm">Caméra '+n+'</span><code>'+u+'</code><span class="st">'+st+'</span><button data-t="'+u+'">Copier</button></div>'}).join('');
-  if(h!==window.lastNat){window.lastNat=h;$('natl').innerHTML=h}}
-natLoad();setInterval(natLoad,3000);
-hubLoad();autoLoad();setInterval(()=>{if(!$('link').hidden)hubLoad()},3000);
+/* Mode natif (essai) : état du serveur vidéo et adresses. Réservé au PC, comme l'Internet. */
+let NATS=null;
+function natSummary(j){
+  const n=(j.cameras||[]).filter(c=>c.live).length;
+  if(!j.on)return{lvl:'off',t:'Le mode natif est arrêté',d:'Le mode actuel (WebRTC) marche comme d\'habitude : rien ne change pour vos téléphones.',label:'Activer le mode natif',on:true,box:false};
+  if(j.state==='missing')return{lvl:'bad',t:'Le serveur vidéo est absent',d:j.error||'Le serveur vidéo (MediaMTX) n\'est pas inclus dans cette version.',label:'Arrêter le mode natif',on:false,box:false};
+  if(j.state==='error')return{lvl:'bad',t:'Le mode natif ne démarre pas',d:j.error||'Erreur inconnue.',label:'Arrêter le mode natif',on:false,box:false};
+  if(j.state!=='running')return{lvl:'work',t:'Mise en route…',d:'Le serveur vidéo démarre (quelques secondes).',label:'Arrêter le mode natif',on:false,box:false};
+  const fw=j.firewall==='declined'||j.firewall==='error',extra=(j.degraded?' Démarré avec une configuration de secours (une option du serveur vidéo a été refusée).':'')+(j.crashes?' Le serveur vidéo a dû redémarrer '+j.crashes+' fois.':'');
+  return{lvl:fw||j.degraded||j.crashes?'warn':'ok',t:n?'Le mode natif reçoit '+n+' caméra'+(n>1?'s':''):'Le mode natif est prêt',
+    d:(n?'':'En attente d\'un téléphone. ')+(fw?'Pare-feu Windows : le port '+j.ports.srt+' (UDP) n\'est pas autorisé, les téléphones risquent d\'être bloqués.':'')+extra,label:'Arrêter le mode natif',on:false,box:true,live:n}}
+function natRows(j){
+  const box=$('nrows'),key=JSON.stringify((j.cameras||[]).map(c=>[c.n,c.phone,c.obs]));
+  if(box._k!==key){box._k=key;box.textContent='';
+    for(const c of j.cameras||[])for(const [who,url] of [['téléphone',c.phone],['OBS',c.obs]]){
+      const d=document.createElement('div'),nm=document.createElement('span'),code=document.createElement('code'),st=document.createElement('span'),b=document.createElement('button');
+      d.className='addr';nm.className='nm';nm.textContent='Caméra '+c.n+' · '+who;code.textContent=url;st.className='st';if(who==='OBS')st.id='nst'+c.n;
+      b.type='button';b.textContent='Copier';b.dataset.t=url;d.append(nm,code,st,b);box.append(d)}}
+  for(const c of j.cameras||[]){const e=$('nst'+c.n);if(e)e.textContent=c.live?'● reçoit'+(c.readers?' · OBS':''):''}}
+function natPaint(j){
+  const card=$('natcard');card.hidden=!j.available;if(!j.available)return;
+  const s=NATS=natSummary(j);$('nsum').className='hsum '+s.lvl;$('nsumt').textContent=s.t;$('nsumd').textContent=s.d;
+  $('nmain').textContent=s.label;$('nmain').className='btn'+(j.on?' sec2':'');$('nbox').hidden=!s.box;
+  if(s.box){natRows(j);const f=j.firewall;$('nfw').textContent=f==='ok'?'Pare-feu Windows : le port '+j.ports.srt+' (UDP) est autorisé.':f==='unavailable'?'Si les téléphones n\'arrivent pas à envoyer, autorisez le port '+j.ports.srt+' (UDP) dans le pare-feu.':''}}
+async function natLoad(){try{natPaint(await hubCall('GET',null,'/api/native'))}catch{}}
+let natArm=false;
+$('nmain').onclick=async()=>{const b=$('nmain'),want=!!(NATS&&NATS.on);
+  /* arrêter pendant qu'une caméra envoie : on demande de toucher deux fois */
+  if(!want&&NATS&&NATS.live&&!natArm){natArm=true;b.textContent='Confirmer : une caméra envoie en ce moment';setTimeout(()=>{natArm=false;if(NATS)b.textContent=NATS.label},5000);return}
+  natArm=false;b.disabled=true;
+  try{const j=await hubCall('POST',{on:want},'/api/native');if(j.ok)natPaint(j);else{$('nsumt').textContent='Impossible pour le moment';$('nsumd').textContent=j.error||'Erreur'}}
+  catch{$('nsumt').textContent='Impossible pour le moment';$('nsumd').textContent='Erreur de communication avec le PC.'}b.disabled=false};
+hubLoad();autoLoad();natLoad();setInterval(()=>{if(!$('link').hidden){hubLoad();natLoad()}},3000);
 document.addEventListener('click',()=>{try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch{}},{once:true});
 document.addEventListener('click',async e=>{
   const dx=e.target.closest&&e.target.closest('[data-dismiss]');if(dx){const b=$(dx.dataset.dismiss);DISM[b.id]=b._h;b.hidden=true;return}

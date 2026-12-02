@@ -1,6 +1,5 @@
 package africa.doanyon.churchlive;
 
-import android.Manifest;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -252,37 +251,6 @@ public class MainActivity extends BridgeActivity {
         startActivity(i);
     }
 
-    private NativeStreamer nat;
-
-    private synchronized String startNative(String json) {
-        try {
-            if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, 7102);
-                    }
-                });
-                return "perm";
-            }
-            JSONObject o = new JSONObject(json);
-            if (nat != null) nat.stop();
-            nat = new NativeStreamer(MainActivity.this, o.getString("base"), o.getString("room"), o.optString("code"), o.optString("id"),
-                    o.optInt("h", 720), o.optInt("fps", 30), o.optInt("kbps", 2500), o.optBoolean("front", false));
-            return nat.start();
-        } catch (Throwable t) {
-            return "erreur : " + t.getClass().getSimpleName();
-        }
-    }
-
-    private synchronized void stopNative() {
-        try {
-            if (nat != null) nat.stop();
-        } catch (Throwable ignored) {
-        }
-        nat = null;
-    }
-
     /* Appelés depuis la page : TPRNative.install(url), TPRNative.discover() et TPRNative.status() */
     private class Updater {
         /* Signal Wi-Fi, vitesse de liaison et batterie, affichés dans la fenêtre du PC */
@@ -391,37 +359,6 @@ public class MainActivity extends BridgeActivity {
                 if ("tpr-live".equals(o.optString("app"))) {
                     found.add(host + ":3000\t" + o.optString("name", host));
                 }
-            } catch (Throwable ignored) {
-            }
-        }
-
-        /* ===== Direct natif (sans navigateur ni WebRTC) : voir NativeStreamer et TsMuxer =====
-           nativeStart({base, room, code, id, h, fps, kbps, front}) renvoie "ok", "perm" (autorisations demandées : rappuyer) ou la raison de l'échec. */
-        @JavascriptInterface
-        public String nativeStart(String json) {
-            return startNative(json);
-        }
-
-        @JavascriptInterface
-        public void nativeStop() {
-            stopNative();
-        }
-
-        @JavascriptInterface
-        public String nativeStatus() {
-            try {
-                NativeStreamer n = nat;
-                return n == null ? "{\"on\":false}" : n.status();
-            } catch (Throwable t) {
-                return "{\"on\":false}";
-            }
-        }
-
-        @JavascriptInterface
-        public void nativeMute(boolean m) {
-            try {
-                NativeStreamer n = nat;
-                if (n != null) n.setMuted(m);
             } catch (Throwable ignored) {
             }
         }
@@ -668,7 +605,6 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
-        stopNative();
         try {
             if (installReceiver != null) unregisterReceiver(installReceiver);
         } catch (Throwable ignored) {

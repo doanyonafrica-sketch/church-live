@@ -42,19 +42,12 @@ jobs:
         with:
           node-version: 22
       - name: Installer les dépendances
-        run: |
-          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
-          for essai in 1 2 3 4 5; do
-            npm ci && break
-            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
-            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
-            sleep 30
-          done
+        run: npm ci
         working-directory: server
       - name: Serveur RTSP de test (MediaMTX) pour le test du flux vidéo des caméras IP
         working-directory: server
         run: |
-          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/mtx.tgz" https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_linux_amd64.tar.gz
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/mtx.tgz" https://github.com/bluenviron/mediamtx/releases/download/v1.21.3/mediamtx_v1.21.3_linux_amd64.tar.gz
           echo "0a2ea7eba96023631efa1bea7804823a9145b043b6646a8a05798d4ac24ed635  $RUNNER_TEMP/mtx.tgz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/mtx.tgz" -C "$RUNNER_TEMP" mediamtx
           echo "MEDIAMTX=$RUNNER_TEMP/mediamtx" >> "$GITHUB_ENV"
@@ -103,7 +96,6 @@ jobs:
           npx cap sync android
           cp patch/MainActivity.java android/app/src/main/java/africa/doanyon/churchlive/MainActivity.java
           cp patch/LiveService.java android/app/src/main/java/africa/doanyon/churchlive/LiveService.java
-          cp patch/NativeStreamer.java patch/TsMuxer.java android/app/src/main/java/africa/doanyon/churchlive/   # direct natif
           VER="${{ needs.version.outputs.v }}"; IFS=. read -r MA MI PA <<< "$VER"
           sed -i "s/versionCode 1/versionCode $((10#$MA*10000+10#$MI*100+10#$PA))/; s/versionName \"1.0\"/versionName \"$VER\"/" android/app/build.gradle
           # APK « release » (non débogable), signé ensuite avec la MÊME clé que précédemment : les mises à jour s'installent par-dessus.
@@ -141,6 +133,10 @@ jobs:
         with:
           name: church-live-apk-release
           path: apk
+      - name: Serveur vidéo du mode natif (MediaMTX) - facultatif, n'empêche jamais la publication
+        continue-on-error: true
+        shell: bash
+        run: bash desktop/get-mediamtx.sh
       - name: Build et publication
         shell: bash
         env:
@@ -163,15 +159,7 @@ jobs:
           cp apk/church-live.apk desktop/server/public/church-live.apk
           SHA=$(sha256sum apk/church-live.apk | cut -d' ' -f1)
           printf '{"version":"%s","sha256":"%s"}' "${{ needs.version.outputs.v }}" "$SHA" > desktop/server/public/apk-version.json
-          cd desktop
-          # GitHub renvoie parfois une erreur 618 sur ses téléchargements (ffmpeg) : chaque essai obtient un lien neuf
-          for essai in 1 2 3 4 5; do
-            npm install && break
-            if [ "$essai" = 5 ]; then echo "::error::Installation impossible après 5 essais."; exit 1; fi
-            echo "::warning::Installation échouée (essai $essai/5), nouvel essai dans 30 s."
-            rm -rf node_modules/ffmpeg-static || true
-            sleep 30
-          done
+          cd desktop && npm install
           npm version "${{ needs.version.outputs.v }}" --no-git-tag-version --allow-same-version
           npx electron-builder --win --publish always
   attach:

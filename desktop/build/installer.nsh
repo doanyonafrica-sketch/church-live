@@ -2,5 +2,6 @@
 !macro customInit
   nsExec::Exec 'taskkill /F /IM "TPR Live.exe" /T'
   nsExec::Exec 'taskkill /F /IM ffmpeg.exe /T'
+  nsExec::Exec 'taskkill /F /IM mediamtx.exe /T'
   Sleep 800
 !macroend

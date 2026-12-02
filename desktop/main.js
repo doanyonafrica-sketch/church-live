@@ -61,6 +61,25 @@ function firewallPort(port){
         execFile('powershell',['-NoProfile','-Command',cmd],{windowsHide:true},er=>{log('Pare-feu du relais : '+(er?'refusé ou échec ('+er.message+')':'règle ajoutée (port '+port+')'));res(er?'error':'ok')});
       }).catch(()=>res('error'))})})}
 
+/* Mode natif (essai) : autorise le port SRT (UDP) du serveur vidéo pour les téléphones du Wi-Fi. Même principe que le relais : une seule demande par port.
+   Renvoie 'ok', 'declined' ou 'error'. */
+function firewallNative(port){
+  return new Promise(res=>{
+    if(!Number.isInteger(port)||port<1024||port>65535)return res('error');
+    const flag=path.join(app.getPath('userData'),'firewall-native-'+port+'-asked');
+    execFile('netsh',['advfirewall','firewall','show','rule','name=TPRLiveNative'],{windowsHide:true},(err,out)=>{
+      if(!err&&new RegExp(':\\s*'+port+'\\s*$','m').test(out||''))return res('ok');   /* la règle existe déjà pour ce port */
+      if(fs.existsSync(flag))return res('declined');
+      try{fs.writeFileSync(flag,'1')}catch{}
+      dialog.showMessageBox(win,{type:'question',buttons:['Autoriser','Plus tard'],defaultId:0,cancelId:1,title:'Mode natif',
+        message:'Autoriser les téléphones à envoyer l\'image en mode natif ?',
+        detail:'Windows va vous demander votre accord une seule fois (port '+port+', UDP). Sans cela, le pare-feu peut bloquer l\'image des téléphones.'})
+      .then(r=>{
+        if(r.response!==0)return res('declined');
+        const cmd="Start-Process cmd -ArgumentList '/c netsh advfirewall firewall delete rule name=TPRLiveNative & netsh advfirewall firewall add rule name=TPRLiveNative dir=in action=allow protocol=UDP localport="+port+" profile=any' -Verb RunAs -WindowStyle Hidden -Wait";
+        execFile('powershell',['-NoProfile','-Command',cmd],{windowsHide:true},er=>{log('Pare-feu du mode natif : '+(er?'refusé ou échec ('+er.message+')':'règle ajoutée (port '+port+', UDP)'));res(er?'error':'ok')});
+      }).catch(()=>res('error'))})})}
+
 /* Mises à jour : jamais pendant un direct (le téléchargement prendrait de la bande passante à l'image) */
 function updates(){
   const {autoUpdater}=require('electron-updater');
@@ -93,7 +112,7 @@ function updates(){
 function start(){
   /* Empêche Windows de se mettre en veille pendant que TPR Live tourne */
   try{powerSaveBlocker.start('prevent-app-suspension')}catch(e){log('Anti-veille indisponible : '+e.message)}
-  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
+  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
   srv.on('error',e=>{log('Serveur : '+e.message);dialog.showErrorBox('TPR Live','Impossible de démarrer le serveur (port 3000 déjà utilisé ?) : '+e.message);app.quit()});
   srv.listen(PORT,'0.0.0.0',()=>{
     Menu.setApplicationMenu(null);

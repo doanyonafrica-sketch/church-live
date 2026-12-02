@@ -41,6 +41,16 @@
     ],
     "nsis": {
       "include": "build/installer.nsh"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "mediamtx",
+        "to": "mediamtx",
+        "filter": [
+          "mediamtx.exe",
+          "LICENSE"
+        ]
+      }
+    ]
   }
 }

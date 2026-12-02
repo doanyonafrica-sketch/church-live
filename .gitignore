@@ -7,3 +7,6 @@ desktop/dist/
 *.keystore
 server/auto.crt
 server/auto.key
+
+desktop/mediamtx/*.exe
+desktop/mediamtx/LICENSE

@@ -1,41 +1,196 @@
-/* Direct natif : relais du flux MPEG-TS du téléphone vers OBS (native.js), sans dépendance (http seul). */
-const http=require('http'),assert=require('assert'),{create}=require('./../native');
-const PIN='123456',logs=[];
-const nat=create({pin:PIN,log:(e,d)=>logs.push([e,d])});
-const srv=http.createServer((q,r)=>{if(!nat.handle(q,r)){r.writeHead(404);r.end()}});
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const pkts=(n,tag)=>Buffer.concat(Array.from({length:n},(_,i)=>{const b=Buffer.alloc(188,tag);b[0]=0x47;b[1]=i&255;return b}));
-const get=(path,h={})=>new Promise(res=>http.get({port,path,headers:h},r=>res(r)));
-let port;
-function post(path,h={}){const q=http.request({port,path,method:'POST',headers:{'Transfer-Encoding':'chunked',...h}});const p=new Promise(res=>{q.on('response',r=>res(r));q.on('error',()=>{})});return{q,p}}
+/* Mode natif (server/native.js) :
+   A. le module avec un FAUX MediaMTX (démarrage, redémarrage après plantage, configuration de secours, port occupé, programme absent, arrêt) ;
+   B. avec le VRAI MediaMTX (variable MEDIAMTX, installé par le workflow de tests) : la configuration générée est acceptée, le port SRT est ouvert,
+      un faux téléphone (ffmpeg) publie en SRT avec le bon code, est refusé avec un mauvais code ou sans code, et OBS (RTSP local) lit l'image ;
+   C. la route /api/native du serveur (réservée au PC), l'état conservé au redémarrage et l'arrêt du programme avec le serveur. */
+const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path'),net=require('net'),http=require('http'),dgram=require('dgram'),{spawn,spawnSync}=require('child_process');
+const native=require('../native');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const until=async(f,ms,why)=>{const t=Date.now();while(Date.now()-t<ms){const v=await f();if(v)return v;await wait(40)}throw new Error('délai dépassé : '+why)};
+const tmp=p=>fs.mkdtempSync(path.join(os.tmpdir(),p));
+const freePort=()=>new Promise(r=>{const s=net.createServer();s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p))})});
+const alive=pid=>{try{process.kill(pid,0);return true}catch{return false}};
+const getJson=(port,p)=>new Promise((res,rej)=>{http.get({host:'127.0.0.1',port,path:p},r=>{let b='';r.on('data',d=>b+=d);r.on('end',()=>{try{res({status:r.statusCode,json:JSON.parse(b)})}catch(e){res({status:r.statusCode,json:null,raw:b})}})}).on('error',rej)});
+const FAKE=path.join(__dirname,'fake-mediamtx.js');
+
 (async()=>{
-  await new Promise(r=>srv.listen(0,'127.0.0.1',r));port=srv.address().port;
-  /* Le PC lui-même (127.0.0.1) n'a pas besoin de code */
-  const v=await get('/native/main.ts');assert.equal(v.statusCode,200);assert.equal(v.headers['content-type'],'video/mp2t');
-  const got=[];v.on('data',c=>got.push(c));
-  const a=post('/native/ingest/main?w=1280&h=720&fps=30&rot=180',{'x-tpr-id':'tel1'});
-  /* 5 paquets envoyés en morceaux de tailles irrégulières : OBS ne reçoit que des paquets entiers */
-  const all=pkts(5,0xAA);for(const [s,e] of [[0,100],[100,500],[500,501],[501,940]])a.q.write(all.subarray(s,e));
-  await sleep(150);
-  const sofar=Buffer.concat(got);assert.equal(sofar.length%188,0);assert.equal(sofar.length,5*188);assert.equal(sofar[0],0x47);
-  const st=nat.status().find(x=>x.room==='main');assert(st.online&&st.viewers===1&&st.w===1280&&st.h===720&&st.fps===30&&st.rot===180);
-  /* Un second téléphone sur la même place est refusé, le direct en cours continue */
-  const b=post('/native/ingest/main',{'x-tpr-id':'tel2'});b.q.end();const rb=await b.p;assert.equal(rb.statusCode,409);
-  /* Lecteur qui arrive en cours de route : commence sur une frontière de paquet */
-  const v2=await get('/native/main.ts');const got2=[];v2.on('data',c=>got2.push(c));await sleep(30);
-  a.q.write(pkts(3,0xBB));await sleep(120);
-  const g2=Buffer.concat(got2);assert(g2.length>0&&g2.length%188===0&&g2[0]===0x47);
-  assert.equal(Buffer.concat(got).length%188,0);
-  /* Le même téléphone qui revient (coupure Wi-Fi) reprend sa place */
-  const c=post('/native/ingest/main',{'x-tpr-id':'tel1'});c.q.write(pkts(1,0xCC));await sleep(100);
-  const rc=await Promise.race([c.p,sleep(200)]);assert(rc&&rc.statusCode===200);
-  a.q.destroy();await sleep(50);assert(nat.status().find(x=>x.room==='main').online);   /* l'ancienne connexion qui tombe n'éteint pas la nouvelle */
-  c.q.end();await sleep(100);assert(!nat.status().find(x=>x.room==='main').online);
-  assert(logs.some(l=>l[0]==='native-start')&&logs.some(l=>l[0]==='native-stop'));
-  /* État pour la fenêtre du PC */
-  const s=await get('/api/native');let t='';s.on('data',d=>t+=d);await new Promise(r=>s.on('end',r));const j=JSON.parse(t);assert(j.ok&&j.pin&&Array.isArray(j.rooms));
-  /* Salle invalide */
-  const bad=await get('/native/..%2fx.ts');assert.equal(bad.statusCode,404);
-  nat.close();srv.close();srv.closeAllConnections&&srv.closeAllConnections();
-  console.log('native : OK');process.exit(0);
-})().catch(e=>{console.error(e);process.exit(1)});
+  /* ───── configuration générée ───── */
+  const c1=native.buildConfig({pin:'482916'});
+  assert(/^pass: ?/m.test(c1.replace(/^ +/gm,''))&&c1.includes("pass: '482916'"),'code d\'appairage = mot de passe de l\'utilisateur qui publie');
+  assert(/- user: tpr[\s\S]*- action: publish/.test(c1),'seul « tpr » peut publier');
+  assert(/rtmp: no\nhls: no\nwebrtc: no/.test(c1),'RTMP, HLS et WebRTC fermés (un seul chemin d\'entrée)');
+  assert(c1.includes("ips: ['127.0.0.1', '::1']")&&/- action: read[\s\S]*- action: api/.test(c1),'lecture et API réservées à ce PC');
+  assert(c1.includes('rtspAddress: 127.0.0.1:8554')&&c1.includes('srtAddress: :8890'),'RTSP local seulement, SRT ouvert au réseau');
+  assert(/paths:\n  all_others:/.test(c1),'chemins libres (cam1, cam2…) : sans eux MediaMTX refuse toute publication');
+  const c0=native.buildConfig({pin:null});
+  assert(!c0.includes('user: tpr')&&/- user: any\n  pass:\n  ips: \[\]\n  permissions:\n  - action: publish/.test(c0),'sans code : publication libre (comme le reste de TPR Live)');
+  const c2=native.buildConfig({pin:"12'34",level:1});
+  assert(c2.includes("pass: '12''34'"),'apostrophe protégée dans le YAML');
+  assert(!/apiAddress|rtpAddress|rtcpAddress|^api:/m.test(c2)&&!/action: api/.test(c2),'configuration de secours : réglages facultatifs retirés');
+  console.log('OK configuration MediaMTX générée');
+
+  /* ───── A. faux MediaMTX ───── */
+  const mk=async(extra={})=>{const ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort()};
+    return native.create({binary:process.execPath,argsPrefix:[FAKE],ports,pollMs:80,quickMs:700,dataDir:tmp('tpr-nat-'),...extra})};
+  delete process.env.FAKE_MODE;
+  let n=await mk();
+  assert.strictEqual(n.status().state,'off','arrêté par défaut');
+  await n.start('482916');
+  await until(()=>n.status().state==='running',8000,'état « prêt »');
+  assert.strictEqual(n.status().degraded,false);
+  await until(()=>n.status().paths.some(p=>p.name==='cam1'&&p.ready&&p.readers===1),4000,'caméra 1 vue par l\'API');
+  const pid1=n.pid();assert(pid1&&alive(pid1),'processus lancé');
+  await n.start('482916');assert.strictEqual(n.pid(),pid1,'même code : pas de redémarrage');
+  console.log('OK démarrage, « prêt » détecté, caméra qui envoie vue par l\'API');
+
+  /* plantage après un fonctionnement normal : redémarrage tout seul */
+  await wait(900);process.kill(pid1,'SIGKILL');
+  await until(()=>n.status().state==='starting'||n.pid()!==pid1,3000,'plantage détecté');
+  await until(()=>n.status().state==='running'&&n.pid()&&n.pid()!==pid1,8000,'redémarrage automatique');
+  assert.strictEqual(n.status().crashes,1,'un plantage compté');
+  console.log('OK plantage : redémarrage automatique');
+
+  /* nouveau code : le programme repart avec la nouvelle configuration */
+  const pid2=n.pid();await n.start('111111');
+  assert.notStrictEqual(n.pid(),pid2,'autre code : redémarrage');await until(()=>n.status().state==='running',8000,'prêt avec le nouveau code');
+  assert(!alive(pid2),'ancien processus arrêté');
+  const urls=[n.phoneUrl(2,'192.168.1.20','111111'),n.obsUrl(2),n.streamId(3,null)];
+  assert.strictEqual(urls[0],'srt://192.168.1.20:'+n.ports().srt+'?streamid=publish:cam2:tpr:111111');
+  assert.strictEqual(urls[1],'rtsp://127.0.0.1:'+n.ports().rtsp+'/cam2');assert.strictEqual(urls[2],'publish:cam3');
+  console.log('OK changement de code, adresses du téléphone et d\'OBS');
+
+  /* arrêt */
+  const pid3=n.pid();await n.stop();
+  assert.strictEqual(n.status().state,'off');assert(!alive(pid3),'processus arrêté');
+  await wait(300);assert.strictEqual(n.status().state,'off','reste arrêté (pas de redémarrage après un arrêt voulu)');
+  await new Promise(r=>{const s=net.connect(n.ports().rtsp,'127.0.0.1');s.once('error',()=>r());s.once('connect',()=>{s.destroy();assert.fail('port RTSP encore ouvert')})});
+  console.log('OK arrêt complet');
+
+  /* une version de MediaMTX qui refuse les réglages facultatifs : configuration de secours, le mode natif démarre quand même */
+  process.env.FAKE_MODE='reject-api';n=await mk();await n.start('482916');
+  await until(()=>n.status().state==='running',8000,'démarrage en configuration de secours');
+  assert.strictEqual(n.status().degraded,true,'signalé comme « de secours »');assert.deepStrictEqual(n.status().paths,[],'sans API : pas de liste de caméras');
+  await n.stop();
+  console.log('OK configuration de secours');
+
+  /* panne franche : erreur claire, pas de boucle infinie */
+  process.env.FAKE_MODE='always-fail';n=await mk();await n.start('482916');
+  await until(()=>n.status().state==='error',6000,'état « erreur »');
+  assert(/boom/.test(n.status().error),'le message du programme est repris : '+n.status().error);
+  await wait(1300);assert.strictEqual(n.status().state,'error','pas de relance en boucle');assert.strictEqual(n.status().crashes,0);
+  process.env.FAKE_MODE='busy';n=await mk();await n.start('482916');
+  await until(()=>n.status().state==='error',6000,'port occupé');
+  assert(/port/i.test(n.status().error)&&/Gestionnaire des tâches/.test(n.status().error),'port occupé expliqué : '+n.status().error);
+  assert.strictEqual(n.status().degraded,false,'port occupé : inutile d\'essayer la configuration de secours');
+  console.log('OK pannes expliquées, sans boucle');
+  delete process.env.FAKE_MODE;
+
+  /* programme absent */
+  n=native.create({binary:path.join(os.tmpdir(),'mediamtx-absent','mediamtx.exe'),dataDir:tmp('tpr-nat-')});assert.strictEqual(n.available(),false);
+  await n.start('1');assert.strictEqual(n.status().state,'missing');assert(/pas inclus/.test(n.status().error));
+  n=native.create({binary:'mediamtx-introuvable-'+Date.now(),dataDir:tmp('tpr-nat-')});assert.strictEqual(n.available(),true,'nom seul : cherché dans le PATH');
+  await n.start('1');await until(()=>n.status().state==='missing',3000,'ENOENT');assert(/introuvable/.test(n.status().error));
+  await n.start('1');await until(()=>n.status().state==='missing',3000,'réessai possible');
+  console.log('OK programme absent');
+
+  /* ───── B. vrai MediaMTX ───── */
+  if(process.env.MEDIAMTX){
+    const ports={srt:18890,rtsp:18555,api:19997,rtp:18000,rtcp:18001},PIN='654321';
+    const real=native.create({binary:process.env.MEDIAMTX,ports,pollMs:200,dataDir:tmp('tpr-nat-')});
+    await real.start(PIN);
+    await until(()=>real.status().state==='running',15000,'vrai MediaMTX prêt : '+JSON.stringify(real.status()));
+    assert.strictEqual(real.status().degraded,false,'la configuration complète est acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(real.status()));
+    const api=await getJson(ports.api,'/v3/paths/list');
+    assert.strictEqual(api.status,200,'API locale lisible sans mot de passe depuis 127.0.0.1');assert(Array.isArray(api.json&&api.json.items),'liste de chemins : '+JSON.stringify(api.json));
+    await new Promise((res,rej)=>{const u=dgram.createSocket('udp4');u.once('error',e=>{u.close();e.code==='EADDRINUSE'?res():rej(e)});u.bind(ports.srt,()=>{u.close();rej(new Error('le port SRT n\'est pas ouvert'))})});
+    console.log('OK vrai MediaMTX : configuration acceptée, API locale, port SRT ouvert');
+    const ff=spawnSync('ffmpeg',['-hide_banner','-protocols']),ffe=spawnSync('ffmpeg',['-hide_banner','-encoders']);
+    const canSrt=!ff.error&&/\bsrt\b/.test(String(ff.stdout)+String(ff.stderr))&&/libx264/.test(String(ffe.stdout));
+    if(!canSrt)console.log('(publication SRT non testée : ffmpeg sans SRT ou sans libx264)');
+    else{
+      const pub=(id,extra=[])=>spawn('ffmpeg',['-hide_banner','-loglevel','error','-re','-f','lavfi','-i','testsrc=size=640x360:rate=25','-c:v','libx264','-preset','ultrafast','-tune','zerolatency','-g','25','-pix_fmt','yuv420p','-f','mpegts','srt://127.0.0.1:'+ports.srt+'?pkt_size=1316&streamid='+id],{stdio:['ignore','ignore','pipe']});
+      const killAll=[];
+      try{
+        const good=pub(real.streamId(1,PIN));killAll.push(good);let gerr='';good.stderr.on('data',d=>gerr+=d);
+        await until(()=>real.status().paths.some(p=>p.name==='cam1'&&p.ready),15000,'caméra 1 publiée en SRT avec le bon code (ffmpeg : '+gerr+')');
+        const read=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-rtsp_transport','tcp','-i',real.obsUrl(1),'-frames:v','10','-f','null','-'],{timeout:25000});
+        assert.strictEqual(read.status,0,'OBS (RTSP local, sans mot de passe) lit l\'image : '+String(read.stderr));
+        console.log('OK vrai MediaMTX : publication SRT avec le code, lecture RTSP locale');
+        const bad=pub(real.streamId(2,'000000'));killAll.push(bad);const none=pub('publish:cam3');killAll.push(none);
+        await wait(4000);
+        assert(!real.status().paths.some(p=>(p.name==='cam2'||p.name==='cam3')&&p.ready),'mauvais code ou pas de code : publication refusée');
+        console.log('OK vrai MediaMTX : mauvais code et absence de code refusés');
+      }finally{for(const p of killAll)try{p.kill('SIGKILL')}catch{}}
+    }
+    await real.stop();
+  }else console.log('(vrai MediaMTX non testé : variable MEDIAMTX absente)');
+
+  /* ───── C. serveur : /api/native ───── */
+  let createServer;
+  try{({createServer}=require('../server'))}
+  catch(e){if(process.env.CI||e.code!=='MODULE_NOT_FOUND')throw e;console.log('(route /api/native non testée : modules du serveur absents sur ce poste)')}
+  if(createServer){
+    const dir=tmp('tpr-natsrv-'),fw=[],ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort()};
+    const mkSrv=()=>createServer({pin:'482916',dataDir:dir,journal:false,cameras:false,upnp:false,tunnel:false,firewallNative:async p=>{fw.push(p);return 'ok'},
+      nativeOpts:{binary:process.execPath,argsPrefix:[FAKE],ports,pollMs:80}});
+    const call=(port,method,p,body,hdr={})=>new Promise(r=>{const d=body===undefined?null:JSON.stringify(body);
+      const q=http.request({host:'127.0.0.1',port,path:p,method,headers:{...(d?{'Content-Type':'application/json'}:{}),...hdr}},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>{let j=null;try{j=JSON.parse(b)}catch{}r({status:x.statusCode,json:j})})});q.end(d)});
+    let srv=mkSrv();await new Promise(r=>srv.listen(0,'127.0.0.1',r));let sp=srv.address().port;
+    let r=await call(sp,'GET','/api/native');
+    assert.strictEqual(r.status,200);assert.strictEqual(r.json.on,false);assert.strictEqual(r.json.state,'off');assert.strictEqual(r.json.cameras.length,4);
+    assert.strictEqual((await call(sp,'GET','/api/native',undefined,{'Sec-Fetch-Site':'cross-site'})).status,403,'réservé au PC');
+    assert.strictEqual((await call(sp,'POST','/api/native',{on:true},{'Sec-Fetch-Site':'cross-site'})).status,403,'activation réservée au PC');
+    assert.strictEqual((await call(sp,'POST','/api/native',{on:'oui'})).status,400,'valeur invalide refusée');
+    assert(!fs.existsSync(path.join(dir,'native.json')),'rien n\'est écrit tant que le mode natif n\'est pas activé');
+    r=await call(sp,'POST','/api/native',{on:true});assert.strictEqual(r.status,200);assert.strictEqual(r.json.on,true);
+    await until(async()=>(await call(sp,'GET','/api/native')).json.state==='running',8000,'mode natif prêt');
+    r=await call(sp,'GET','/api/native');
+    assert.deepStrictEqual(fw,[ports.srt],'pare-feu demandé pour le port SRT');assert.strictEqual(r.json.firewall,'ok');
+    const c1=r.json.cameras[0],c2=r.json.cameras[1];
+    assert.strictEqual(c1.n,1);assert.strictEqual(c1.obs,'rtsp://127.0.0.1:'+ports.rtsp+'/cam1');
+    assert(/^srt:\/\/[\w.-]+:\d+\?streamid=publish:cam1:tpr:482916$/.test(c1.phone),'adresse du téléphone avec le code : '+c1.phone);
+    assert.strictEqual(c1.streamid,'publish:cam1:tpr:482916');assert.strictEqual(c2.streamid,'publish:cam2:tpr:482916');
+    await until(async()=>(await call(sp,'GET','/api/native')).json.cameras[0].live===true,4000,'caméra 1 indiquée « reçoit »');
+    assert.strictEqual((await call(sp,'GET','/api/native')).json.cameras[1].live,false);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir,'native.json'),'utf8')).on,true,'choix conservé');
+    assert((fs.statSync(path.join(dir,'native.json')).mode&0o077)===0||process.platform==='win32','fichier réservé à l\'utilisateur');
+    assert(fs.readFileSync(path.join(dir,'native','mediamtx.yml'),'utf8').includes("pass: '482916'"),'configuration écrite avec le code');
+    /* le serveur redémarre : le mode natif repart tout seul */
+    srv.shutdown();await wait(600);
+    srv=mkSrv();await new Promise(rr=>srv.listen(0,'127.0.0.1',rr));sp=srv.address().port;
+    await until(async()=>(await call(sp,'GET','/api/native')).json.state==='running',8000,'mode natif relancé avec le serveur');
+    /* arrêt demandé */
+    r=await call(sp,'POST','/api/native',{on:false});assert.strictEqual(r.json.on,false);
+    await until(async()=>(await call(sp,'GET','/api/native')).json.state==='off',6000,'mode natif arrêté');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir,'native.json'),'utf8')).on,false);
+    /* l'arrêt du serveur arrête aussi le programme */
+    await call(sp,'POST','/api/native',{on:true});await until(async()=>(await call(sp,'GET','/api/native')).json.state==='running',8000,'relancé');
+    srv.shutdown();await wait(1200);
+    await new Promise(rr=>{const s=net.connect(ports.rtsp,'127.0.0.1');s.once('error',()=>rr());s.once('connect',()=>{s.destroy();assert.fail('le programme vidéo tourne encore après l\'arrêt du serveur')})});
+    console.log('OK /api/native : réservé au PC, activation, adresses, pare-feu, état conservé, arrêt avec le serveur');
+  }
+  /* ───── D. la carte de la fenêtre du PC (control.html) ───── */
+  {
+    const vm=require('vm'),html=fs.readFileSync(path.join(__dirname,'../public/control.html'),'utf8');
+    const a=html.indexOf('function natSummary('),b=html.indexOf('function natRows(');assert(a>0&&b>a,'repère natSummary');
+    const {natSummary}=vm.runInNewContext(html.slice(a,b)+';({natSummary})');
+    const cams=live=>[1,2,3,4].map(n=>({n,live:live.includes(n),readers:0,phone:'p',obs:'o'}));
+    const base={available:true,on:true,state:'running',error:'',degraded:false,crashes:0,ports:{srt:8890,rtsp:8554},firewall:'ok',cameras:cams([])};
+    let r=natSummary({...base,on:false,state:'off'});assert(r.lvl==='off'&&r.on===true&&r.box===false&&/Activer/.test(r.label)&&/WebRTC/.test(r.d),'arrêté : proposer d\'activer, sans toucher au WebRTC');
+    r=natSummary({...base,state:'missing',error:'MediaMTX absent'});assert(r.lvl==='bad'&&/absent/.test(r.t)&&r.on===false&&!r.box);
+    r=natSummary({...base,state:'error',error:'Un port est déjà utilisé'});assert(r.lvl==='bad'&&/port est déjà utilisé/.test(r.d)&&!r.box,'l\'erreur est expliquée');
+    r=natSummary({...base,state:'starting'});assert(r.lvl==='work'&&!r.box);
+    r=natSummary(base);assert(r.lvl==='ok'&&/prêt/.test(r.t)&&/attente/.test(r.d)&&r.box===true&&r.live===0);
+    r=natSummary({...base,cameras:cams([1,3])});assert(r.lvl==='ok'&&/2 caméras/.test(r.t)&&r.live===2);
+    r=natSummary({...base,cameras:cams([2])});assert(/1 caméra\b(?!s)/.test(r.t),'singulier');
+    r=natSummary({...base,firewall:'declined'});assert(r.lvl==='warn'&&/pare-feu/i.test(r.d)&&/8890/.test(r.d),'pare-feu refusé signalé');
+    r=natSummary({...base,degraded:true});assert(r.lvl==='warn'&&/secours/.test(r.d));
+    r=natSummary({...base,crashes:2});assert(r.lvl==='warn'&&/2 fois/.test(r.d));
+    for(const id of['natcard','nsum','nsumt','nsumd','nmain','nbox','nrows','nfw'])assert(html.includes('id="'+id+'"'),'élément '+id);
+    assert(/id="natcard" hidden/.test(html),'carte cachée tant que le serveur ne dit pas que le mode natif existe');
+    assert(html.indexOf('id="hubcard"')<html.indexOf('id="natcard"')&&html.indexOf('id="autocard"')<html.indexOf('id="natcard"'),'carte placée sous Internet');
+    assert(html.includes("'/api/native'")&&html.includes('natLoad()'),'carte reliée au serveur');
+    console.log('OK carte « Mode natif » de la fenêtre du PC');
+  }
+  console.log('TOUS LES TESTS DU MODE NATIF PASSENT');process.exit(0);
+})().catch(e=>{console.error('ÉCHEC',e&&e.stack||e);process.exit(1)});

@@ -72,8 +72,6 @@ function createServer(opts={}){
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
   const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras});
-  const NAT=require('./native').create({pin:PIN,log:(e,d)=>jlog(e,d)});   /* direct natif : flux MPEG-TS du téléphone vers OBS (voir native.js) */
-  app.use((q,r,n)=>{if(!NAT.handle(q,r))n()});
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
@@ -184,6 +182,32 @@ function createServer(opts={}){
   /* Démarrage avec Windows (application Windows seulement : c'est elle qui fournit opts.autostart) */
   app.get('/api/autostart',(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;r.json({ok:true,available:!!a,on:a?!!a.get():false})});
   app.post('/api/autostart',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;if(!a)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});a.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!a.get()})});
+  /* Mode natif (essai, désactivé par défaut) : le téléphone envoie l'image de sa caméra en SRT à un petit serveur vidéo (MediaMTX) lancé ici,
+     et OBS la lit avec une « Source média ». Rien ici ne touche au WebRTC. Réservé au PC (comme le relais Internet). opts.native===false : jamais. */
+  const natMod=opts.native===false?null:require('./native');
+  const NAT=natMod?natMod.create({log:jlog,dataDir:opts.dataDir,...(opts.nativeOpts||{})}):null;
+  const natFile=opts.dataDir?path.join(opts.dataDir,'native.json'):null;
+  let natOn=false,natFw='';
+  if(NAT&&natFile)try{natOn=JSON.parse(fs.readFileSync(natFile,'utf8')).on===true}catch{}
+  const saveNat=()=>{if(!natFile)return;try{fs.mkdirSync(path.dirname(natFile),{recursive:true});fs.writeFileSync(natFile,JSON.stringify({on:natOn}),{mode:0o600})}catch{}};
+  const natGo=()=>{NAT.start(PIN);
+    if(opts.firewallNative)Promise.resolve().then(()=>opts.firewallNative(NAT.ports().srt)).then(x=>{natFw=typeof x==='string'?x:'ok'},()=>{natFw='error'})};
+  if(NAT&&natOn)natGo();
+  const natInfo=()=>{
+    if(!NAT)return{available:false,on:false,state:'off',cameras:[]};
+    const s=NAT.status(),hs=NAT.hosts(),host=hs[0]||'IP-DU-PC',by=new Map(s.paths.map(p=>[p.name,p]));
+    return{available:true,installed:NAT.available(),on:natOn,state:s.state,error:s.error,degraded:s.degraded,crashes:s.crashes,ports:s.ports,hosts:hs,pin:!!PIN,
+      firewall:opts.firewallNative?natFw:'unavailable',
+      cameras:[1,2,3,4].map(n=>{const p=by.get('cam'+n);return{n,streamid:NAT.streamId(n,PIN),phone:NAT.phoneUrl(n,host,PIN),obs:NAT.obsUrl(n),live:!!(p&&p.ready),readers:p?p.readers:0}})}};
+  app.get('/api/native',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...natInfo()})});
+  app.post('/api/native',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    if(!NAT)return r.status(501).json({ok:false,error:'Le mode natif n\'est pas disponible dans cette installation.'});
+    const on=q.body&&q.body.on;
+    if(typeof on!=='boolean')return r.status(400).json({ok:false,error:'Demande invalide.'});
+    natOn=on;saveNat();jlog('native-config',{on});
+    if(on)natGo();else NAT.stop();
+    r.json({ok:true,...natInfo()})});
   /* Espace libre du disque où TPR Live range ses données (relu au plus toutes les 30 s) */
   let disk=null,diskAt=0;
   const readDisk=()=>{if(Date.now()-diskAt<30000)return;diskAt=Date.now();try{fs.statfs(opts.dataDir||os.homedir(),(e,st)=>{if(!e&&st)disk={free:st.bavail*st.bsize,total:st.blocks*st.bsize}})}catch{}};
@@ -282,7 +306,6 @@ function createServer(opts={}){
     const fl=J.files(days,date);let i=0;const next=()=>{if(i>=fl.length)return r.end();const st=fs.createReadStream(fl[i++]);st.on('error',next);st.on('end',next);st.pipe(r,{end:false})};next()});
 
   /* Détecte les connexions mortes (Wi-Fi coupé sans fermeture propre) et garde la liaison éveillée */
-  srv.requestTimeout=0;   /* le flux du téléphone est une requête qui dure des heures : pas de limite de durée (Node 18+ coupe sinon à 5 min) */
   const hb=setInterval(()=>{for(const w of wss.clients){if(w.dead){jlog('dead',{room:w._room,role:w._role,ip:w._ip});w.terminate();continue}w.dead=true;try{w.ping()}catch{}}},10000);
   hb.unref();
   /* Fin d'un test d'aptitude : verdict calculé sur les mesures du test, gardé en mémoire (affiché dans la fenêtre du PC) et noté dans le journal */
@@ -312,11 +335,11 @@ function createServer(opts={}){
     x.w24n=trouble?(x.w24n||0)+1:0;const was=!!x.w24;x.w24=x.w24n>=3;x.w24guess=x.w24&&g24;
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
-  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{NAT.close();HUB.stop();stopOwn();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();stopOwn();if(NAT)NAT.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
-  srv.shutdown=()=>{try{UP.close().catch(()=>{})}catch{}try{TUN.stop()}catch{}try{if(cams)cams.close()}catch{}for(const w of wss.clients){try{w.terminate()}catch{}}try{srv.close()}catch{}if(srv.closeAllConnections)try{srv.closeAllConnections()}catch{}};
+  srv.shutdown=()=>{try{if(NAT)NAT.killNow()}catch{}try{UP.close().catch(()=>{})}catch{}try{TUN.stop()}catch{}try{if(cams)cams.close()}catch{}for(const w of wss.clients){try{w.terminate()}catch{}}try{srv.close()}catch{}if(srv.closeAllConnections)try{srv.closeAllConnections()}catch{}};
   wss.on('connection',(ws,req)=>{
     let room=null,role=null;ws.dead=false;ws._ip=req.socket.remoteAddress||'';const tConn=Date.now();
     ws.on('pong',()=>{ws.dead=false});

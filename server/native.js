@@ -1,57 +1,167 @@
-/* Direct natif : le téléphone (APK) envoie sa caméra et son micro en H.264 + AAC dans un flux MPEG-TS, sans navigateur ni WebRTC.
-   Le PC ne décode rien et ne ré-encode rien : il recopie les octets vers OBS (Source média, adresse http://localhost:3000/native/main.ts).
-   - POST /native/ingest/<salle>?w=&h=&fps=&rot=  : le téléphone envoie le flux (corps de requête sans fin). En-têtes : X-TPR-Code (code d'appairage), X-TPR-Id (identifiant du téléphone).
-   - GET  /native/<salle>.ts                      : OBS lit le flux (reste connecté même si le téléphone n'est pas encore là).
-   - GET  /api/native                             : état (PC seul).
-   Une salle = un téléphone ; un second téléphone est refusé (409), le même téléphone qui revient reprend sa place. */
-const {isLocalAddr,localRequestOk}=require('./security');
-const ROOM=/^[\w-]{1,32}$/,PKT=188,MAXV=8,MAXROOMS=16,STALE=6000,VIEW_BACKLOG=1<<20;
-const int=(v,max)=>{v=parseInt(v,10);return v>=0&&v<=max?v:0};
-function create({pin=null,log=()=>{}}={}){
-  const rooms=new Map(),fails=new Map();
-  const room=n=>{let r=rooms.get(n);if(!r&&rooms.size<MAXROOMS){r={n,pub:null,viewers:new Set(),rem:Buffer.alloc(0),bytes:0,t0:0,last:0,samples:[],id:'',ip:'',w:0,h:0,fps:0,rot:0};rooms.set(n,r)}return r};
-  const alive=r=>r.pub&&Date.now()-r.last<STALE;
-  function ok(q,url){   /* PC lui-même : libre ; ailleurs : code d'appairage (10 erreurs → blocage d'une minute) */
-    const ip=q.socket.remoteAddress||'';if(!pin||isLocalAddr(ip))return true;
-    const f=fails.get(ip)||{n:0,until:0};if(Date.now()<f.until)return false;
-    const c=String(q.headers['x-tpr-code']||url.searchParams.get('code')||'');
-    if(c===pin){fails.delete(ip);return true}
-    if(++f.n>=10){f.until=Date.now()+60000;f.n=0}fails.set(ip,f);if(fails.size>500)fails.clear();log('denied',{room:'native',ip,why:'code'});return false}
-  const kbps=r=>{const now=Date.now();while(r.samples.length&&now-r.samples[0][0]>4000)r.samples.shift();if(r.samples.length<2)return 0;
-    const a=r.samples[0],b=r.samples[r.samples.length-1],dt=(b[0]-a[0])/1000;return dt>0?Math.round((b[1]-a[1])*8/dt/1000):0};
-  function ingest(q,res,name,url){
-    const ip=q.socket.remoteAddress||'',id=String(q.headers['x-tpr-id']||'').slice(0,40);
-    if(!ok(q,url)){res.writeHead(403);res.end('code');return}
-    const r=room(name);if(!r){res.writeHead(503);res.end('rooms');return}
-    if(alive(r)&&r.id!==id){log('busy',{room:name,role:'native',ip});res.writeHead(409);res.end('busy');return}
-    if(r.pub){try{r.pub.destroy()}catch{}}   /* même téléphone qui revient (ou ancienne connexion morte) : il reprend sa place */
-    Object.assign(r,{pub:q,id,ip,rem:Buffer.alloc(0),bytes:0,t0:Date.now(),last:Date.now(),samples:[],w:int(url.searchParams.get('w'),8192),h:int(url.searchParams.get('h'),8192),fps:int(url.searchParams.get('fps'),240),rot:int(url.searchParams.get('rot'),359)});
-    q.socket.setNoDelay(true);q.socket.setTimeout(0);log('native-start',{room:name,ip,w:r.w,h:r.h,fps:r.fps,rot:r.rot});
-    q.on('data',c=>{
-      r.last=Date.now();r.bytes+=c.length;r.samples.push([r.last,r.bytes]);if(r.samples.length>40)r.samples.shift();
-      /* seulement des paquets entiers de 188 octets : un lecteur qui arrive en cours de route commence toujours sur une frontière de paquet */
-      const b=r.rem.length?Buffer.concat([r.rem,c]):c,n=b.length-b.length%PKT;r.rem=n<b.length?b.subarray(n):Buffer.alloc(0);
-      if(!n)return;const out=n===b.length?b:b.subarray(0,n);
-      for(const v of r.viewers){if(v.writableLength>VIEW_BACKLOG){try{v.destroy()}catch{}r.viewers.delete(v);continue}try{v.write(out)}catch{}}});
-    const end=why=>{if(r.pub!==q)return;r.pub=null;log('native-stop',{room:name,ip,sec:Math.round((Date.now()-r.t0)/1000),mb:Math.round(r.bytes/1e5)/10,why});try{res.end()}catch{}};
-    q.on('end',()=>end('fin'));q.on('close',()=>end('coupure'));q.on('error',()=>end('erreur'));
-    res.writeHead(200,{'Cache-Control':'no-store'});res.flushHeaders();}
-  function view(q,res,name,url){
-    if(!ok(q,url)){res.writeHead(403);res.end('code');return}
-    const r=room(name);if(!r||r.viewers.size>=MAXV){res.writeHead(503);res.end('busy');return}
-    res.writeHead(200,{'Content-Type':'video/mp2t','Cache-Control':'no-store','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});res.flushHeaders();   /* les en-têtes partent tout de suite : OBS reste connecté sans attendre les premières images */
-    q.socket.setNoDelay(true);q.socket.setTimeout(0);r.viewers.add(res);
-    const gone=()=>r.viewers.delete(res);res.on('close',gone);res.on('error',gone);}
-  const status=()=>[...rooms.values()].map(r=>({room:r.n,online:!!alive(r),kbps:alive(r)?kbps(r):0,sec:alive(r)?Math.round((Date.now()-r.t0)/1000):0,viewers:r.viewers.size,w:r.w,h:r.h,fps:r.fps,rot:r.rot,ip:alive(r)?r.ip:''}));
-  /* Renvoie true si la requête est traitée ici */
-  function handle(q,res){
-    if(q.url.indexOf('/native/')!==0&&q.url.indexOf('/api/native')!==0)return false;
-    let url;try{url=new URL(q.url,'http://x')}catch{res.writeHead(400);res.end();return true}
-    let m;
-    if(q.method==='POST'&&(m=/^\/native\/ingest\/([\w-]+)$/.exec(url.pathname))&&ROOM.test(m[1])){ingest(q,res,m[1],url);return true}
-    if(q.method==='GET'&&(m=/^\/native\/([\w-]+)\.ts$/.exec(url.pathname))&&ROOM.test(m[1])){view(q,res,m[1],url);return true}
-    if(q.method==='GET'&&url.pathname==='/api/native'){if(!localRequestOk(q)){res.writeHead(403);res.end();return true}res.writeHead(200,{'Content-Type':'application/json','Cache-Control':'no-store'});res.end(JSON.stringify({ok:true,pin:!!pin,rooms:status()}));return true}
-    res.writeHead(404);res.end();return true}
-  function close(){for(const r of rooms.values()){try{r.pub&&r.pub.destroy()}catch{}for(const v of r.viewers){try{v.destroy()}catch{}}r.viewers.clear()}rooms.clear()}
-  return{handle,status,close}}
-module.exports={create};
+/* Mode natif (système SECONDAIRE, essai) : le téléphone envoie l'image de sa caméra en SRT, sans navigateur ni WebRTC, à un petit serveur
+   vidéo (MediaMTX) que TPR Live lance sur le PC. OBS lit ce flux avec une « Source média » (adresse RTSP locale, comme pour les caméras IP).
+
+   Ce module ne fait RIEN tant que le mode natif n'est pas activé : le WebRTC actuel n'est jamais touché.
+   Il ne dépend que de Node (pas d'express) ; MediaMTX est un exécutable séparé (desktop/mediamtx dans l'application Windows, variable MEDIAMTX en test).
+
+   Sécurité : le téléphone publie avec un utilisateur « tpr » dont le mot de passe est le code d'appairage (sans code : n'importe qui du réseau,
+   comme le reste de TPR Live) ; la lecture et l'API ne sont acceptées que depuis le PC lui-même (127.0.0.1). */
+'use strict';
+const {spawn}=require('child_process'),fs=require('fs'),path=require('path'),net=require('net'),http=require('http'),os=require('os');
+
+const PORTS={srt:8890,rtsp:8554,api:9997,rtp:8000,rtcp:8001};
+const QUICK=4000;          /* un arrêt dans les 4 premières secondes = la configuration ou le port pose problème (pas un simple plantage) */
+const READY_MAX=15000;     /* délai maximal pour que MediaMTX ouvre son port */
+
+const q=s=>"'"+String(s).replace(/'/g,"''")+"'";   /* texte YAML entre apostrophes */
+
+/* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie).
+   level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même). */
+function buildConfig({pin,ports,level=0}={}){
+  const P={...PORTS,...ports},full=level===0;
+  const L=[
+    '# Généré par TPR Live (mode natif) : réécrit à chaque démarrage, ne pas modifier.',
+    'logLevel: info',
+    'rtmp: no','hls: no','webrtc: no',                       /* un seul chemin d'entrée (SRT) et un seul de sortie (RTSP local) */
+    'srt: yes','srtAddress: :'+P.srt,
+    'rtspAddress: 127.0.0.1:'+P.rtsp
+  ];
+  if(full)L.push('rtpAddress: 127.0.0.1:'+P.rtp,'rtcpAddress: 127.0.0.1:'+P.rtcp,'api: yes','apiAddress: 127.0.0.1:'+P.api);
+  L.push('authMethod: internal','authInternalUsers:');
+  if(pin)L.push('- user: tpr','  pass: '+q(pin),'  ips: []','  permissions:','  - action: publish');   /* envoi : seulement avec le code d'appairage */
+  else L.push('- user: any','  pass:','  ips: []','  permissions:','  - action: publish');
+  L.push('- user: any','  pass:',"  ips: ['127.0.0.1', '::1']",'  permissions:','  - action: read');       /* lecture (OBS) : seulement depuis ce PC */
+  if(full)L.push('  - action: api');
+  L.push('paths:','  all_others:');
+  return L.join('\n')+'\n';
+}
+
+const isPrivate=a=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a);
+/* Adresses du PC, celles du réseau local d'abord */
+function hosts(){
+  const out=[];
+  for(const l of Object.values(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal)out.push(i.address);
+  return out.sort((a,b)=>isPrivate(b)-isPrivate(a));
+}
+
+const instances=new Set();let exitHook=false;
+
+function create(opts={}){
+  const ports={...PORTS,...opts.ports};
+  const log=opts.log||(()=>{});
+  const binary=opts.binary||process.env.MEDIAMTX||'mediamtx';
+  const pre=opts.argsPrefix||[];            /* tests : faux MediaMTX lancé par node */
+  const pollMs=opts.pollMs||2000,quickMs=opts.quickMs||QUICK;
+  let dir=null;
+  const cfgDir=()=>{if(!dir){dir=opts.dataDir?path.join(opts.dataDir,'native'):fs.mkdtempSync(path.join(os.tmpdir(),'tpr-native-'));fs.mkdirSync(dir,{recursive:true})}return dir};
+  let st='off',err='',child=null,level=0,crashes=0,gen=0,stopping=false,startedAt=0,pinNow=null,lines=[],paths=[];
+  let tProbe=null,tRestart=null,tPoll=null;
+  const clearT=()=>{clearTimeout(tProbe);clearTimeout(tRestart);clearTimeout(tPoll);tProbe=tRestart=tPoll=null};
+  const absolute=path.isAbsolute(binary);
+  const available=()=>!absolute||fs.existsSync(binary);
+
+  function why(){
+    const last=lines.slice(-3).join(' | ');
+    if(/address already in use|already in use|only one usage/i.test(last))
+      return 'Un port est déjà utilisé sur ce PC (SRT '+ports.srt+' ou RTSP '+ports.rtsp+') : un ancien serveur vidéo tourne peut-être encore. Fermez « mediamtx » dans le Gestionnaire des tâches, puis réessayez.';
+    return 'Le serveur vidéo s\'est arrêté au démarrage'+(last?' : '+last:'.');
+  }
+
+  function poll(my){
+    if(level!==0)return;
+    const tick=()=>{
+      if(my!==gen||st!=='running')return;
+      let done=false;
+      const next=ok=>{if(done)return;done=true;if(!ok)paths=[];if(my===gen&&st==='running')tPoll=setTimeout(tick,pollMs),tPoll.unref&&tPoll.unref()};
+      const rq=http.get({host:'127.0.0.1',port:ports.api,path:'/v3/paths/list',timeout:1500},res=>{
+        let b='';res.on('data',d=>{b+=d;if(b.length>1e6)res.destroy()});
+        res.on('end',()=>{try{const j=JSON.parse(b);paths=(Array.isArray(j.items)?j.items:[]).map(x=>({name:String(x&&x.name),ready:!!(x&&x.ready),readers:Array.isArray(x&&x.readers)?x.readers.length:0}));next(true)}catch{next(false)}});
+        res.on('error',()=>next(false))});
+      rq.on('error',()=>next(false));rq.on('timeout',()=>rq.destroy());
+    };
+    tick();
+  }
+
+  /* Attend que MediaMTX ouvre son port RTSP local : c'est le signe qu'il est prêt */
+  function waitReady(my){
+    const probe=()=>{
+      if(my!==gen||st!=='starting')return;
+      const s=net.connect({host:'127.0.0.1',port:ports.rtsp});
+      s.once('connect',()=>{s.destroy();if(my===gen&&st==='starting'){st='running';log('native-running',{level});poll(my)}});
+      s.once('error',()=>{s.destroy();
+        if(my!==gen||st!=='starting')return;
+        if(Date.now()-startedAt>READY_MAX){const c=child;child=null;gen++;st='error';err='Le serveur vidéo ne répond pas.';try{c&&c.kill('SIGKILL')}catch{}return}
+        tProbe=setTimeout(probe,300);tProbe.unref&&tProbe.unref()});
+    };
+    tProbe=setTimeout(probe,300);tProbe.unref&&tProbe.unref();
+  }
+
+  function launch(pin,lv){
+    const my=++gen;stopping=false;pinNow=pin;level=lv;err='';lines=[];paths=[];clearT();
+    if(!available()){st='missing';err='Le serveur vidéo (MediaMTX) n\'est pas inclus dans cette version de TPR Live.';return}
+    let cfg;
+    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin,ports,level:lv}),{mode:0o600})}
+    catch(e){st='error';err='Configuration impossible : '+e.message;return}
+    st='starting';startedAt=Date.now();
+    let c;
+    try{c=spawn(binary,[...pre,cfg],{windowsHide:true,stdio:['ignore','pipe','pipe']})}
+    catch(e){st='error';err='Serveur vidéo : '+e.message;return}
+    child=c;
+    const feed=b=>{for(const l of String(b).split(/\r?\n/))if(l.trim()){lines.push(l.trim().slice(0,300));if(lines.length>30)lines.shift()}};
+    c.stdout.on('data',feed);c.stderr.on('data',feed);
+    c.on('error',e=>{if(my!==gen)return;child=null;clearT();
+      if(e.code==='ENOENT'){st='missing';err='Le serveur vidéo (MediaMTX) est introuvable : '+binary}else{st='error';err='Serveur vidéo : '+e.message}});
+    c.on('exit',()=>{
+      if(my!==gen)return;
+      child=null;clearT();
+      if(stopping){st='off';return}
+      const ran=Date.now()-startedAt;
+      log('native-exit',{ran,level:lv,last:lines.slice(-2).join(' | ').slice(0,300)});
+      if(ran<quickMs){
+        const busy=/address already in use|already in use|only one usage/i.test(lines.slice(-3).join(' '));
+        if(lv===0&&!busy){log('native-fallback',{});launch(pin,1);return}      /* réglages facultatifs refusés ? on réessaie en configuration de secours */
+        st='error';err=why();return}
+      crashes=ran>60000?1:crashes+1;
+      st='starting';
+      tRestart=setTimeout(()=>{if(my===gen&&!stopping)launch(pin,lv)},Math.min(10000,1000*crashes));tRestart.unref&&tRestart.unref();
+    });
+    if(!exitHook){exitHook=true;process.once('exit',()=>{for(const i of instances)i.killNow()})}
+    instances.add(api);
+    waitReady(my);
+  }
+
+  const start=pin=>{
+    pin=pin||null;
+    if(child&&(st==='starting'||st==='running')&&pin===pinNow)return Promise.resolve();
+    return stop().then(()=>{crashes=0;launch(pin,0)});
+  };
+  const stop=()=>new Promise(res=>{
+    clearT();
+    const c=child;
+    if(!c){if(st!=='off'){st='off';err=''}return res()}
+    stopping=true;
+    let done=false;const fin=()=>{if(!done){done=true;st='off';err='';paths=[];res()}};
+    c.once('exit',fin);
+    try{c.kill()}catch{}
+    const k=setTimeout(()=>{try{c.kill('SIGKILL')}catch{}},3000);k.unref&&k.unref();
+    const g=setTimeout(fin,5000);g.unref&&g.unref();
+  });
+  /* Arrêt immédiat et définitif (fermeture du serveur ou de l'application) : pas de relance, le port est libéré tout de suite */
+  const killNow=()=>{const c=child;child=null;stopping=true;gen++;clearT();st='off';err='';paths=[];try{if(c)c.kill('SIGKILL')}catch{}};
+
+  const streamId=(n,pin)=>'publish:cam'+n+(pin?':tpr:'+pin:'');
+  const api={
+    start,stop,killNow,available,
+    pid:()=>child?child.pid:0,
+    ports:()=>({...ports}),
+    binary:()=>absolute&&available()?binary:'',
+    hosts,
+    streamId,
+    phoneUrl:(n,host,pin)=>'srt://'+host+':'+ports.srt+'?streamid='+streamId(n,pin),
+    obsUrl:n=>'rtsp://127.0.0.1:'+ports.rtsp+'/cam'+n,
+    status:()=>({state:st,error:err,degraded:st!=='off'&&level>0,crashes,paths:paths.slice(),ports:{srt:ports.srt,rtsp:ports.rtsp}})
+  };
+  return api;
+}
+
+module.exports={create,buildConfig,hosts,PORTS};
