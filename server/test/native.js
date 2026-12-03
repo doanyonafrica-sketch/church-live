@@ -147,7 +147,14 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
         const dome=native.create({binary:process.env.MEDIAMTX,ports:p2,pollMs:200,logLevel:'debug',dataDir:tmp('tpr-nat-')});
         try{
           await dome.start(PIN,{srt:false,web:true,sources:[{name:'dome-test1',url:'rtsp://127.0.0.1:'+ports.rtsp+'/cam1'}]});
-          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status())+' | sortie MediaMTX : '+dome.logs().join(' // ')+' | pid '+dome.pid());
+          try{await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status())+' | sortie MediaMTX : '+dome.logs().join(' // ')+' | pid '+dome.pid())}
+          catch(e){ /* diagnostic : même configuration lancée seule 6 s, sortie lue directement */
+            await dome.stop();
+            const cfgText=native.buildConfig({pin:PIN,ports:p2,web:true,srt:false,logLevel:'debug',sources:[{name:'dome-test1',url:'rtsp://127.0.0.1:'+ports.rtsp+'/cam1'}]}),cf=path.join(tmp('tpr-diag-'),'m.yml');
+            fs.writeFileSync(cf,cfgText);
+            const d=spawnSync(process.env.MEDIAMTX,[cf],{timeout:6000,killSignal:'SIGKILL',encoding:'utf8'});
+            e.message+=' || DIAG seul 6 s : status='+d.status+' signal='+d.signal+' err='+(d.error&&d.error.code)+' stdout='+String(d.stdout).slice(0,1500)+' stderr='+String(d.stderr).slice(0,800)+' || CONFIG : '+cfgText.replace(/\n/g,' ⏎ ');
+            throw e}
           assert.strictEqual(dome.status().degraded,false,'configuration dôme + WebRTC acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(dome.status()));
           await until(()=>dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),15000,'dôme lu par MediaMTX : '+JSON.stringify(dome.status()));
           const rsp=await whep(p2.web,'dome-test1',SDP);
