@@ -22,11 +22,11 @@ const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.na
 /* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie, WebRTC local pour les dômes).
    level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même).
    srt:false = le port SRT des téléphones reste fermé (dômes seulement). web:true = WebRTC (lecture par OBS, depuis ce PC seulement). */
-function buildConfig({pin,ports,level=0,sources,web=false,srt=true}={}){
+function buildConfig({pin,ports,level=0,sources,web=false,srt=true,logLevel='info'}={}){
   const P={...PORTS,...ports},full=level===0,src=cleanSources(sources),wr=full&&!!web;
   const L=[
     '# Généré par TPR Live (mode natif) : réécrit à chaque démarrage, ne pas modifier.',
-    'logLevel: info',
+    'logLevel: '+logLevel,
     'rtmp: no','hls: no',
     ...(wr?['webrtc: yes','webrtcAddress: 127.0.0.1:'+P.web,'webrtcLocalUDPAddress: :'+P.ice,"webrtcAdditionalHosts: ['127.0.0.1']"]:['webrtc: no']),
     ...(srt?['srt: yes','srtAddress: :'+P.srt]:['srt: no']),
@@ -108,7 +108,7 @@ function create(opts={}){
     const my=++gen;stopping=false;cur=o;level=lv;err='';lines=[];paths=[];clearT();
     if(!available()){st='missing';err='Le serveur vidéo (MediaMTX) n\'est pas inclus dans cette version de TPR Live.';return}
     let cfg;
-    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt}),{mode:0o600})}
+    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt,logLevel:opts.logLevel||'info'}),{mode:0o600})}
     catch(e){st='error';err='Configuration impossible : '+e.message;return}
     st='starting';startedAt=Date.now();
     let c;
@@ -165,7 +165,7 @@ function create(opts={}){
     ports:()=>({...ports}),
     binary:()=>absolute&&available()?binary:'',
     hosts,
-    logs:()=>lines.slice(-12),
+    logs:()=>lines.slice(-25),
     streamId,
     phoneUrl:(n,host,pin)=>'srt://'+host+':'+ports.srt+'?streamid='+streamId(n,pin),
     obsUrl:n=>'rtsp://127.0.0.1:'+ports.rtsp+'/cam'+n,

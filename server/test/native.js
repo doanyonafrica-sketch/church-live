@@ -144,10 +144,10 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
         const SDP=['v=0','o=- 1 1 IN IP4 127.0.0.1','s=-','t=0 0','a=group:BUNDLE 0','m=video 9 UDP/TLS/RTP/SAVPF 96','c=IN IP4 0.0.0.0','a=rtcp:9 IN IP4 0.0.0.0','a=ice-ufrag:abcd','a=ice-pwd:abcdefghijklmnopqrstuvwx',
           'a=fingerprint:sha-256 '+fp,'a=setup:actpass','a=mid:0','a=recvonly','a=rtcp-mux','a=rtpmap:96 H264/90000','a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',''].join('\r\n');
         const whep=(port,name,body)=>new Promise((res,rej)=>{const q=http.request({host:'127.0.0.1',port,path:'/'+name+'/whep',method:'POST',headers:{'Content-Type':'application/sdp'}},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>res({status:x.statusCode,body:b}))});q.on('error',rej);q.end(body)});
-        const dome=native.create({binary:process.env.MEDIAMTX,ports:p2,pollMs:200,dataDir:tmp('tpr-nat-')});
+        const dome=native.create({binary:process.env.MEDIAMTX,ports:p2,pollMs:200,logLevel:'debug',dataDir:tmp('tpr-nat-')});
         try{
           await dome.start(PIN,{srt:false,web:true,sources:[{name:'dome-test1',url:'rtsp://127.0.0.1:'+ports.rtsp+'/cam1'}]});
-          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status())+' | sortie MediaMTX : '+dome.logs().join(' // '));
+          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status())+' | sortie MediaMTX : '+dome.logs().join(' // ')+' | pid '+dome.pid());
           assert.strictEqual(dome.status().degraded,false,'configuration dôme + WebRTC acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(dome.status()));
           await until(()=>dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),15000,'dôme lu par MediaMTX : '+JSON.stringify(dome.status()));
           const rsp=await whep(p2.web,'dome-test1',SDP);
