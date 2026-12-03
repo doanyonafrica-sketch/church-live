@@ -212,13 +212,14 @@ function createServer(opts={}){
   domeKick=()=>{if(NAT&&domeOn)natGo().catch(()=>{})};
   if(NAT&&(natOn||domeOn))natGo().catch(()=>{});
   const domeT=setInterval(()=>{if(NAT&&domeOn)natGo().catch(()=>{})},10000);domeT.unref();
+  const tally=new Map();   /* identifiant de caméra → {live, ts} : dernier signal « à l'antenne » envoyé par /dome.html */
   const natInfo=()=>{
     if(!NAT)return{available:false,on:false,dome:false,state:'off',cameras:[],domes:[]};
     const s=NAT.status(),hs=NAT.hosts(),host=hs[0]||'IP-DU-PC',by=new Map(s.paths.map(p=>[p.name,p])),port=srv.address()?srv.address().port:0;
     return{available:true,installed:NAT.available(),on:natOn,dome:domeOn,state:s.state,error:s.error,degraded:s.degraded,crashes:s.crashes,ports:s.ports,hosts:hs,pin:!!PIN,
       firewall:opts.firewallNative?natFw:'unavailable',web:s.web,
       cameras:[1,2,3,4].map(n=>{const p=by.get('cam'+n);return{n,streamid:NAT.streamId(n,PIN),phone:NAT.phoneUrl(n,host,PIN),obs:NAT.obsUrl(n),live:!!(p&&p.ready),readers:p?p.readers:0}}),
-      domes:domeList.map(x=>{const p=by.get(x.path);return{id:x.id,name:x.name,path:x.path,enc:x.enc||'',error:x.error||'',live:!!(p&&p.ready),url:'http://localhost:'+port+'/dome.html?cam='+x.id}})}};
+      domes:domeList.map(x=>{const p=by.get(x.path);return{id:x.id,name:x.name,path:x.path,enc:x.enc||'',error:x.error||'',live:!!(p&&p.ready),onair:natMod.tallyOnAir(tally.get(x.id),p?p.readers:0,!!(p&&p.ready),Date.now()),url:'http://localhost:'+port+'/dome.html?cam='+x.id}})}};
   app.get('/api/native',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...natInfo()})});
   app.post('/api/native',express.json({limit:'1kb'}),(q,r)=>{
     if(!localOnly(q,r))return;
@@ -230,6 +231,15 @@ function createServer(opts={}){
     saveNat();jlog('native-config',{on:natOn,dome:domeOn});
     natGo().catch(()=>{});
     r.json({ok:true,...natInfo()})});
+  /* Voyant « À l'antenne » : la page /dome.html (dans OBS) dit toutes les 2 s si sa source est visible à l'antenne. Réservé au PC. */
+  app.post('/api/native/tally',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    const b=q.body||{},cam=String(b.cam||'');
+    if(!/^[a-f0-9]{1,16}$/.test(cam)||!(b.live===null||typeof b.live==='boolean'))return r.status(400).json({ok:false,error:'Demande invalide.'});
+    const was=tally.get(cam);tally.set(cam,{live:b.live,ts:Date.now()});
+    if(tally.size>64)for(const k of tally.keys()){tally.delete(k);break}
+    if(!was||was.live!==b.live)jlog('tally',{cam,live:b.live});
+    r.json({ok:true})});
   /* WebRTC des dômes : la page /dome.html (dans OBS) envoie son offre ici, le PC la transmet à MediaMTX (local) et rend la réponse. Pas de CORS, un seul port. */
   app.post('/api/native/whep/:name',express.text({type:'*/*',limit:'64kb'}),(q,r)=>{
     if(!localOnly(q,r))return;

@@ -5,6 +5,17 @@
    C. la route /api/native du serveur (réservée au PC), l'état conservé au redémarrage et l'arrêt du programme avec le serveur. */
 const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path'),net=require('net'),http=require('http'),dgram=require('dgram'),{spawn,spawnSync}=require('child_process');
 const native=require('../native');
+
+/* voyant « à l'antenne » : on croit le signal récent d'OBS ; sans signal, « OBS reçoit l'image » */
+{const T=native.tallyOnAir,now=100000;
+ assert.strictEqual(T({live:true,ts:now-1000},1,true,now),true,'OBS dit : à l\'antenne');
+ assert.strictEqual(T({live:false,ts:now-1000},1,true,now),false,'OBS connecté mais pas à l\'antenne : pas de voyant');
+ assert.strictEqual(T({live:true,ts:now-9000},0,true,now),false,'signal trop vieux, plus personne ne lit : pas de voyant');
+ assert.strictEqual(T({live:false,ts:now-9000},1,true,now),true,'signal trop vieux mais OBS lit encore : repli sur « OBS reçoit »');
+ assert.strictEqual(T({live:null,ts:now-500},1,true,now),true,'OBS ne dit rien : repli sur « OBS reçoit »');
+ assert.strictEqual(T(undefined,0,true,now),false,'personne ne lit : pas de voyant');
+ assert.strictEqual(T({live:true,ts:now},1,false,now),false,'caméra sans image : jamais à l\'antenne');
+ console.log('OK voyant « à l\'antenne » (signal d\'OBS, repli, caméra sans image)')}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const until=async(f,ms,why)=>{const t=Date.now();while(Date.now()-t<ms){const v=await f();if(v)return v;await wait(40)}throw new Error('délai dépassé : '+why)};
 const tmp=p=>fs.mkdtempSync(path.join(os.tmpdir(),p));

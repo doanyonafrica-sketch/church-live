@@ -4,17 +4,36 @@
 <!-- Page pour OBS (Source Navigateur) : image d'un dôme IP en WebRTC, sans la mise en attente de la « Source média ».
      Adresse : http://localhost:3000/dome.html?cam=IDENTIFIANT (donnée par la fenêtre TPR Live, onglet Caméras PTZ). ?debug=1 affiche l'état. -->
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}video{display:block;width:100vw;height:100vh;object-fit:contain;background:#000}
-#d{position:fixed;left:8px;bottom:8px;max-width:90vw;color:#fff;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:6px;font:14px system-ui,sans-serif;display:none}</style></head>
-<body><video id="v" autoplay muted playsinline></video><div id="d" role="status"></div>
+#w{position:fixed;inset:0;z-index:5;background:linear-gradient(#103a3f,#185c5c 50%,#48a29b);transition:opacity .35s}#w.hide{opacity:0;pointer-events:none}
+#w video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.wt{position:absolute;left:0;right:0;bottom:0;padding:10vh 5vw 5vh;display:flex;flex-direction:column;align-items:center;gap:1.1vh;text-align:center;color:#fff;background:linear-gradient(transparent,rgba(2,22,26,.92) 45%)}
+.wt h1{margin:0;font:600 4.6vh/1.1 "Iowan Old Style","Palatino Linotype",Constantia,Cambria,Georgia,serif;color:#e8c47a}
+.wt h1::after{content:"";display:block;width:9vh;height:2px;margin:1.6vh auto .6vh;background:#e8c47a;opacity:.7}
+.wt b{font:500 3.2vh system-ui,sans-serif;color:#f3ecd9}
+#d{position:fixed;z-index:9;left:8px;bottom:8px;max-width:90vw;color:#fff;background:rgba(0,0,0,.6);padding:4px 8px;border-radius:6px;font:14px system-ui,sans-serif;display:none}</style></head>
+<body><video id="v" autoplay muted playsinline></video>
+<div id="w"><video id="wv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video><div class="wt"><h1>Tabernacle La Parole Révélée</h1><b id="wtt">En attente de la caméra</b></div></div><div id="d" role="status"></div>
 <script>
 const Q=new URLSearchParams(location.search),CAM=(Q.get('cam')||'').replace(/[^a-f0-9]/gi,'').slice(0,16),$=id=>document.getElementById(id);
 const v=$('v'),d=$('d');if(Q.has('debug'))d.style.display='block';
 const say=t=>{d.textContent=t};
+/* Écran d'attente (vidéo de l'aigle, comme pour les téléphones) : visible tant qu'aucune image n'avance */
+const w=$('w'),wv=$('wv'),wtt=$('wtt');let hideT=0;
+function wait(on,txt){if(txt)wtt.textContent=txt;clearTimeout(hideT);
+  if(on){w.classList.remove('hide');wv.play().catch(()=>{})}else{w.classList.add('hide');hideT=setTimeout(()=>wv.pause(),500)}}
+v.addEventListener('playing',()=>wait(false));
+/* Voyant « À l'antenne » : dans OBS, la page sait si sa source est visible à l'antenne (obsstudio.onActiveChange). On le dit au PC toutes les 2 s ;
+   null = inconnu (navigateur ordinaire, ou OBS n'a pas encore donné l'état) : le PC se contente alors de « OBS reçoit l'image ». */
+let onAir=null;
+const tally=()=>{if(!CAM)return;try{fetch('/api/native/tally',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cam:CAM,live:onAir}),keepalive:true}).catch(()=>{})}catch{}};
+try{if(window.obsstudio)window.obsstudio.onActiveChange=a=>{onAir=!!a;tally()}}catch{}
+setInterval(tally,2000);tally();
+addEventListener('pagehide',()=>{onAir=false;tally()});
 let pc=null,timer=0,lastT=-1,lastMove=Date.now();
 const closePc=()=>{try{pc&&pc.close()}catch{}pc=null};
 const retry=ms=>{clearTimeout(timer);timer=setTimeout(connect,ms)};
 async function connect(){
-  closePc();
+  closePc();wait(true,'Connexion de la caméra…');
   if(!CAM){say('Adresse incomplète : ?cam=… manquant');return}
   const mine=pc=new RTCPeerConnection({iceServers:[]});
   try{
@@ -26,7 +45,7 @@ async function connect(){
       try{e.receiver.jitterBufferTarget=0}catch{}try{e.receiver.playoutDelayHint=0}catch{}
       v.play().catch(()=>{});say('Image reçue');lastMove=Date.now()};
     mine.onconnectionstatechange=()=>{if(pc!==mine)return;say('Liaison : '+mine.connectionState);
-      if(['failed','closed','disconnected'].includes(mine.connectionState))retry(1500)};
+      if(['failed','closed','disconnected'].includes(mine.connectionState)){wait(true,'Connexion perdue : reconnexion…');retry(1500)}};
     await mine.setLocalDescription(await mine.createOffer());
     await new Promise(res=>{if(mine.iceGatheringState==='complete')return res();const t=setTimeout(res,1500);
       mine.onicegatheringstatechange=()=>{if(mine.iceGatheringState==='complete'){clearTimeout(t);res()}}});
@@ -34,12 +53,12 @@ async function connect(){
     if(!r.ok)throw new Error('serveur vidéo '+r.status);
     if(pc!==mine)return;
     await mine.setRemoteDescription({type:'answer',sdp:await r.text()});
-  }catch(e){if(pc===mine)say('Attente de la caméra… ('+(e&&e.message||e)+')');retry(2000)}
+  }catch(e){if(pc===mine){say('Attente de la caméra… ('+(e&&e.message||e)+')');wait(true,'En attente de la caméra')}retry(2000)}
 }
 /* image figée plus de 6 s alors que la liaison semble vivante : on se reconnecte */
 setInterval(()=>{
   if(!pc||pc.connectionState!=='connected'){return}
   if(v.currentTime!==lastT){lastT=v.currentTime;lastMove=Date.now()}
-  else if(Date.now()-lastMove>6000){say('Image figée : reconnexion');lastMove=Date.now();retry(100)}},2000);
+  else if(Date.now()-lastMove>6000){say('Image figée : reconnexion');wait(true,'Image interrompue : reprise en cours…');lastMove=Date.now();retry(100)}},2000);
 connect();
 </script></body></html>

@@ -271,10 +271,73 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 .hsum.ok i{background:var(--ok)}.hsum.warn i{background:var(--warn)}.hsum.warn{border-color:var(--warn)}.hsum.bad i{background:var(--live)}.hsum.bad{border-color:var(--live)}
 .hsum.work i{background:var(--gold);animation:hpulse 1.2s ease-in-out infinite}@keyframes hpulse{50%{opacity:.3}}
 #hcodebox{margin-top:12px}#hcodebox .acts,#hubcard>.acts{justify-content:flex-start;margin-top:10px}#hubmore{margin-top:14px}
+
+/* ===== Onglet PTZ : console pro (image large, commandes regroupées et fixes) ===== */
+body:has(#cam:not([hidden])){max-width:1480px}
+.cm-grid{grid-template-columns:minmax(0,1fr) 372px;gap:20px}
+@media(max-width:1020px){.cm-grid{grid-template-columns:1fr}.cm-side{position:static!important;max-height:none!important}}
+.cm-left,.cm-side{min-width:0}
+.cm-side{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;scrollbar-width:thin;padding-right:2px}
+.cm-left .panel{margin:14px 0 0}
+.cm-side .panel{padding:12px 16px;margin-bottom:10px}
+.frame{border-radius:16px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
+.ctl{display:flex;gap:14px;align-items:stretch;justify-content:center;margin:2px 0 10px}
+.ctl .joy{width:220px;height:220px;margin:0;flex:none}
+.ctl .zoom.zv{display:grid;grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:10px;width:84px;margin:0}
+.ctl .zoom.zv button{height:auto;font-size:30px;font-weight:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.ctl .zoom.zv small{font:600 11px system-ui,sans-serif;color:var(--mute);letter-spacing:.04em;text-transform:uppercase}
+.ctl .zoom.zv button.on small{color:var(--bg)}
+.stopb.big{width:100%;height:56px;font-size:18px;margin-bottom:10px;box-shadow:0 3px 12px rgba(255,90,78,.35)}
+.ptzacts2{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:stretch;margin-bottom:8px}
+.ptzacts2 .btn{height:40px;padding:0 14px}.ptzacts2 .seg button{padding:0 4px}
+.opt{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}.opt>summary{cursor:pointer;color:var(--mute);font-size:13.5px;font-weight:600;padding:4px 0}
+.opt[open]>summary{margin-bottom:6px}
+.opt .chk{margin:0 0 8px}
+.cm-left .pre{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.cm-left #cm-tour .tchips{margin-bottom:12px}
+
+/* Vidéo de l'aigle (comme sur les téléphones et dans OBS) tant que l'image de la caméra n'est pas là */
+.frame{background:linear-gradient(#103a3f,#185c5c 50%,#48a29b)}
+.waitv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:0}
+.frame img{position:relative;z-index:1;color:transparent}.frame img:not([src]){visibility:hidden}
+.frame .msg{z-index:2;align-items:flex-end;padding:0 20px 16px;background:linear-gradient(transparent 45%,rgba(2,22,26,.9));color:#f3ecd9;font:500 16px/1.4 system-ui,sans-serif}
+.frame .msg.err{color:#ffd9a0}
+.frame:has(#cm-msg[hidden]) .waitv{visibility:hidden}
+
+/* Voyant « À l'antenne » */
+.airbadge{position:absolute;top:10px;right:10px;z-index:3;background:var(--live);color:#fff;border-radius:8px;padding:5px 12px;font:700 13px system-ui,sans-serif;letter-spacing:.06em;pointer-events:none;animation:airp 1.6s ease-in-out infinite}
+@keyframes airp{50%{opacity:.72}}
+.frame.air{border-color:var(--live);box-shadow:0 0 0 3px var(--live),0 6px 22px rgba(0,0,0,.35)}
+.cm-list button.air::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--live);margin-right:8px;vertical-align:1px;box-shadow:0 0 0 3px rgba(255,90,78,.28)}
+.cm-list button.air[aria-pressed=true]::before{box-shadow:0 0 0 3px rgba(255,90,78,.45)}
+@media(prefers-reduced-motion:reduce){.airbadge{animation:none}}
 </style>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
 <div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div></header>
 
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
+<symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+<symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/><path d="M10 19v-5h4v5"/></symbol>
+<symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></symbol>
+<symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></symbol>
+<symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.5"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13.5 1M5 4v5h5M5 16a7.5 7.5 0 0 0 13.5-1M19 20v-5h-5"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+</defs></svg>
+<style>.ic{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn .ic,.stopb .ic{margin-right:.45em}.ctl .zoom.zv .ic{width:28px;height:28px}.pre .em .ic,.pre .s .ic{width:15px;height:15px;margin:0;vertical-align:-.25em}.pre .th>.ic{width:30px;height:30px;opacity:.55}
+.pre .s{color:var(--warn)}.btn.lk .ic{margin-right:.35em}</style>
 <nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
 
 <div id="live">
@@ -353,50 +416,57 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 </div>
 
 <section id="cam" hidden>
-  <div class="cm-top"><div class="cm-list" id="cm-list" role="group" aria-label="Caméras"></div><button class="btn sec2" id="cm-scan" type="button">Rechercher les caméras du réseau</button><button class="btn" id="cm-add">+ Ajouter une caméra</button></div>
+  <div class="cm-top"><div class="cm-list" id="cm-list" role="group" aria-label="Caméras"></div><button class="btn sec2" id="cm-scan" type="button"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Rechercher les caméras du réseau</button><button class="btn" id="cm-add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Ajouter une caméra</button></div>
   <div class="sec" id="cm-found" hidden><div class="sechead"><h2 id="cm-found-t">Caméras trouvées</h2><button class="btn sec2" id="cm-found-x" type="button">Fermer</button></div><p class="hint" id="cm-found-h" role="status"></p><div id="cm-found-l"></div></div>
   <div class="empty" id="cm-empty" hidden>Aucune caméra enregistrée. Touchez <b>« Rechercher les caméras du réseau »</b> : TPR Live trouve tout seul les caméras branchées sur le switch PoE. Vous pouvez aussi « Ajouter une caméra » à la main avec son adresse IP (par exemple <code class="i">192.168.1.182</code>), son nom d'utilisateur et son mot de passe.</div>
   <div id="cm-main" hidden>
     <div class="cm-grid">
-      <div>
-        <div class="frame"><img id="cm-img" alt="Image de la caméra"><span class="lockbadge" id="cm-lockbadge" hidden>🔒 MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
-        <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload">Recharger l'image</button><button class="btn sec2" id="cm-edit">Réglages</button></div>
+      <div class="cm-left">
+        <div class="frame"><video id="cm-wait" class="waitv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video><img id="cm-img" alt="Image de la caméra"><span class="airbadge" id="cm-airbadge" hidden>● À L'ANTENNE</span><span class="lockbadge" id="cm-lockbadge" hidden>🔒 MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
+        <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Recharger l'image</button><button class="btn sec2" id="cm-edit"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button></div>
         <p class="hint" id="cm-info"></p>
         <div id="cm-quick" hidden><h3 style="margin:10px 0 6px">Adresse pour OBS (copier-coller)</h3><div id="cm-quick-a"></div><p class="hint" id="cm-quick-h"></p></div>
-      </div>
-      <div>
-        <div class="panel" id="cm-ptz"><div class="phead"><h3>Orientation</h3><button class="btn sec2 sm lk" id="cm-lock" type="button" aria-pressed="false">🔒 Mode direct</button></div>
-          <div class="lockbar" id="cm-lockbar" role="status" hidden>MODE DIRECT — manette, zoom, clic sur l'image et réglages sont verrouillés. ■ STOP (ou Échap) reste actif.</div>
-          <div class="joy" id="joy" role="application" aria-label="Manette : glissez pour tourner la caméra, plus loin = plus vite">
-            <i class="ja up">▲</i><i class="ja dn">▼</i><i class="ja lf">◀</i><i class="ja rt">▶</i>
-            <div class="knob" id="joy-knob"></div>
-          </div>
-          <div class="pos" id="cm-pos" hidden></div>
-          <div class="zoom"><button data-d="0,0,-1" aria-label="Zoom arrière">Zoom −</button><button data-d="0,0,1" aria-label="Zoom avant">Zoom +</button></div>
-          <div class="ptzacts"><button class="btn sec2" id="cm-home" type="button">Départ</button><button class="stopb" id="cm-stop" type="button" aria-label="Arrêter tout mouvement">■ STOP</button></div>
-          <div class="seg" role="group" aria-label="Vitesse" id="cm-speed"><button data-s=".2">Lent</button><button data-s=".5">Normal</button><button data-s="1">Rapide</button></div>
-          <label class="chk"><input type="checkbox" id="cm-adapt" checked> Ralentir automatiquement quand on zoome</label>
-          <label class="chk"><input type="checkbox" id="cm-lockpos" checked> En mode direct, garder les positions actives</label>
-          <p class="hint">Glissez la manette : plus loin, plus vite. Cliquez sur l'image pour y recentrer la caméra ; molette ou pincement pour zoomer. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>, <span class="kbd">Échap</span> = STOP. La vitesse choisie vaut aussi pour les positions. « Mode direct » verrouille tout ce qui pourrait bouger la caméra par erreur ; pour le lever, une confirmation est demandée.</p>
-        </div>
-        <div class="panel" id="cm-pre"><div class="phead"><h3>Positions mémorisées</h3><button class="btn sec2 sm" id="cm-pedit" type="button" aria-pressed="false">Modifier</button></div>
+      
+        <div class="panel" id="cm-pre"><div class="phead"><h3>Positions mémorisées</h3><button class="btn sec2 sm" id="cm-pedit" type="button" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-edit"/></svg>Modifier</button></div>
           <div class="pre" id="cm-pres"></div>
-          <div class="cm-save"><input type="text" id="cm-pname" maxlength="40" placeholder="Nom (ex. Chaire)" aria-label="Nom de la position"><button class="btn sec2" id="cm-psave">Mémoriser ici</button></div>
+          <div class="cm-save"><input type="text" id="cm-pname" maxlength="40" placeholder="Nom (ex. Chaire)" aria-label="Nom de la position"><button class="btn sec2" id="cm-psave"><svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg>Mémoriser ici</button></div>
           <label class="chk" style="margin:8px 0 0"><input type="checkbox" id="cm-pset" checked> Mémoriser aussi la mise au point et la luminosité</label>
           <p class="hint">Placez la caméra, réglez l'image, donnez un nom, puis « Mémoriser ici » : une photo du cadrage est gardée. Un appui sur la position (ou les touches <span class="kbd">1</span> à <span class="kbd">9</span>) la rejoint en douceur ; <span class="kbd">Page ↓</span> / <span class="kbd">Page ↑</span> : suivante / précédente. ☀ = réglages de l'image mémorisés. « Modifier » : renommer, ranger, mettre à jour (📷), supprimer.</p>
         </div>
         <div class="panel" id="cm-tour"><h3>Ronde automatique</h3>
           <div class="tchips" id="cm-tsteps"></div>
-          <div class="cm-save"><label class="dw">Rester <input type="number" id="cm-tdwell" min="3" max="600" value="20" aria-label="Secondes sur chaque position"> s</label><button class="btn" id="cm-tgo" type="button">Démarrer la ronde</button></div>
+          <div class="cm-save"><label class="dw">Rester <input type="number" id="cm-tdwell" min="3" max="600" value="20" aria-label="Secondes sur chaque position"> s</label><button class="btn" id="cm-tgo" type="button"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Démarrer la ronde</button></div>
           <p class="hint" id="cm-tst"></p>
         </div>
+      </div>
+      <aside class="cm-side">
+        <div class="panel" id="cm-ptz"><div class="phead"><h3>Orientation</h3><button class="btn sec2 sm lk" id="cm-lock" type="button" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Mode direct</button></div>
+          <div class="lockbar" id="cm-lockbar" role="status" hidden>MODE DIRECT — manette, zoom, clic sur l'image et réglages sont verrouillés. ■ STOP (ou Échap) reste actif.</div>
+          <div class="ctl">
+            <div class="joy" id="joy" role="application" aria-label="Manette : glissez pour tourner la caméra, plus loin = plus vite">
+              <i class="ja up">▲</i><i class="ja dn">▼</i><i class="ja lf">◀</i><i class="ja rt">▶</i>
+              <div class="knob" id="joy-knob"></div>
+            </div>
+            <div class="zoom zv" role="group" aria-label="Zoom"><button data-d="0,0,1" aria-label="Zoom avant"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><small>Zoom</small></button><button data-d="0,0,-1" aria-label="Zoom arrière"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg><small>Zoom</small></button></div>
+          </div>
+          <div class="pos" id="cm-pos" hidden></div>
+          <button class="stopb big" id="cm-stop" type="button" aria-label="Arrêter tout mouvement"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>STOP</button>
+          <div class="ptzacts2"><button class="btn sec2" id="cm-home" type="button"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Départ</button>
+            <div class="seg" role="group" aria-label="Vitesse" id="cm-speed"><button data-s=".2">Lent</button><button data-s=".5">Normal</button><button data-s="1">Rapide</button></div></div>
+          <details class="opt"><summary>Options et aide</summary>
+            <label class="chk"><input type="checkbox" id="cm-autolock" checked> Verrouiller automatiquement quand la caméra est à l'antenne</label>
+            <label class="chk"><input type="checkbox" id="cm-adapt" checked> Ralentir automatiquement quand on zoome</label>
+            <label class="chk"><input type="checkbox" id="cm-lockpos" checked> En mode direct, garder les positions actives</label>
+            <p class="hint">Glissez la manette : plus loin, plus vite. Cliquez sur l'image pour y recentrer la caméra ; molette ou pincement pour zoomer. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>, <span class="kbd">Échap</span> = STOP. La vitesse choisie vaut aussi pour les positions. « Mode direct » verrouille tout ce qui pourrait bouger la caméra par erreur ; pour le lever, une confirmation est demandée.</p>
+          </details>
+        </div>
         <div class="panel" id="cm-imgp" hidden><h3>Image</h3>
-          <div class="zoom" id="cm-focus"><button data-f="-1" aria-label="Mise au point plus proche">Net −</button><button data-f="1" aria-label="Mise au point plus loin">Net +</button></div>
-          <button class="btn sec2 wide" id="cm-af" type="button">Mise au point automatique</button>
+          <div class="zoom" id="cm-focus"><button data-f="-1" aria-label="Mise au point plus proche"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg>Net −</button><button data-f="1" aria-label="Mise au point plus loin"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg>Net +</button></div>
+          <button class="btn sec2 wide" id="cm-af" type="button"><svg class="ic" aria-hidden="true"><use href="#i-focus"/></svg>Mise au point automatique</button>
           <div id="cm-brw" hidden><label class="dw" for="cm-br">Luminosité <b id="cm-brv"></b></label><input type="range" id="cm-br" aria-label="Luminosité"></div>
           <p class="hint" id="cm-imsg"></p>
         </div>
-      </div>
+      </aside>
     </div>
     <div class="sec" style="margin-top:12px" id="cm-dome" hidden><h2>Pour OBS sans retard (WebRTC)</h2><p>Recommandé : l'image arrive dans OBS comme celle des téléphones, sans la mise en attente de la « Source média ». Dans OBS : <b>+</b> → <b>Navigateur</b> → collez l'adresse ci-dessous, largeur 1920, hauteur 1080.</p><p class="hint" id="cm-dome-st" role="status"></p><div class="acts" style="justify-content:flex-start"><button class="btn" id="cm-dome-on" type="button">Activer le WebRTC des dômes</button></div><div id="cm-dome-addr"></div></div>
     <div class="sec" style="margin-top:12px"><h2>Adresse du flux pour OBS (secours : Source média)</h2><p>Dans OBS : <b>+</b> → <b>Source média</b> → décochez « Fichier local » → collez l'adresse. La caméra reste utilisable depuis OBS et depuis cette fenêtre en même temps.</p><div id="cm-obs"></div></div>

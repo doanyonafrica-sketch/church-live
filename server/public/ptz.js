@@ -6,11 +6,14 @@ async function api(method,url,body){
   const r=await fetch(url,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
   let d={};try{d=await r.json()}catch{}
   if(!r.ok)throw new Error(d.error||('Erreur '+r.status));return d}
+const ic=n=>{const sp=document.createElement('span');sp.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-'+n+'"/></svg>';return sp.firstChild};
+const lab=(b,n,x)=>{b.textContent='';b.append(ic(n),x)};
 const el=(t,p,txt)=>{const e=document.createElement(t);if(p)Object.assign(e,p);if(txt!=null)e.textContent=txt;return e};
 const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||'')};
 
 let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false;
 /* Mode direct (verrou, retenu même après un redémarrage), vitesse adaptée au zoom, dernière position envoyée */
+let AIR=new Set(),autoLocked=false,airOver=new Set(),autoLock=store.get('ptz-autolock')!=='0';   /* AIR : caméras à l'antenne ; autoLocked : verrou posé par le voyant (levé tout seul) ; airOver : caméras que l'opérateur a déverrouillées malgré l'antenne */
 let locked=store.get('ptz-lock')==='1',lockPos=store.get('ptz-lockpos')!=='0',adapt=store.get('ptz-adapt')!=='0',lastGoto=null;
 
 /* ── Onglets ── */
@@ -26,7 +29,7 @@ document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.cl
 async function load(){
   try{cams=await api('GET',A)}catch(e){cams=[]}
   const l=$('cm-list');l.textContent='';
-  for(const c of cams){const b=el('button',{type:'button'},c.name);b.setAttribute('aria-pressed',c.id===(cur&&cur.id));b.onclick=()=>select(c.id);l.append(b)}
+  for(const c of cams){const b=el('button',{type:'button'},c.name);b.dataset.id=c.id;b.classList.toggle('air',AIR.has(c.id));b.setAttribute('aria-pressed',c.id===(cur&&cur.id));b.onclick=()=>select(c.id);l.append(b)}
   $('cm-empty').hidden=cams.length>0;$('cm-main').hidden=!cams.length;
   if(!cams.length){cur=null;stopImg();return}
   const want=cams.find(c=>c.id===(cur&&cur.id))||cams.find(c=>c.id===store.get('ptz-cam'))||cams[0];
@@ -34,7 +37,7 @@ async function load(){
 }
 function select(id){
   const c=cams.find(x=>x.id===id);if(!c)return;
-  const same=cur&&cur.id===id;cur=c;store.set('ptz-cam',id);
+  const same=cur&&cur.id===id;cur=c;store.set('ptz-cam',id);if(typeof airApply==='function')airApply();
   for(const b of $('cm-list').children)b.setAttribute('aria-pressed',b.textContent===c.name);
   halt();if(!same||!active){start()}
   loadInfo();loadPresets();
@@ -102,6 +105,7 @@ function domeSay(j,d){
 async function domeLoad(){
   if(!cur)return;const id=cur.id,box=$('cm-dome');
   let j;try{j=await api('GET','/api/native')}catch{return}
+  airSet(j);
   if(!cur||cur.id!==id)return;
   box.hidden=!j.available;if(!j.available)return;
   const d=(j.domes||[]).find(x=>x.id===id),s=DOME=domeSay(j,d);
@@ -113,7 +117,19 @@ async function domeLoad(){
 $('cm-dome-on').onclick=async()=>{const b=$('cm-dome-on');b.disabled=true;
   try{await api('POST','/api/native',{dome:b.dataset.want==='1'})}catch(e){$('cm-dome-st').textContent=e.message}
   b.disabled=false;domeLoad()};
-setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden)domeLoad()},3000);
+setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden)domeLoad()},2000);
+
+/* ── Voyant « À l'antenne » : OBS affiche cette caméra → pastille rouge, badge, et verrouillage automatique (levé tout seul quand elle quitte l'antenne) ── */
+function airApply(){
+  for(const id of[...airOver])if(!AIR.has(id))airOver.delete(id);
+  for(const b of $('cm-list').children)b.classList.toggle('air',AIR.has(b.dataset.id));
+  const on=!!(cur&&AIR.has(cur.id));
+  $('cm-airbadge').hidden=!on;document.querySelector('#cm-main .frame').classList.toggle('air',on);
+  if(on&&autoLock&&!locked&&!airOver.has(cur.id)){setLock(true,true);autoLocked=true}
+  else if(!on&&autoLocked&&locked){autoLocked=false;setLock(false,true)}
+  paintLock()}
+function airSet(j){const n=new Set((j&&j.available?j.domes||[]:[]).filter(d=>d.onair).map(d=>d.id));
+  if(n.size!==AIR.size||[...n].some(x=>!AIR.has(x))){AIR=n;airApply()}}
 
 /* ── Orientation : manette proportionnelle, départs et arrêts progressifs, impulsions (clic, molette, pincement) ── */
 let chain=Promise.resolve(),cmdErr='',pend=0,pos=null,posFail=0;
@@ -237,32 +253,32 @@ function drawPresets(){
     const g=el('button',{type:'button',className:'g',title:p.name+(i<9?' — touche '+(i+1):'')+(sset?' — réglages mémorisés : '+sset:'')});
     w.dataset.t=p.token;g.disabled=!ptzOk||(locked&&!lockPos);
     const th=el('span',{className:'th'});
-    if(p.thumb){const im=el('img',{alt:'',loading:'lazy',src:A+'/'+cur.id+'/thumb/'+encodeURIComponent(p.token)+'?v='+p.thumb});im.onerror=()=>{im.remove();th.prepend('📷')};th.append(im)}
-    else th.append('📷');
+    if(p.thumb){const im=el('img',{alt:'',loading:'lazy',src:A+'/'+cur.id+'/thumb/'+encodeURIComponent(p.token)+'?v='+p.thumb});im.onerror=()=>{im.remove();th.prepend(ic('cam'))};th.append(im)}
+    else th.append(ic('cam'));
     if(i<9)th.append(el('span',{className:'k'},String(i+1)));
-    if(p.set)th.append(el('span',{className:'s',title:'Réglages mémorisés : '+sset},'☀'));
+    if(p.set)th.append(el('span',{className:'s',title:'Réglages mémorisés : '+sset},ic('sun')));
     g.append(th,el('span',{className:'n'},p.name));
     g.onclick=()=>gotoPreset(p);
     w.append(g);
     if(editMode){
       const em=el('div',{className:'em'});
-      const mk=(t,title,fn,dis)=>{const b=el('button',{type:'button',title,'aria-label':title},t);b.disabled=!!dis||locked;b.onclick=fn;return b};
+      const mk=(t,title,fn,dis)=>{const b=el('button',{type:'button',title,'aria-label':title});b.append(t);b.disabled=!!dis||locked;b.onclick=fn;return b};
       const swap=d=>{const a=PRES.map(x=>x.token);[a[i],a[i+d]]=[a[i+d],a[i]];act({action:'order',tokens:a})};
-      em.append(mk('✎','Renommer',()=>{const n=prompt('Nouveau nom de la position',p.name);if(n&&n.trim())act({action:'rename',token:p.token,name:n.trim()})}),
-        mk('↑','Monter',()=>swap(-1),i===0),mk('↓','Descendre',()=>swap(1),i===PRES.length-1),
-        mk('📷','Mettre à jour avec le cadrage actuel (position, photo, réglages)',()=>{if(confirm('Remplacer la position « '+p.name+' » par le cadrage actuel de la caméra ?'))resave(p)}),
-        Object.assign(mk('×','Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'x'}));
+      em.append(mk(ic('edit'),'Renommer',()=>{const n=prompt('Nouveau nom de la position',p.name);if(n&&n.trim())act({action:'rename',token:p.token,name:n.trim()})}),
+        mk(ic('up'),'Monter',()=>swap(-1),i===0),mk(ic('down'),'Descendre',()=>swap(1),i===PRES.length-1),
+        mk(ic('cam'),'Mettre à jour avec le cadrage actuel (position, photo, réglages)',()=>{if(confirm('Remplacer la position « '+p.name+' » par le cadrage actuel de la caméra ?'))resave(p)}),
+        Object.assign(mk(ic('trash'),'Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'x'}));
       w.append(em)}
     box.append(w)});
   paintActive()
 }
-$('cm-pedit').onclick=()=>{editMode=!editMode;$('cm-pedit').setAttribute('aria-pressed',editMode);$('cm-pedit').textContent=editMode?'Terminé':'Modifier';drawPresets()};
+$('cm-pedit').onclick=()=>{editMode=!editMode;$('cm-pedit').setAttribute('aria-pressed',editMode);lab($('cm-pedit'),editMode?'check':'edit',editMode?'Terminé':'Modifier');drawPresets()};
 $('cm-psave').onclick=async()=>{
   const name=$('cm-pname').value.trim();if(!name){$('cm-pname').focus();return}
   if(locked)return;halt();const b=$('cm-psave');b.disabled=true;b.textContent='Mémorisation…';
   try{await chain;draw(await api('POST',A+'/'+cur.id+'/ptz',{action:'save',name,withSet:$('cm-pset').checked}));$('cm-pname').value=''}
   catch(e){alert('Impossible de mémoriser la position : '+e.message)}
-  b.textContent='Mémoriser ici';b.disabled=!ptzOk||locked};
+  lab(b,'cam','Mémoriser ici');b.disabled=!ptzOk||locked};
 $('cm-pname').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cm-psave').click()}});
 
 /* ── Ronde automatique : visite les positions cochées, dans l'ordre de la liste ── */
@@ -274,7 +290,7 @@ function drawTour(){
     const on=TOUR.steps.includes(p.token),l=el('label',{className:on?'in':''}),c=el('input',{type:'checkbox'});c.checked=on;c.disabled=!ptzOk||locked;
     c.onchange=()=>saveTour();l.append(c,document.createTextNode(p.name));l.dataset.t=p.token;box.append(l)}
   if(document.activeElement!==$('cm-tdwell'))$('cm-tdwell').value=TOUR.dwell;
-  const n=TOUR.steps.length,b=$('cm-tgo');b.textContent=TOUR.running?'Arrêter la ronde':'Démarrer la ronde';b.className='btn'+(TOUR.running?' dng':'');
+  const n=TOUR.steps.length,b=$('cm-tgo');lab(b,TOUR.running?'stop':'play',TOUR.running?'Arrêter la ronde':'Démarrer la ronde');b.className='btn'+(TOUR.running?' dng':'');
   const nm=t=>(PRES.find(p=>p.token===t)||{}).name||'?';
   $('cm-tst').textContent=TOUR.error&&!TOUR.running?'La ronde s\'est arrêtée : '+TOUR.error:
     TOUR.running?'Ronde en cours — position « '+nm(TOUR.steps[TOUR.i])+' » ('+(TOUR.i+1)+'/'+n+'). « Arrêter » ou STOP pour reprendre la main ; un déplacement manuel l\'arrête aussi.':
@@ -320,18 +336,21 @@ function lockDisable(){
   joy.classList.add('off');
   for(const b of document.querySelectorAll('#cm-pres .g'))b.disabled=!ptzOk||!lockPos}
 function paintLock(){
-  const L=locked,b=$('cm-lock');b.setAttribute('aria-pressed',L);b.textContent=L?'🔓 Déverrouiller':'🔒 Mode direct';
+  const L=locked,b=$('cm-lock');b.setAttribute('aria-pressed',L);b.textContent='';b.append(ic(L?'unlock':'lock'),L?'Déverrouiller':'Mode direct');
   $('cm-lockbar').hidden=!L;$('cm-lockbadge').hidden=!L;$('cm-ptz').classList.toggle('locked',L);
-  $('cm-lockbar').textContent='MODE DIRECT — manette, zoom, clic sur l\'image et réglages verrouillés. '+(lockPos?'Les positions (touches 1 à 9) restent actives. ':'Les positions sont verrouillées aussi. ')+'■ STOP (ou Échap) reste actif.'}
-function setLock(on){
+  $('cm-lockbar').textContent=(cur&&AIR.has(cur.id)?'À L\'ANTENNE — ':'MODE DIRECT — ')+'manette, zoom, clic sur l\'image et réglages verrouillés. '+(lockPos?'Les positions (touches 1 à 9) restent actives. ':'Les positions sont verrouillées aussi. ')+'STOP (ou Échap) reste actif.'}
+function setLock(on,auto){
   if(on===locked)return;
-  if(!on&&!confirm('Déverrouiller les commandes de la caméra ?\nUn geste involontaire pourrait alors bouger l\'image à l\'antenne.'))return;
-  halt();locked=on;store.set('ptz-lock',on?'1':'0');
-  if(on){editMode=false;$('cm-pedit').setAttribute('aria-pressed',false);$('cm-pedit').textContent='Modifier'}
+  const air=cur&&AIR.has(cur.id);
+  if(!on&&!auto&&!confirm(air?'Cette caméra est À L\'ANTENNE.\nDéverrouiller les commandes ? Un geste involontaire serait vu en direct.':'Déverrouiller les commandes de la caméra ?\nUn geste involontaire pourrait alors bouger l\'image à l\'antenne.'))return;
+  if(!auto){autoLocked=false;if(!on&&air)airOver.add(cur.id)}
+  halt();locked=on;if(!auto)store.set('ptz-lock',on?'1':'0');
+  if(on){editMode=false;$('cm-pedit').setAttribute('aria-pressed',false);lab($('cm-pedit'),'edit','Modifier')}
   else{setPtz(ptzOk);for(const b of document.querySelectorAll('#cm-pset,#cm-imgp button,#cm-imgp input'))b.disabled=false}
   paintLock();drawPresets();drawTour();if(on)lockDisable()}
 $('cm-lock').onclick=()=>setLock(!locked);
 $('cm-adapt').checked=adapt;$('cm-adapt').onchange=()=>{adapt=$('cm-adapt').checked;store.set('ptz-adapt',adapt?'1':'0')};
+$('cm-autolock').checked=autoLock;$('cm-autolock').onchange=()=>{autoLock=$('cm-autolock').checked;store.set('ptz-autolock',autoLock?'1':'0');if(!autoLock&&autoLocked){autoLocked=false;setLock(false,true)}else airApply()};
 $('cm-lockpos').checked=lockPos;$('cm-lockpos').onchange=()=>{lockPos=$('cm-lockpos').checked;store.set('ptz-lockpos',lockPos?'1':'0');paintLock();if(locked)lockDisable()};
 paintLock();if(locked){$('cm-pedit').disabled=true}
 
@@ -396,5 +415,10 @@ sb.onclick=async()=>{
   sb.disabled=true;sb.textContent='Recherche en cours… (jusqu\'à 12 s)';fd.hidden=false;fl.textContent='';ft.textContent='Recherche…';fh.textContent='TPR Live interroge le réseau des caméras. Ne débranchez rien.';
   try{foundShow(await api('POST',A+'/discover'))}
   catch(e){ft.textContent='Recherche impossible';fh.textContent=e.message}
-  sb.disabled=false;sb.textContent='Rechercher les caméras du réseau'};
+  sb.disabled=false;lab(sb,'search','Rechercher les caméras du réseau')};
 })();
+
+/* Vidéo de l'aigle : jouée seulement tant que le message d'attente est affiché (économise le processeur du PC une fois l'image là) */
+(()=>{const g=i=>document.getElementById(i),m=g('cm-msg'),w=g('cm-wait');if(!m||!w)return;
+  const sync=()=>{if(m.hidden)w.pause();else w.play().catch(()=>{})};
+  new MutationObserver(sync).observe(m,{attributes:true,attributeFilter:['hidden']});sync()})();

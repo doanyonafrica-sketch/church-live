@@ -175,4 +175,10 @@ function create(opts={}){
   return api;
 }
 
-module.exports={create,buildConfig,cleanSources,hosts,PORTS};
+/* « À l'antenne » d'un dôme. La page /dome.html (dans OBS) envoie toutes les 2 s si sa source est visible à l'antenne (live : true/false) ou null si OBS ne le dit pas.
+   Information récente (moins de 6 s) : on la croit. Sinon, ou si elle est inconnue : on se contente de « quelqu'un lit l'image » (OBS connecté). */
+function tallyOnAir(t,readers,ready,now,ttl){
+  if(!ready)return false;
+  if(t&&typeof t.live==='boolean'&&now-t.ts<=(ttl||6000))return t.live;
+  return readers>0}
+module.exports={create,buildConfig,cleanSources,hosts,PORTS,tallyOnAir};
