@@ -154,6 +154,9 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
             fs.writeFileSync(cf,cfgText);
             const d=spawnSync(process.env.MEDIAMTX,[cf],{timeout:6000,killSignal:'SIGKILL',encoding:'utf8'});
             e.message+=' || DIAG seul 6 s : status='+d.status+' signal='+d.signal+' err='+(d.error&&d.error.code)+' stdout='+String(d.stdout).slice(0,1500)+' stderr='+String(d.stderr).slice(0,800)+' || CONFIG : '+cfgText.replace(/\n/g,' ⏎ ');
+            const sh=c=>{const r=spawnSync('sh',['-c',c],{encoding:'utf8',timeout:8000});return String(r.stdout||'')+String(r.stderr||'')};
+            const tgz=path.join(path.dirname(process.env.MEDIAMTX),'mtx.tgz');
+            e.message+=' || QUI TIENT 8892 : '+sh('ss -ltnup 2>&1 | grep -E "8892|8890|8889|8189" ; echo ---; pgrep -a mediamtx')+' || REGLAGE 8892 (config par défaut) : '+sh('tar -xzOf '+tgz+' mediamtx.yml 2>&1 | grep -n -B4 -A1 8892')+' || ENV : '+sh('echo $MTX_; env | grep -i "^MTX_"');
             throw e}
           assert.strictEqual(dome.status().degraded,false,'configuration dôme + WebRTC acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(dome.status()));
           await until(()=>dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),15000,'dôme lu par MediaMTX : '+JSON.stringify(dome.status()));
