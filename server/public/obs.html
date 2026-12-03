@@ -23,11 +23,16 @@
 .wt b{font-size:3.2vh;font-weight:500;color:#f3ecd9;text-shadow:none}
 .wt span{color:#cfe6e2}
 #msg{background:rgba(176,46,40,.94);border-top:2px solid #ffb3ac}
+
+/* Écran d'attente : vidéo dimensionnée par attente-fill.js, bords prolongés sur un canvas derrière (pas de bandes noires) */
+#w canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#w video{position:absolute;inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:auto;height:auto;max-width:100%;max-height:100%;object-fit:fill;background:transparent}
 </style>
 <video id="v" autoplay playsinline></video>
-<div id="w"><video id="wv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video>
+<div id="w"><canvas id="wc" aria-hidden="true"></canvas><video id="wv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video>
   <div class="wt"><h1>Tabernacle La Parole Révélée</h1><b id="wtt">En attente de la caméra</b><span id="wtd"></span><i class="bar"></i><small id="wts"></small></div></div>
 <div id="dbg"></div><div id="msg"></div>
+<script src="attente-fill.js"></script>
 <script>
 const P=new URLSearchParams(location.search),room=P.get('room')||'main';
 /* Tampon anti-saccades (ms). 0 = latence minimale mais l'image saccade au moindre aléa du Wi-Fi.

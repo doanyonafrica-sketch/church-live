@@ -274,16 +274,18 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 
 /* ===== Onglet PTZ : console pro (image large, commandes regroupées et fixes) ===== */
 body:has(#cam:not([hidden])){max-width:1480px}
-.cm-grid{grid-template-columns:minmax(0,1fr) 372px;gap:20px}
-@media(max-width:1020px){.cm-grid{grid-template-columns:1fr}.cm-side{position:static!important;max-height:none!important}}
+.cm-grid{grid-template-columns:minmax(0,1fr) clamp(300px,34vw,372px);gap:20px}
+/* Fenêtre étroite : on garde la console à droite aussi longtemps que possible ; en dessous de 720 px, tout passe en une colonne mais l'orientation reste juste sous l'image */
+@media(max-width:720px){.cm-grid{grid-template-columns:1fr;gap:0}.cm-left,.cm-side{display:contents}.cm-side{position:static}
+  #cm-ptz{order:1;margin:14px 0 0}#cm-pre{order:2}#cm-tour{order:3}#cm-imgp{order:4;margin:14px 0 0}}
 .cm-left,.cm-side{min-width:0}
 .cm-side{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;scrollbar-width:thin;padding-right:2px}
 .cm-left .panel{margin:14px 0 0}
 .cm-side .panel{padding:12px 16px;margin-bottom:10px}
 .frame{border-radius:16px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
 .ctl{display:flex;gap:14px;align-items:stretch;justify-content:center;margin:2px 0 10px}
-.ctl .joy{width:220px;height:220px;margin:0;flex:none}
-.ctl .zoom.zv{display:grid;grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:10px;width:84px;margin:0}
+.ctl .joy{width:auto;height:auto;aspect-ratio:1/1;flex:1 1 0;min-width:0;max-width:220px;margin:0}
+.ctl .zoom.zv{display:grid;grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:10px;width:78px;flex:none;margin:0}
 .ctl .zoom.zv button{height:auto;font-size:30px;font-weight:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .ctl .zoom.zv small{font:600 11px system-ui,sans-serif;color:var(--mute);letter-spacing:.04em;text-transform:uppercase}
 .ctl .zoom.zv button.on small{color:var(--bg)}
@@ -293,6 +295,8 @@ body:has(#cam:not([hidden])){max-width:1480px}
 .opt{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}.opt>summary{cursor:pointer;color:var(--mute);font-size:13.5px;font-weight:600;padding:4px 0}
 .opt[open]>summary{margin-bottom:6px}
 .opt .chk{margin:0 0 8px}
+/* Fenêtre peu haute : console plus compacte pour tout voir sans défiler */
+@media(max-height:860px){.ctl .joy{max-width:176px}.stopb.big{height:48px;margin-bottom:8px}.cm-side .panel{padding:10px 14px}.ptzacts2 .btn{height:36px}}
 .cm-left .pre{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
 .cm-left #cm-tour .tchips{margin-bottom:12px}
 
