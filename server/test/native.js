@@ -147,7 +147,7 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
         const dome=native.create({binary:process.env.MEDIAMTX,ports:p2,pollMs:200,dataDir:tmp('tpr-nat-')});
         try{
           await dome.start(PIN,{srt:false,web:true,sources:[{name:'dome-test1',url:'rtsp://127.0.0.1:'+ports.rtsp+'/cam1'}]});
-          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status()));
+          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status())+' | sortie MediaMTX : '+dome.logs().join(' // '));
           assert.strictEqual(dome.status().degraded,false,'configuration dôme + WebRTC acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(dome.status()));
           await until(()=>dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),15000,'dôme lu par MediaMTX : '+JSON.stringify(dome.status()));
           const rsp=await whep(p2.web,'dome-test1',SDP);

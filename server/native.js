@@ -165,6 +165,7 @@ function create(opts={}){
     ports:()=>({...ports}),
     binary:()=>absolute&&available()?binary:'',
     hosts,
+    logs:()=>lines.slice(-12),
     streamId,
     phoneUrl:(n,host,pin)=>'srt://'+host+':'+ports.srt+'?streamid='+streamId(n,pin),
     obsUrl:n=>'rtsp://127.0.0.1:'+ports.rtsp+'/cam'+n,
