@@ -30,6 +30,7 @@ function buildConfig({pin,ports,level=0,sources,web=false,srt=true,logLevel='inf
     'rtmp: no','hls: no',
     ...(wr?['webrtc: yes','webrtcAddress: 127.0.0.1:'+P.web,'webrtcLocalUDPAddress: :'+P.ice,"webrtcAdditionalHosts: ['127.0.0.1']"]:['webrtc: no']),
     ...(srt?['srt: yes','srtAddress: :'+P.srt]:['srt: no']),
+    ...(level===0?['moq: no']:[]),     /* MoQ (v1.21+) est actif par défaut et ouvre le port 8892 sur toutes les interfaces : inutile ici, et il bloquait un 2e MediaMTX */
     'rtspAddress: 127.0.0.1:'+P.rtsp
   ];
   if(full)L.push('rtpAddress: 127.0.0.1:'+P.rtp,'rtcpAddress: 127.0.0.1:'+P.rtcp,'api: yes','apiAddress: 127.0.0.1:'+P.api);
