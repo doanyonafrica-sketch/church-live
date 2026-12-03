@@ -76,7 +76,7 @@ async function open(cam){
   try{const x=await call(c,dev,'<tds:GetDeviceInformation/>');info={manufacturer:tag(x,'Manufacturer'),model:tag(x,'Model'),firmware:tag(x,'FirmwareVersion')}}catch{}
   const px=await call(c,media,'<trt:GetProfiles/>');
   const profiles=all(px,'Profiles').map(p=>{const w=+tag(tag(p.body,'Resolution')||'','Width')||0,h=+tag(tag(p.body,'Resolution')||'','Height')||0;
-    return{token:attr(p.attrs,'token'),name:tag(p.body,'Name')||attr(p.attrs,'token'),w,h,ptz:/PTZConfiguration/.test(p.body)}}).filter(p=>p.token);
+    return{token:attr(p.attrs,'token'),name:tag(p.body,'Name')||attr(p.attrs,'token'),w,h,ptz:/PTZConfiguration/.test(p.body),enc:String(tag(tag(p.body,'VideoEncoderConfiguration')||'','Encoding')||'').toUpperCase()}}).filter(p=>p.token);
   if(!profiles.length)throw new OnvifError('La caméra n\'a renvoyé aucun profil vidéo.');
   const byRes=[...profiles].sort((a,b)=>b.w*b.h-a.w*a.h);
   const main=byRes[0],sub=byRes.find(p=>p.w*p.h>0&&p.w*p.h<main.w*main.h&&p.w>=320)||main;
@@ -84,7 +84,7 @@ async function open(cam){
     return fixHost(unesc(tag(tag(x,'MediaUri')||x,'Uri')||''),c.host)||null}catch{return null}};
   const [rtspMain,rtspSub]=await Promise.all([uri(main),sub===main?null:uri(sub)]);
   const ptzProfile=profiles.find(p=>p.ptz)||main;
-  return{c,media,ptz,info,profiles,main,sub,rtspMain,rtspSub:rtspSub||rtspMain,ptzToken:ptzProfile.token,canPtz:!!ptz&&profiles.some(p=>p.ptz)};
+  return{c,media,ptz,info,profiles,main,sub,enc:main.enc,rtspMain,rtspSub:rtspSub||rtspMain,ptzToken:ptzProfile.token,canPtz:!!ptz&&profiles.some(p=>p.ptz)};
 }
 const withAuth=(u,user,pass)=>{if(!u)return null;try{const x=new URL(u);if(user){x.username=user;x.password=pass||''}return x.toString()}catch{return u}};
 
@@ -150,6 +150,7 @@ function mount(app,express,opts={}){
   const db=store(opts.dataDir||process.env.TPR_DATA||path.join(os.homedir(),'.tpr-live'),opts.cipher);
   const streams=new Streams(),sessions=new Map(),stops=new Map();
   process.once('exit',()=>streams.killAll());   /* filet de sécurité : ffmpeg ne survit jamais à l'application */
+  const changed=()=>{try{opts.onChange&&opts.onChange()}catch{}};   /* le serveur relit la liste des dômes pour le WebRTC */
   const bad=(r,code,msg)=>r.status(code).json({error:msg});
   const ok=(r,o={})=>r.json({ok:true,...o});
   const guard=(q,r,n)=>isLocalReq(q)&&localRequestOk(q)?n():bad(r,403,'Réservé au PC qui exécute TPR Live.');
@@ -170,11 +171,11 @@ function mount(app,express,opts={}){
   app.get(A,(q,r)=>r.json(db.list().map(pub)));
   app.post(A,J,wrap(async(q,r)=>{const f=fields(q.body||{});if(f.error)return bad(r,400,f.error);
     if(db.list().length>=16)return bad(r,400,'16 caméras au maximum.');
-    const c={id:crypto.randomBytes(5).toString('hex'),...f.v};db.add(c);ok(r,{camera:pub(c)})}));
+    const c={id:crypto.randomBytes(5).toString('hex'),...f.v};db.add(c);changed();ok(r,{camera:pub(c)})}));
   app.put(A+'/:id',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
-    Object.assign(c,f.v);db.save();sessions.delete(c.id);streams.kill(c.id);ok(r,{camera:pub(c)})}));
-  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;streams.kill(c.id);sessions.delete(c.id);db.del(c.id);ok(r)}));
+    Object.assign(c,f.v);db.save();sessions.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
+  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;streams.kill(c.id);sessions.delete(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
   app.post(A+'/probe',J,wrap(async(q,r)=>{const b=q.body||{},f=fields(b);if(f.error)return bad(r,400,f.error);
@@ -195,7 +196,7 @@ function mount(app,express,opts={}){
     const d=await scanning;
     ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
   app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const s=await sess(c);
-    ok(r,{info:s.info,ptz:s.canPtz,resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
+    ok(r,{info:s.info,ptz:s.canPtz,enc:s.enc||'',resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{
     const c=db.get(q.params.id);if(!c)return bad(r,404,'Caméra inconnue.');
     let url=c.rtsp;
@@ -221,6 +222,16 @@ function mount(app,express,opts={}){
       case'save':{const t=await PTZ.save(s,String(b.name||'').slice(0,40),b.token&&String(b.token));return ok(r,{token:t,presets:await PTZ.presets(s)})}
       case'remove':await PTZ.remove(s,String(b.token));return ok(r,{presets:await PTZ.presets(s)});
     }bad(r,400,'Action inconnue.')}));
-  return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t)}};
+  /* Dômes pour le WebRTC (MediaMTX lit le flux de qualité maximale, OBS reçoit du WebRTC). Une caméra injoignable est listée avec son erreur. */
+  async function sources(){
+    return Promise.all(db.list().map(async c=>{
+      const o={id:c.id,name:c.name,path:'dome-'+c.id,url:null,enc:'',error:''};
+      try{
+        if(c.rtsp){o.url=withAuth(c.rtsp,c.user,c.pass)}
+        else{const s=await sess(c);o.url=withAuth(s.rtspMain,c.user,c.pass);o.enc=s.enc||''}
+        if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
+      }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
+      return o}))}
+  return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t)},sources};
 }
 module.exports={mount,open,PTZ,isLan,store};

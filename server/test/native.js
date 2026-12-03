@@ -27,10 +27,18 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   const c2=native.buildConfig({pin:"12'34",level:1});
   assert(c2.includes("pass: '12''34'"),'apostrophe protégée dans le YAML');
   assert(!/apiAddress|rtpAddress|rtcpAddress|^api:/m.test(c2)&&!/action: api/.test(c2),'configuration de secours : réglages facultatifs retirés');
+  const cd=native.buildConfig({pin:'1',web:true,srt:false,sources:[
+    {name:'dome-aa11',url:"rtsp://u:p'w@192.168.1.5/s"},{name:'Dome:Evil',url:'rtsp://x/y'},{name:'dome-bb',url:'http://pas-rtsp/y'},{name:'dome-cc',url:'rtsp://x/y\n  - evil'}]});
+  assert(cd.includes('webrtc: yes\nwebrtcAddress: 127.0.0.1:8889')&&cd.includes('webrtcLocalUDPAddress: :8189')&&cd.includes("webrtcAdditionalHosts: ['127.0.0.1']"),'WebRTC ouvert seulement pour ce PC (signalisation)');
+  assert(cd.includes('srt: no')&&!cd.includes('srtAddress'),'port SRT des téléphones fermé quand seuls les dômes sont demandés');
+  assert(cd.includes("  dome-aa11:\n    source: 'rtsp://u:p''w@192.168.1.5/s'\n    sourceOnDemand: no\n    rtspTransport: tcp\n  all_others:"),'dôme lu en permanence, en TCP, apostrophe protégée');
+  assert(!/Evil|dome-bb|dome-cc|evil/.test(cd),'noms et adresses douteux écartés (aucune injection dans le YAML)');
+  const cd1=native.buildConfig({pin:'1',web:true,level:1,sources:[{name:'dome-aa11',url:'rtsp://192.168.1.5/s'}]});
+  assert(cd1.includes("    source: 'rtsp://192.168.1.5/s'")&&!/sourceOnDemand|rtspTransport|webrtc: yes/.test(cd1),'configuration de secours : le dôme reste lu, réglages facultatifs retirés');
   console.log('OK configuration MediaMTX générée');
 
   /* ───── A. faux MediaMTX ───── */
-  const mk=async(extra={})=>{const ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort()};
+  const mk=async(extra={})=>{const ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort(),web:await freePort(),ice:await freePort()};
     return native.create({binary:process.execPath,argsPrefix:[FAKE],ports,pollMs:80,quickMs:700,dataDir:tmp('tpr-nat-'),...extra})};
   delete process.env.FAKE_MODE;
   let n=await mk();
@@ -58,6 +66,17 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   assert.strictEqual(urls[0],'srt://192.168.1.20:'+n.ports().srt+'?streamid=publish:cam2:tpr:111111');
   assert.strictEqual(urls[1],'rtsp://127.0.0.1:'+n.ports().rtsp+'/cam2');assert.strictEqual(urls[2],'publish:cam3');
   console.log('OK changement de code, adresses du téléphone et d\'OBS');
+
+  /* dômes : lus par MediaMTX, proposés en WebRTC ; le port SRT reste fermé */
+  const DS=[{name:'dome-aa11bb22cc',url:'rtsp://admin:pw@192.168.1.50:554/s1'}];
+  const pid4=n.pid();await n.start('111111',{srt:false,web:true,sources:DS});
+  assert.notStrictEqual(n.pid(),pid4,'autre demande : redémarrage');
+  await until(()=>n.status().state==='running'&&n.status().web===true,8000,'prêt avec WebRTC');
+  await until(()=>n.status().paths.some(p=>p.name==='dome-aa11bb22cc'&&p.ready),4000,'dôme vu par l\'API');
+  const pid5=n.pid();await n.start('111111',{srt:false,web:true,sources:DS});assert.strictEqual(n.pid(),pid5,'même demande : pas de redémarrage');
+  await n.start('111111',{srt:false,web:true,sources:[]});await until(()=>n.status().state==='running'&&n.pid()!==pid5,8000,'dôme retiré : redémarrage');
+  assert.deepStrictEqual(native.cleanSources([{name:'dome-x',url:'rtsp://10.0.0.9/b'},{name:'X y',url:'rtsp://10.0.0.9/b'},null,{name:'dome-y',url:'ftp://a'}]),[{name:'dome-x',url:'rtsp://10.0.0.9/b'}]);
+  console.log('OK dômes : sources, WebRTC local, redémarrage seulement si la demande change');
 
   /* arrêt */
   const pid3=n.pid();await n.stop();
@@ -120,6 +139,22 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
         await wait(4000);
         assert(!real.status().paths.some(p=>(p.name==='cam2'||p.name==='cam3')&&p.ready),'mauvais code ou pas de code : publication refusée');
         console.log('OK vrai MediaMTX : mauvais code et absence de code refusés');
+        /* dôme : une 2e instance lit cam1 (RTSP local de la 1re) comme un dôme et la propose en WebRTC (WHEP) ; offre H.264 écrite à la main */
+        const p2={srt:28890,rtsp:28554,api:29997,rtp:28000,rtcp:28001,web:28889,ice:28189},fp=Array.from({length:32},(_,i)=>(i*7%256).toString(16).padStart(2,'0').toUpperCase()).join(':');
+        const SDP=['v=0','o=- 1 1 IN IP4 127.0.0.1','s=-','t=0 0','a=group:BUNDLE 0','m=video 9 UDP/TLS/RTP/SAVPF 96','c=IN IP4 0.0.0.0','a=rtcp:9 IN IP4 0.0.0.0','a=ice-ufrag:abcd','a=ice-pwd:abcdefghijklmnopqrstuvwx',
+          'a=fingerprint:sha-256 '+fp,'a=setup:actpass','a=mid:0','a=recvonly','a=rtcp-mux','a=rtpmap:96 H264/90000','a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e01f',''].join('\r\n');
+        const whep=(port,name,body)=>new Promise((res,rej)=>{const q=http.request({host:'127.0.0.1',port,path:'/'+name+'/whep',method:'POST',headers:{'Content-Type':'application/sdp'}},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>res({status:x.statusCode,body:b}))});q.on('error',rej);q.end(body)});
+        const dome=native.create({binary:process.env.MEDIAMTX,ports:p2,pollMs:200,dataDir:tmp('tpr-nat-')});
+        try{
+          await dome.start(PIN,{srt:false,web:true,sources:[{name:'dome-test1',url:'rtsp://127.0.0.1:'+ports.rtsp+'/cam1'}]});
+          await until(()=>dome.status().state==='running',15000,'2e MediaMTX prêt : '+JSON.stringify(dome.status()));
+          assert.strictEqual(dome.status().degraded,false,'configuration dôme + WebRTC acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(dome.status()));
+          await until(()=>dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),15000,'dôme lu par MediaMTX : '+JSON.stringify(dome.status()));
+          const rsp=await whep(p2.web,'dome-test1',SDP);
+          assert.strictEqual(rsp.status,201,'WHEP : '+rsp.status+' '+rsp.body.slice(0,200));
+          assert(/m=video/.test(rsp.body)&&/H264/i.test(rsp.body),'réponse WebRTC avec image H.264 : '+rsp.body.slice(0,300));
+          console.log('OK vrai MediaMTX : dôme lu en RTSP puis proposé en WebRTC (réponse WHEP)');
+        }finally{await dome.stop()}
       }finally{for(const p of killAll)try{p.kill('SIGKILL')}catch{}}
     }
     await real.stop();
@@ -130,8 +165,9 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   try{({createServer}=require('../server'))}
   catch(e){if(process.env.CI||e.code!=='MODULE_NOT_FOUND')throw e;console.log('(route /api/native non testée : modules du serveur absents sur ce poste)')}
   if(createServer){
-    const dir=tmp('tpr-natsrv-'),fw=[],ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort()};
-    const mkSrv=()=>createServer({pin:'482916',dataDir:dir,journal:false,cameras:false,upnp:false,tunnel:false,firewallNative:async p=>{fw.push(p);return 'ok'},
+    const dir=tmp('tpr-natsrv-'),fw=[],ports={srt:await freePort(),rtsp:await freePort(),api:await freePort(),rtp:await freePort(),rtcp:await freePort(),web:await freePort(),ice:await freePort()};
+    const DOMES=[{id:'aa11bb22cc',name:'Chaire',path:'dome-aa11bb22cc',url:'rtsp://admin:pw@192.168.1.50:554/s1',enc:'H264',error:''},{id:'bb22cc33dd',name:'Fond',path:'dome-bb22cc33dd',url:null,enc:'',error:'Caméra injoignable : délai dépassé'}];
+    const mkSrv=()=>createServer({pin:'482916',dataDir:dir,journal:false,cameras:false,upnp:false,tunnel:false,domeSources:()=>DOMES,firewallNative:async p=>{fw.push(p);return 'ok'},
       nativeOpts:{binary:process.execPath,argsPrefix:[FAKE],ports,pollMs:80}});
     const call=(port,method,p,body,hdr={})=>new Promise(r=>{const d=body===undefined?null:JSON.stringify(body);
       const q=http.request({host:'127.0.0.1',port,path:p,method,headers:{...(d?{'Content-Type':'application/json'}:{}),...hdr}},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>{let j=null;try{j=JSON.parse(b)}catch{}r({status:x.statusCode,json:j})})});q.end(d)});
@@ -163,6 +199,30 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
     r=await call(sp,'POST','/api/native',{on:false});assert.strictEqual(r.json.on,false);
     await until(async()=>(await call(sp,'GET','/api/native')).json.state==='off',6000,'mode natif arrêté');
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir,'native.json'),'utf8')).on,false);
+    /* dômes en WebRTC : indépendants des téléphones */
+    r=await call(sp,'POST','/api/native',{dome:true});assert.strictEqual(r.json.dome,true);assert.strictEqual(r.json.on,false,'les téléphones restent arrêtés');
+    await until(async()=>{const j=(await call(sp,'GET','/api/native')).json;return j.state==='running'&&j.web&&j.domes.some(d=>d.live)},8000,'dôme prêt');
+    r=await call(sp,'GET','/api/native');
+    assert.strictEqual(r.json.domes.length,2);const d1=r.json.domes.find(d=>d.id==='aa11bb22cc'),d2=r.json.domes.find(d=>d.id==='bb22cc33dd');
+    assert(d1.live&&d1.url==='http://localhost:'+sp+'/dome.html?cam=aa11bb22cc','adresse du dôme pour OBS : '+d1.url);
+    assert(!d2.live&&/injoignable/.test(d2.error),'dôme injoignable signalé');
+    const yml=fs.readFileSync(path.join(dir,'native','mediamtx.yml'),'utf8');
+    assert(yml.includes('srt: no')&&yml.includes("source: 'rtsp://admin:pw@192.168.1.50:554/s1'")&&yml.includes('webrtc: yes')&&!yml.includes('dome-bb22cc33dd'),'dômes seulement, port SRT fermé, dôme injoignable absent');
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir,'native.json'),'utf8')).dome,true,'choix conservé');
+    const wh=(name,hdr)=>new Promise(res=>{const q=http.request({host:'127.0.0.1',port:sp,path:'/api/native/whep/'+name,method:'POST',headers:{'Content-Type':'application/sdp',...hdr}},x=>{let b='';x.on('data',c=>b+=c);x.on('end',()=>res({status:x.statusCode,body:b,type:x.headers['content-type']||''}))});q.end('v=0\r\no=offre')});
+    const w=await wh('dome-aa11bb22cc');assert.strictEqual(w.status,201,'offre transmise à MediaMTX');assert(/^v=0/.test(w.body)&&/application\/sdp/.test(w.type),'réponse rendue à la page : '+w.type);
+    assert.strictEqual((await wh('dome-bb22cc33dd')).status,503,'dôme injoignable : pas de WebRTC');
+    assert.strictEqual((await wh('dome-inconnu')).status,503,'dôme inconnu');
+    assert.strictEqual((await wh('..%2Fapi')).status,503,'nom invalide refusé');
+    assert.strictEqual((await wh('dome-aa11bb22cc',{'Sec-Fetch-Site':'cross-site'})).status,403,'réservé au PC');
+    assert.strictEqual((await call(sp,'POST','/api/native',{})).status,400,'demande vide refusée');assert.strictEqual((await call(sp,'POST','/api/native',{dome:'oui'})).status,400);
+    srv.shutdown();await wait(600);
+    srv=mkSrv();await new Promise(rr=>srv.listen(0,'127.0.0.1',rr));sp=srv.address().port;
+    await until(async()=>{const j=(await call(sp,'GET','/api/native')).json;return j.state==='running'&&j.dome&&j.domes.some(d=>d.live)},8000,'dômes relancés avec le serveur');
+    r=await call(sp,'POST','/api/native',{dome:false});assert.strictEqual(r.json.dome,false);
+    await until(async()=>(await call(sp,'GET','/api/native')).json.state==='off',6000,'dômes arrêtés');
+    assert.strictEqual((await wh('dome-aa11bb22cc')).status,503,'plus de WebRTC une fois arrêté');
+    console.log('OK /api/native : dômes en WebRTC (état, adresse OBS, relais WHEP réservé au PC, choix conservé)');
     /* l'arrêt du serveur arrête aussi le programme */
     await call(sp,'POST','/api/native',{on:true});await until(async()=>(await call(sp,'GET','/api/native')).json.state==='running',8000,'relancé');
     srv.shutdown();await wait(1200);
@@ -190,6 +250,10 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
     assert(/id="natcard" hidden/.test(html),'carte cachée tant que le serveur ne dit pas que le mode natif existe');
     assert(html.indexOf('id="hubcard"')<html.indexOf('id="natcard"')&&html.indexOf('id="autocard"')<html.indexOf('id="natcard"'),'carte placée sous Internet');
     assert(html.includes("'/api/native'")&&html.includes('natLoad()'),'carte reliée au serveur');
+    const ptz=fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8');
+    assert(html.includes('id="cm-quick"')&&html.indexOf('id="cm-info"')<html.indexOf('id="cm-quick"')&&html.indexOf('id="cm-quick"')<html.indexOf('id="cm-ptz"'),'adresse pour OBS juste sous l\'image de la caméra');
+    assert(/\$\('cm-quick'\)\.hidden=false/.test(ptz)&&ptz.includes("dataset.t=d.rtspMain")&&ptz.includes('stream1'),'adresse créée à la connexion, copiable, avec message si la caméra n\'en donne pas');
+    assert(/Adresse pour OBS : '\+d\.rtsp/.test(ptz),'adresse aussi dans le message de connexion réussie');
     console.log('OK carte « Mode natif » de la fenêtre du PC');
   }
   console.log('TOUS LES TESTS DU MODE NATIF PASSENT');process.exit(0);

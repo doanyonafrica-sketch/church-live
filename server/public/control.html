@@ -41,6 +41,7 @@ h2{font:600 19px var(--serif);margin:0 0 4px}
 .addr .nm{font-weight:600;min-width:84px}
 .addr .st{color:var(--ok);font-size:13px;white-space:nowrap}
 .addr button{background:var(--text);color:var(--bg);border-radius:9px;padding:8px 16px;font-weight:600}
+#cm-quick .addr code{white-space:normal;overflow-wrap:anywhere;font-size:15px;min-width:0}
 .addr button.done{background:var(--ok)}
 .empty{background:var(--surf);border:1px dashed var(--mute);border-radius:12px;padding:14px 16px;color:var(--mute)}
 ol{margin:0;padding-left:22px;color:var(--mute)}li{margin:3px 0}li::marker{color:var(--text);font-weight:600}
@@ -324,6 +325,7 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
         <div class="frame"><img id="cm-img" alt="Image de la caméra"><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
         <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload">Recharger l'image</button><button class="btn sec2" id="cm-edit">Réglages</button></div>
         <p class="hint" id="cm-info"></p>
+        <div id="cm-quick" hidden><h3 style="margin:10px 0 6px">Adresse pour OBS (copier-coller)</h3><div id="cm-quick-a"></div><p class="hint" id="cm-quick-h"></p></div>
       </div>
       <div>
         <div class="panel" id="cm-ptz"><h3>Orientation</h3>
@@ -343,7 +345,8 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
         </div>
       </div>
     </div>
-    <div class="sec" style="margin-top:12px"><h2>Adresse du flux pour OBS</h2><p>Dans OBS : <b>+</b> → <b>Source média</b> → décochez « Fichier local » → collez l'adresse. La caméra reste utilisable depuis OBS et depuis cette fenêtre en même temps.</p><div id="cm-obs"></div></div>
+    <div class="sec" style="margin-top:12px" id="cm-dome" hidden><h2>Pour OBS sans retard (WebRTC)</h2><p>Recommandé : l'image arrive dans OBS comme celle des téléphones, sans la mise en attente de la « Source média ». Dans OBS : <b>+</b> → <b>Navigateur</b> → collez l'adresse ci-dessous, largeur 1920, hauteur 1080.</p><p class="hint" id="cm-dome-st" role="status"></p><div class="acts" style="justify-content:flex-start"><button class="btn" id="cm-dome-on" type="button">Activer le WebRTC des dômes</button></div><div id="cm-dome-addr"></div></div>
+    <div class="sec" style="margin-top:12px"><h2>Adresse du flux pour OBS (secours : Source média)</h2><p>Dans OBS : <b>+</b> → <b>Source média</b> → décochez « Fichier local » → collez l'adresse. La caméra reste utilisable depuis OBS et depuis cette fenêtre en même temps.</p><div id="cm-obs"></div></div>
   </div>
 
   <dialog id="cm-form"><form method="dialog" id="cm-f" autocomplete="off">

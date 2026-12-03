@@ -16,7 +16,15 @@ if(mode==='reject-api'&&/^(apiAddress|rtpAddress)/m.test(cfg))return die('2026/1
 console.log('INF MediaMTX fictif prêt');
 net.createServer(s=>s.end()).listen(port('rtspAddress'),'127.0.0.1');
 if(/^api: yes/m.test(cfg)){
-  const paths=process.env.FAKE_PATHS?JSON.parse(process.env.FAKE_PATHS):[{name:'cam1',confName:'all_others',ready:true,readers:[{type:'rtspSession',id:'x'}]}];
+  const domes=[...cfg.matchAll(/^  (dome-[\w-]+):/gm)].map(m=>({name:m[1],confName:m[1],ready:true,readers:[]}));
+  const paths=process.env.FAKE_PATHS?JSON.parse(process.env.FAKE_PATHS):[{name:'cam1',confName:'all_others',ready:true,readers:[{type:'rtspSession',id:'x'}]},...domes];
   http.createServer((q,r)=>{r.setHeader('Content-Type','application/json');r.end(JSON.stringify({itemCount:paths.length,pageCount:1,items:paths}))}).listen(port('apiAddress'),'127.0.0.1');
+}
+/* WebRTC factice : répond « 201 + SDP » à une offre WHEP pour un dôme déclaré dans la configuration */
+if(/^webrtc: yes/m.test(cfg)){
+  http.createServer((q,r)=>{
+    const m=/^\/(dome-[\w-]+)\/whep$/.exec(q.url||'');
+    if(q.method==='POST'&&m&&cfg.includes('  '+m[1]+':')){let b='';q.on('data',d=>b+=d);q.on('end',()=>{r.statusCode=201;r.setHeader('Content-Type','application/sdp');r.end('v=0\r\nfake-answer-for-'+b.length)})}
+    else{r.statusCode=404;r.end('no stream is available on path')}}).listen(port('webrtcAddress'),'127.0.0.1');
 }
 process.on('SIGTERM',()=>process.exit(0));

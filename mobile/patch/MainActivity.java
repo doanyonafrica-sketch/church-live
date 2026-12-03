@@ -380,7 +380,7 @@ public class MainActivity extends BridgeActivity {
         }
 
         /* Écran sombre pendant un long direct (commandes cachées, téléphone sur batterie) : le rétroéclairage est une grande source de chaleur, et un téléphone qui chauffe
-           ralentit. Seule la luminosité de cette fenêtre change (aucune autorisation, aucun réglage du téléphone) ; true = minimum, false = luminosité normale du téléphone.
+           ralentit. Seule la luminosité de cette fenêtre change (aucune autorisation, aucun réglage du téléphone) ; true = faible mais lisible (15 %, l'image reste visible), false = luminosité normale du téléphone.
            Si Android refuse, rien ne change pour le direct. */
         @JavascriptInterface
         public void dim(final boolean on) {
@@ -389,7 +389,7 @@ public class MainActivity extends BridgeActivity {
                 public void run() {
                     try {
                         WindowManager.LayoutParams lp = getWindow().getAttributes();
-                        lp.screenBrightness = on ? 0.02f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+                        lp.screenBrightness = on ? 0.15f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
                         getWindow().setAttributes(lp);
                     } catch (Throwable ignored) {
                     }

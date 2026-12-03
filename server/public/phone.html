@@ -15,6 +15,7 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 #app{position:fixed;inset:0}
 #stage{position:absolute;inset:0;background:#000;overflow:hidden}
 #v{width:100%;height:100%;object-fit:contain;display:block}
+#veil{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;padding:0 24px;color:#cfe3e6;font:600 17px/1.5 system-ui,sans-serif;pointer-events:none}
 #dock{position:absolute;z-index:5;left:50%;bottom:calc(10px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:10px;
   padding:8px 12px;max-width:calc(100% - 16px);overflow-x:auto;border-radius:36px;background:rgba(20,13,18,.62);border:1px solid var(--line);backdrop-filter:blur(8px);transition:opacity .25s}
 body.run:not(.ui) #dock{opacity:0;pointer-events:none}
@@ -172,6 +173,7 @@ body.lite .bar::after{width:100%;opacity:.5}
 <body><div id="app">
 <div id="stage">
   <video id="v" autoplay muted playsinline></video>
+  <div id="veil" hidden role="status">Le direct continue.<br>Aperçu coupé pour ménager le téléphone.<br>Touchez l'écran pour le revoir.</div>
   <div id="idle">
     <video id="wait" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video>
     <div class="wt"><h1>Tabernacle La Parole Révélée</h1><b id="wtt">Prêt à démarrer</b><span id="wtd"></span><i class="bar"></i><small id="wts">Touchez le bouton rouge pour lancer le direct.</small></div>
@@ -208,7 +210,7 @@ body.lite .bar::after{width:100%;opacity:.5}
   <div class="fld"><label for="codec">Compression vidéo</label><select id="codec"><option value="auto">Automatique (H.264 si possible)</option><option value="h264">H.264 (soulage le processeur)</option><option value="vp8">VP8</option></select><p class="hint">Si l'image saccade et que le diagnostic parle du processeur, essayez H.264.</p></div>
   <div class="fld"><label for="prio">Priorité</label><select id="prio"><option value="auto">Automatique (recommandé)</option><option value="sharp">Netteté (garder la définition)</option><option value="fluid">Fluidité (garder 30 images/s)</option></select><p class="hint">Automatique : l'image reste en haute définition tant que tout va bien ; si le réseau ou le téléphone n'arrive plus à suivre, la définition, le débit puis les images par seconde baissent d'eux-mêmes (avant que l'image ne se fige), et remontent tout seuls quand ça va mieux. Netteté : jamais de baisse de définition, quitte à laisser sauter des images. Fluidité : garde les 30 images/s. Pris en compte tout de suite.</p></div>
   <div class="fld"><label for="lite">Mode économique</label><select id="lite"><option value="auto">Automatique (recommandé)</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">Enlève les effets de flou et d'animation et coupe l'aperçu de la caméra quand les commandes se cachent (touchez l'écran pour le revoir). Le téléphone travaille moins : utile sur un téléphone lent ou ancien. Automatique : s'active seul sur un téléphone ancien ou quand le processeur est surchargé.</p></div>
-  <div class="fld"><label for="eco">Écran sombre pendant le direct</label><select id="eco"><option value="auto">Seulement si le téléphone n'est pas branché</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">L'écran est le plus gros consommateur de batterie. Quand les commandes se cachent, la luminosité descend au minimum ; elle revient quand on touche l'écran. Nécessite la dernière version de l'application.</p></div>
+  <div class="fld"><label for="eco">Écran sombre pendant le direct</label><select id="eco"><option value="auto">Seulement si le téléphone n'est pas branché</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">L'écran est le plus gros consommateur de batterie. Quand les commandes se cachent, la luminosité descend à un niveau faible (15 %, l'image reste visible) ; elle revient quand on touche l'écran. Nécessite la dernière version de l'application.</p></div>
   <div class="fld"><label for="fluid">Image fluide de nuit</label><select id="fluid"><option value="off">Normal</option><option value="on">Priorité fluidité (recommandé la nuit)</option><option value="max">Fluidité maximale (image plus sombre)</option></select><p class="hint">Quand la lumière baisse, certains téléphones passent de 30 à 10 images par seconde et l'image « rame ». Ces réglages demandent à la caméra de garder 30 images par seconde. Tous les téléphones ne les acceptent pas. Pris en compte tout de suite.</p><p class="hint" id="fluidinfo"></p></div>
   </details>
   <details class="grp"><summary>Mise à jour</summary>
@@ -312,7 +314,9 @@ function applyLite(){
 function applyPreview(){
   const v=$('v');if(!v)return;
   const hide=lite&&running&&!document.body.classList.contains('ui');
+  try{$('veil').hidden=!hide}catch{}
   try{if(hide){if(!v.paused)v.pause();v.style.visibility='hidden'}else{v.style.visibility='';if(v.paused&&v.srcObject)v.play().catch(()=>{})}}catch{}}
+/* l'aperçu coupé ne doit pas ressembler à une panne : un message dit que le direct continue */
 /* Écran sombre : seulement quand le direct dure depuis plus de 30 s, que les commandes sont cachées, et (en mode automatique) que le téléphone n'est pas branché. */
 /* Alerte qui demande une action de la personne près du téléphone (plus d'image, réseau, demande du PC) : l'écran reste lisible, au lieu d'un message invisible sur un écran sombre */
 function urgent(){return bad>=3||!!(noticeTxt&&Date.now()<noticeUntil)}

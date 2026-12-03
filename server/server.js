@@ -71,7 +71,8 @@ function createServer(opts={}){
   /* Le téléphone (origine http://localhost dans l'APK) doit pouvoir lire la version de l'APK proposée par le PC */
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
-  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras});
+  let domeKick=()=>{};   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
+  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,onChange:()=>domeKick()});
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
@@ -182,32 +183,65 @@ function createServer(opts={}){
   /* Démarrage avec Windows (application Windows seulement : c'est elle qui fournit opts.autostart) */
   app.get('/api/autostart',(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;r.json({ok:true,available:!!a,on:a?!!a.get():false})});
   app.post('/api/autostart',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;if(!a)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});a.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!a.get()})});
-  /* Mode natif (essai, désactivé par défaut) : le téléphone envoie l'image de sa caméra en SRT à un petit serveur vidéo (MediaMTX) lancé ici,
-     et OBS la lit avec une « Source média ». Rien ici ne touche au WebRTC. Réservé au PC (comme le relais Internet). opts.native===false : jamais. */
+  /* Mode natif (essai, désactivé par défaut) : un petit serveur vidéo (MediaMTX) lancé ici. Deux usages, indépendants :
+     - « téléphones » : le téléphone envoie l'image de sa caméra en SRT, OBS la lit en RTSP local (Source média) ;
+     - « dômes » : MediaMTX lit les caméras IP (RTSP) et les donne à OBS en WebRTC (page /dome.html dans une Source Navigateur), sans la mise en attente de la Source média.
+     Rien ici ne touche au WebRTC des téléphones. Réservé au PC (comme le relais Internet). opts.native===false : jamais. */
   const natMod=opts.native===false?null:require('./native');
   const NAT=natMod?natMod.create({log:jlog,dataDir:opts.dataDir,...(opts.nativeOpts||{})}):null;
   const natFile=opts.dataDir?path.join(opts.dataDir,'native.json'):null;
-  let natOn=false,natFw='';
-  if(NAT&&natFile)try{natOn=JSON.parse(fs.readFileSync(natFile,'utf8')).on===true}catch{}
-  const saveNat=()=>{if(!natFile)return;try{fs.mkdirSync(path.dirname(natFile),{recursive:true});fs.writeFileSync(natFile,JSON.stringify({on:natOn}),{mode:0o600})}catch{}};
-  const natGo=()=>{NAT.start(PIN);
-    if(opts.firewallNative)Promise.resolve().then(()=>opts.firewallNative(NAT.ports().srt)).then(x=>{natFw=typeof x==='string'?x:'ok'},()=>{natFw='error'})};
-  if(NAT&&natOn)natGo();
+  let natOn=false,domeOn=false,natFw='',domeList=[],domeBusy=false;
+  if(NAT&&natFile)try{const c=JSON.parse(fs.readFileSync(natFile,'utf8'));natOn=c.on===true;domeOn=c.dome===true}catch{}
+  const saveNat=()=>{if(!natFile)return;try{fs.mkdirSync(path.dirname(natFile),{recursive:true});fs.writeFileSync(natFile,JSON.stringify({on:natOn,dome:domeOn}),{mode:0o600})}catch{}};
+  const domeSources=()=>opts.domeSources?Promise.resolve(opts.domeSources()):cams&&cams.sources?cams.sources():Promise.resolve([]);
+  /* (Re)lance le serveur vidéo selon ce qui est demandé ; même demande = aucun redémarrage (appelé aussi toutes les 10 s pour reprendre un dôme qui revient) */
+  let natAgain=false;
+  async function natGo(){
+    if(!NAT)return;
+    if(domeBusy){natAgain=true;return}   /* une mise à jour est en cours : elle recommencera avec les derniers choix */
+    domeBusy=true;
+    try{do{
+      natAgain=false;
+      if(!natOn&&!domeOn){domeList=[];await NAT.stop()}
+      else{
+        if(domeOn){try{domeList=await domeSources()}catch{domeList=[]}}else domeList=[];
+        await NAT.start(PIN,{srt:natOn,web:domeOn,sources:domeOn?domeList.filter(x=>x.url).map(x=>({name:x.path,url:x.url})):[]});
+      }
+    }while(natAgain)}finally{domeBusy=false}
+    if(natOn&&opts.firewallNative&&!natFw)Promise.resolve().then(()=>opts.firewallNative(NAT.ports().srt)).then(x=>{natFw=typeof x==='string'?x:'ok'},()=>{natFw='error'})}
+  domeKick=()=>{if(NAT&&domeOn)natGo().catch(()=>{})};
+  if(NAT&&(natOn||domeOn))natGo().catch(()=>{});
+  const domeT=setInterval(()=>{if(NAT&&domeOn)natGo().catch(()=>{})},10000);domeT.unref();
   const natInfo=()=>{
-    if(!NAT)return{available:false,on:false,state:'off',cameras:[]};
-    const s=NAT.status(),hs=NAT.hosts(),host=hs[0]||'IP-DU-PC',by=new Map(s.paths.map(p=>[p.name,p]));
-    return{available:true,installed:NAT.available(),on:natOn,state:s.state,error:s.error,degraded:s.degraded,crashes:s.crashes,ports:s.ports,hosts:hs,pin:!!PIN,
-      firewall:opts.firewallNative?natFw:'unavailable',
-      cameras:[1,2,3,4].map(n=>{const p=by.get('cam'+n);return{n,streamid:NAT.streamId(n,PIN),phone:NAT.phoneUrl(n,host,PIN),obs:NAT.obsUrl(n),live:!!(p&&p.ready),readers:p?p.readers:0}})}};
+    if(!NAT)return{available:false,on:false,dome:false,state:'off',cameras:[],domes:[]};
+    const s=NAT.status(),hs=NAT.hosts(),host=hs[0]||'IP-DU-PC',by=new Map(s.paths.map(p=>[p.name,p])),port=srv.address()?srv.address().port:0;
+    return{available:true,installed:NAT.available(),on:natOn,dome:domeOn,state:s.state,error:s.error,degraded:s.degraded,crashes:s.crashes,ports:s.ports,hosts:hs,pin:!!PIN,
+      firewall:opts.firewallNative?natFw:'unavailable',web:s.web,
+      cameras:[1,2,3,4].map(n=>{const p=by.get('cam'+n);return{n,streamid:NAT.streamId(n,PIN),phone:NAT.phoneUrl(n,host,PIN),obs:NAT.obsUrl(n),live:!!(p&&p.ready),readers:p?p.readers:0}}),
+      domes:domeList.map(x=>{const p=by.get(x.path);return{id:x.id,name:x.name,path:x.path,enc:x.enc||'',error:x.error||'',live:!!(p&&p.ready),url:'http://localhost:'+port+'/dome.html?cam='+x.id}})}};
   app.get('/api/native',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...natInfo()})});
   app.post('/api/native',express.json({limit:'1kb'}),(q,r)=>{
     if(!localOnly(q,r))return;
     if(!NAT)return r.status(501).json({ok:false,error:'Le mode natif n\'est pas disponible dans cette installation.'});
-    const on=q.body&&q.body.on;
-    if(typeof on!=='boolean')return r.status(400).json({ok:false,error:'Demande invalide.'});
-    natOn=on;saveNat();jlog('native-config',{on});
-    if(on)natGo();else NAT.stop();
+    const b=q.body||{};
+    if((b.on!==undefined&&typeof b.on!=='boolean')||(b.dome!==undefined&&typeof b.dome!=='boolean')||(b.on===undefined&&b.dome===undefined))return r.status(400).json({ok:false,error:'Demande invalide.'});
+    if(b.on!==undefined)natOn=b.on;if(b.dome!==undefined)domeOn=b.dome;
+    if(!natOn)natFw='';
+    saveNat();jlog('native-config',{on:natOn,dome:domeOn});
+    natGo().catch(()=>{});
     r.json({ok:true,...natInfo()})});
+  /* WebRTC des dômes : la page /dome.html (dans OBS) envoie son offre ici, le PC la transmet à MediaMTX (local) et rend la réponse. Pas de CORS, un seul port. */
+  app.post('/api/native/whep/:name',express.text({type:'*/*',limit:'64kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    const name=String(q.params.name||'');
+    if(!NAT||!domeOn||!NAT.status().web||!/^dome-[a-f0-9]{1,16}$/.test(name)||!domeList.some(x=>x.path===name&&x.url))return r.status(503).json({ok:false,error:'Le WebRTC des dômes n\'est pas prêt.'});
+    const body=typeof q.body==='string'?q.body:'';if(!body||body.length>60000)return r.status(400).json({ok:false,error:'Offre invalide.'});
+    const up=http.request({host:'127.0.0.1',port:NAT.ports().web,path:'/'+name+'/whep',method:'POST',timeout:8000,headers:{'Content-Type':'application/sdp','Content-Length':Buffer.byteLength(body)}},x=>{
+      let t='';x.setEncoding('utf8');x.on('data',d=>{if(t.length<200000)t+=d});
+      x.on('end',()=>{r.status(x.statusCode||502).set('Content-Type',x.statusCode<300?'application/sdp':'text/plain; charset=utf-8').send(t)})});
+    up.on('timeout',()=>up.destroy(new Error('délai')));
+    up.on('error',()=>{if(!r.headersSent)r.status(502).json({ok:false,error:'Serveur vidéo injoignable.'})});
+    up.end(body)});
   /* Espace libre du disque où TPR Live range ses données (relu au plus toutes les 30 s) */
   let disk=null,diskAt=0;
   const readDisk=()=>{if(Date.now()-diskAt<30000)return;diskAt=Date.now();try{fs.statfs(opts.dataDir||os.homedir(),(e,st)=>{if(!e&&st)disk={free:st.bavail*st.bsize,total:st.blocks*st.bsize}})}catch{}};

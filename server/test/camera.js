@@ -21,7 +21,7 @@ const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=
   switch(op){
     case'GetCapabilities':return env('<tds:GetCapabilitiesResponse xmlns:tds="d"><tds:Capabilities><tt:Media><tt:XAddr>http://10.9.9.9:'+cam.address().port+'/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>'+base+'/onvif/ptz_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>');
     case'GetDeviceInformation':return env('<tds:GetDeviceInformationResponse xmlns:tds="d"><tds:Manufacturer>FakeCam</tds:Manufacturer><tds:Model>Dome-X</tds:Model><tds:FirmwareVersion>1.2</tds:FirmwareVersion></tds:GetDeviceInformationResponse>');
-    case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
+    case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
     case'GetStreamUri':return env('<trt:GetStreamUriResponse xmlns:trt="m"><trt:MediaUri><tt:Uri>rtsp://10.9.9.9:'+RTSP_PORT+'/'+x('ProfileToken')+'</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>');
     case'GetPresets':return env('<tptz:GetPresetsResponse xmlns:tptz="p"><tptz:Preset token="1"><tt:Name>Autel</tt:Name></tptz:Preset><tptz:Preset token="2"><tt:Name>Chorale</tt:Name></tptz:Preset></tptz:GetPresetsResponse>');
     case'SetPreset':return env('<tptz:SetPresetResponse xmlns:tptz="p"><tptz:PresetToken>3</tptz:PresetToken></tptz:SetPresetResponse>');
@@ -78,6 +78,24 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
     assert(!got.err&&got.n>=3,'images JPEG reçues : '+JSON.stringify(got));
     console.log('OK flux vidéo RTSP → MJPEG,',got.n,'images');
   }else console.log('(flux vidéo non testé : définir MEDIAMTX)');
+  /* dômes pour le WebRTC (serveur vidéo) : encodage lu par ONVIF, adresse du flux principal avec identifiants, caméra injoignable signalée */
+  r=await api(port,'GET','/api/cameras/'+id+'/info');assert.strictEqual(r.json.enc,'H264','encodage du flux principal lu par ONVIF');
+  {
+    const express=require('express'),dd=fs.mkdtempSync(path.join(os.tmpdir(),'tpr-dome-'));
+    fs.writeFileSync(path.join(dd,'cameras.json'),JSON.stringify([
+      {id:'aa11bb22cc',name:'Chaire',host:'127.0.0.1',port:cp,user:USER,pass:PASS},
+      {id:'bb22cc33dd',name:'Fond',host:'127.0.0.1',port:1,user:USER,pass:PASS},
+      {id:'cc33dd44ee',name:'Manuel',host:'127.0.0.1',port:1,user:USER,pass:PASS,rtsp:'rtsp://127.0.0.1:8554/manuel'}]));
+    let changes=0;const m=require('../camera').mount(express(),express,{dataDir:dd,onChange:()=>changes++});
+    const S=await m.sources(),by=Object.fromEntries(S.map(x=>[x.id,x]));
+    assert.strictEqual(by.aa11bb22cc.path,'dome-aa11bb22cc');assert.strictEqual(by.aa11bb22cc.enc,'H264');assert.strictEqual(by.aa11bb22cc.error,'');
+    assert(/^rtsp:\/\/admin:s3cret!@127\.0\.0\.1:\d+\/main$/.test(by.aa11bb22cc.url),'flux principal avec identifiants : '+by.aa11bb22cc.url);
+    assert(by.bb22cc33dd.url===null&&by.bb22cc33dd.error,'caméra injoignable : pas d\'adresse, une raison : '+by.bb22cc33dd.error);
+    assert.strictEqual(by.cc33dd44ee.url,'rtsp://admin:s3cret!@127.0.0.1:8554/manuel','adresse RTSP saisie à la main : sans ONVIF');
+    m.close();
+  }
+  r=await api(port,'POST','/api/cameras',{name:'Temp',host:'127.0.0.1',port:cp,user:USER,pass:PASS});await api(port,'DELETE','/api/cameras/'+r.json.camera.id);
+  console.log('OK dômes pour le WebRTC (encodage, adresse du flux, injoignable, adresse manuelle)');
   /* modification, suppression */
   r=await api(port,'PUT','/api/cameras/'+id,{name:'Chœur'});assert.strictEqual(r.json.camera.name,'Chœur');
   r=await api(port,'POST','/api/cameras/'+id+'/ptz',{action:'presets'});assert(r.json.ok,'mot de passe conservé après modification sans mot de passe');

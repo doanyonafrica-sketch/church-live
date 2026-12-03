@@ -9,21 +9,27 @@
 'use strict';
 const {spawn}=require('child_process'),fs=require('fs'),path=require('path'),net=require('net'),http=require('http'),os=require('os');
 
-const PORTS={srt:8890,rtsp:8554,api:9997,rtp:8000,rtcp:8001};
+const PORTS={srt:8890,rtsp:8554,api:9997,rtp:8000,rtcp:8001,web:8889,ice:8189};
 const QUICK=4000;          /* un arrêt dans les 4 premières secondes = la configuration ou le port pose problème (pas un simple plantage) */
 const READY_MAX=15000;     /* délai maximal pour que MediaMTX ouvre son port */
 
 const q=s=>"'"+String(s).replace(/'/g,"''")+"'";   /* texte YAML entre apostrophes */
 
-/* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie).
-   level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même). */
-function buildConfig({pin,ports,level=0}={}){
-  const P={...PORTS,...ports},full=level===0;
+/* Caméras IP (dômes) lues par MediaMTX puis données à OBS en WebRTC : seuls des noms simples et des adresses rtsp:// sont acceptés. */
+const NAME=/^[a-z0-9][a-z0-9-]{0,40}$/;
+const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.url))).map(x=>({name:String(x.name),url:String(x.url)}));
+
+/* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie, WebRTC local pour les dômes).
+   level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même).
+   srt:false = le port SRT des téléphones reste fermé (dômes seulement). web:true = WebRTC (lecture par OBS, depuis ce PC seulement). */
+function buildConfig({pin,ports,level=0,sources,web=false,srt=true}={}){
+  const P={...PORTS,...ports},full=level===0,src=cleanSources(sources),wr=full&&!!web;
   const L=[
     '# Généré par TPR Live (mode natif) : réécrit à chaque démarrage, ne pas modifier.',
     'logLevel: info',
-    'rtmp: no','hls: no','webrtc: no',                       /* un seul chemin d'entrée (SRT) et un seul de sortie (RTSP local) */
-    'srt: yes','srtAddress: :'+P.srt,
+    'rtmp: no','hls: no',
+    ...(wr?['webrtc: yes','webrtcAddress: 127.0.0.1:'+P.web,'webrtcLocalUDPAddress: :'+P.ice,"webrtcAdditionalHosts: ['127.0.0.1']"]:['webrtc: no']),
+    ...(srt?['srt: yes','srtAddress: :'+P.srt]:['srt: no']),
     'rtspAddress: 127.0.0.1:'+P.rtsp
   ];
   if(full)L.push('rtpAddress: 127.0.0.1:'+P.rtp,'rtcpAddress: 127.0.0.1:'+P.rtcp,'api: yes','apiAddress: 127.0.0.1:'+P.api);
@@ -32,7 +38,9 @@ function buildConfig({pin,ports,level=0}={}){
   else L.push('- user: any','  pass:','  ips: []','  permissions:','  - action: publish');
   L.push('- user: any','  pass:',"  ips: ['127.0.0.1', '::1']",'  permissions:','  - action: read');       /* lecture (OBS) : seulement depuis ce PC */
   if(full)L.push('  - action: api');
-  L.push('paths:','  all_others:');
+  L.push('paths:');
+  for(const x of src){L.push('  '+x.name+':','    source: '+q(x.url));if(full)L.push('    sourceOnDemand: no','    rtspTransport: tcp')}
+  L.push('  all_others:');
   return L.join('\n')+'\n';
 }
 
@@ -54,7 +62,7 @@ function create(opts={}){
   const pollMs=opts.pollMs||2000,quickMs=opts.quickMs||QUICK;
   let dir=null;
   const cfgDir=()=>{if(!dir){dir=opts.dataDir?path.join(opts.dataDir,'native'):fs.mkdtempSync(path.join(os.tmpdir(),'tpr-native-'));fs.mkdirSync(dir,{recursive:true})}return dir};
-  let st='off',err='',child=null,level=0,crashes=0,gen=0,stopping=false,startedAt=0,pinNow=null,lines=[],paths=[];
+  let st='off',err='',child=null,level=0,crashes=0,gen=0,stopping=false,startedAt=0,cur=null,curSig='',lines=[],paths=[];
   let tProbe=null,tRestart=null,tPoll=null;
   const clearT=()=>{clearTimeout(tProbe);clearTimeout(tRestart);clearTimeout(tPoll);tProbe=tRestart=tPoll=null};
   const absolute=path.isAbsolute(binary);
@@ -96,11 +104,11 @@ function create(opts={}){
     tProbe=setTimeout(probe,300);tProbe.unref&&tProbe.unref();
   }
 
-  function launch(pin,lv){
-    const my=++gen;stopping=false;pinNow=pin;level=lv;err='';lines=[];paths=[];clearT();
+  function launch(o,lv){
+    const my=++gen;stopping=false;cur=o;level=lv;err='';lines=[];paths=[];clearT();
     if(!available()){st='missing';err='Le serveur vidéo (MediaMTX) n\'est pas inclus dans cette version de TPR Live.';return}
     let cfg;
-    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin,ports,level:lv}),{mode:0o600})}
+    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt}),{mode:0o600})}
     catch(e){st='error';err='Configuration impossible : '+e.message;return}
     st='starting';startedAt=Date.now();
     let c;
@@ -119,21 +127,22 @@ function create(opts={}){
       log('native-exit',{ran,level:lv,last:lines.slice(-2).join(' | ').slice(0,300)});
       if(ran<quickMs){
         const busy=/address already in use|already in use|only one usage/i.test(lines.slice(-3).join(' '));
-        if(lv===0&&!busy){log('native-fallback',{});launch(pin,1);return}      /* réglages facultatifs refusés ? on réessaie en configuration de secours */
+        if(lv===0&&!busy){log('native-fallback',{});launch(o,1);return}      /* réglages facultatifs refusés ? on réessaie en configuration de secours */
         st='error';err=why();return}
       crashes=ran>60000?1:crashes+1;
       st='starting';
-      tRestart=setTimeout(()=>{if(my===gen&&!stopping)launch(pin,lv)},Math.min(10000,1000*crashes));tRestart.unref&&tRestart.unref();
+      tRestart=setTimeout(()=>{if(my===gen&&!stopping)launch(o,lv)},Math.min(10000,1000*crashes));tRestart.unref&&tRestart.unref();
     });
     if(!exitHook){exitHook=true;process.once('exit',()=>{for(const i of instances)i.killNow()})}
     instances.add(api);
     waitReady(my);
   }
 
-  const start=pin=>{
-    pin=pin||null;
-    if(child&&(st==='starting'||st==='running')&&pin===pinNow)return Promise.resolve();
-    return stop().then(()=>{crashes=0;launch(pin,0)});
+  /* opt : {sources:[{name,url}] dômes à lire, web:true pour le WebRTC local, srt:false pour fermer le port SRT des téléphones} ; même demande = aucun redémarrage */
+  const start=(pin,opt={})=>{
+    const o={pin:pin||null,sources:cleanSources(opt.sources),web:!!opt.web,srt:opt.srt!==false},sig=JSON.stringify(o);
+    if(child&&(st==='starting'||st==='running')&&sig===curSig)return Promise.resolve();
+    return stop().then(()=>{crashes=0;curSig=sig;launch(o,0)});
   };
   const stop=()=>new Promise(res=>{
     clearT();
@@ -159,9 +168,9 @@ function create(opts={}){
     streamId,
     phoneUrl:(n,host,pin)=>'srt://'+host+':'+ports.srt+'?streamid='+streamId(n,pin),
     obsUrl:n=>'rtsp://127.0.0.1:'+ports.rtsp+'/cam'+n,
-    status:()=>({state:st,error:err,degraded:st!=='off'&&level>0,crashes,paths:paths.slice(),ports:{srt:ports.srt,rtsp:ports.rtsp}})
+    status:()=>({state:st,error:err,degraded:st!=='off'&&level>0,crashes,paths:paths.slice(),web:!!(cur&&cur.web&&level===0),ports:{srt:ports.srt,rtsp:ports.rtsp,web:ports.web}})
   };
   return api;
 }
 
-module.exports={create,buildConfig,hosts,PORTS};
+module.exports={create,buildConfig,cleanSources,hosts,PORTS};

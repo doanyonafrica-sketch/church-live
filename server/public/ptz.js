@@ -62,18 +62,51 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){halt();sto
 
 /* ── Informations, adresse OBS ── */
 async function loadInfo(){
-  const id=cur.id,obs=$('cm-obs');obs.textContent='';$('cm-info').textContent='';
+  const id=cur.id,obs=$('cm-obs');obs.textContent='';$('cm-info').textContent='';$('cm-quick').hidden=true;$('cm-quick-a').textContent='';
   ptzOk=true;setPtz(true);
   try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;
     const i=d.info||{};$('cm-info').textContent=[i.manufacturer,i.model,d.resolution&&d.resolution!=='0×0'?d.resolution:''].filter(Boolean).join(' · ');
     ptzOk=!!d.ptz;setPtz(ptzOk);
     if(!ptzOk)$('cm-info').textContent+=(($('cm-info').textContent?' — ':'')+'Cette caméra ne propose pas la rotation par ONVIF : seule l\'image est disponible.');
+    /* adresse créée dès que la caméra est connectée : un seul bouton pour la copier, à coller dans OBS */
+    $('cm-quick').hidden=false;
+    if(d.rtspMain){const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},'Adresse'),el('code',{},d.rtspMain),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=d.rtspMain;$('cm-quick-a').append(row);
+      $('cm-quick-h').textContent='Dans OBS : + → Source média → décochez « Fichier local » → collez dans « Entrée ». Pour une image sans retard, utilisez plutôt « Pour OBS sans retard (WebRTC) » plus bas.'}
+    else $('cm-quick-h').textContent='La caméra n\'a pas donné son adresse vidéo. Ouvrez « Réglages » et saisissez-la (exemple : rtsp://admin:admin@192.168.1.182:554/stream1).';
     for(const [nm,u] of [['Qualité maximale',d.rtspMain],['Qualité réduite (moins de réseau)',d.rtspSub]]){
       if(!u||(nm.startsWith('Qualité réduite')&&u===d.rtspMain))continue;
       const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},nm),el('code',{},u),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=u;obs.append(row)}
   }catch(e){if(cur&&cur.id===id){$('cm-info').textContent=e.message;ptzOk=false;setPtz(false)}}
+  domeLoad()
 }
 function setPtz(on){for(const b of document.querySelectorAll('#pad button,.zoom button,#cm-psave,#cm-pname'))b.disabled=!on;$('cm-ptz').style.opacity=$('cm-pre').style.opacity=on?'':.55}
+
+/* ── WebRTC pour OBS (serveur vidéo de TPR Live) : état de ce dôme, bouton, adresse à copier ── */
+let DOME=null;
+function domeSay(j,d){
+  if(!j.dome)return{t:'Désactivé : OBS lit la caméra avec la « Source média » (adresse RTSP ci-dessous).',on:true,addr:false};
+  if(j.state==='missing'||j.state==='error')return{t:j.error||'Le serveur vidéo ne démarre pas.',on:false,addr:false};
+  if(j.state!=='running')return{t:'Mise en route du serveur vidéo…',on:false,addr:false};
+  if(j.degraded||!j.web)return{t:'Le serveur vidéo a démarré en configuration de secours : le WebRTC n\'est pas disponible. Utilisez l\'adresse RTSP ci-dessous.',on:false,addr:false};
+  if(!d)return{t:'Cette caméra n\'est pas encore prise en compte (quelques secondes)…',on:false,addr:false};
+  if(d.error)return{t:'Caméra injoignable : '+d.error,on:false,addr:true};
+  if(/^(H265|HEVC)/i.test(d.enc))return{t:'Cette caméra envoie du H.265, que le WebRTC ne sait pas lire. Dans les réglages de la caméra, choisissez H.264 pour le flux principal.',on:false,addr:true};
+  return{t:d.live?'● Prêt : le serveur vidéo reçoit l\'image de la caméra.':'Connexion à la caméra…',on:false,addr:true}}
+async function domeLoad(){
+  if(!cur)return;const id=cur.id,box=$('cm-dome');
+  let j;try{j=await api('GET','/api/native')}catch{return}
+  if(!cur||cur.id!==id)return;
+  box.hidden=!j.available;if(!j.available)return;
+  const d=(j.domes||[]).find(x=>x.id===id),s=DOME=domeSay(j,d);
+  $('cm-dome-st').textContent=s.t;
+  const b=$('cm-dome-on');b.textContent=j.dome?'Désactiver le WebRTC des dômes':'Activer le WebRTC des dômes';b.className='btn'+(j.dome?' sec2':'');b.dataset.want=j.dome?'0':'1';
+  const a=$('cm-dome-addr'),url=d&&s.addr?d.url:'';
+  if(a.dataset.u!==url){a.dataset.u=url;a.textContent='';
+    if(url){const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},'Source Navigateur'),el('code',{},url),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=url;a.append(row)}}}
+$('cm-dome-on').onclick=async()=>{const b=$('cm-dome-on');b.disabled=true;
+  try{await api('POST','/api/native',{dome:b.dataset.want==='1'})}catch(e){$('cm-dome-st').textContent=e.message}
+  b.disabled=false;domeLoad()};
+setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden)domeLoad()},3000);
 
 /* ── Orientation : un ordre « stop » part toujours, dans l'ordre, à la fin de l'appui ── */
 let moving=null,chain=Promise.resolve(),cmdErr='';
@@ -147,7 +180,7 @@ $('f-test').onclick=async()=>{
   try{const d=await api('POST',A+'/probe',{...body(),id:editing&&editing.id,autoport:true});
     if(d.port!==(+$('f-port').value||80)){$('f-port').value=d.port}
     const i=d.info||{};
-    res('Connexion réussie'+(i.model?' : '+[i.manufacturer,i.model].filter(Boolean).join(' '):'')+' ('+d.resolution+(d.ptz?', rotation PTZ disponible':', sans rotation PTZ')+').','ok')}
+    res('Connexion réussie'+(i.model?' : '+[i.manufacturer,i.model].filter(Boolean).join(' '):'')+' ('+d.resolution+(d.ptz?', rotation PTZ disponible':', sans rotation PTZ')+').'+(d.rtsp?' Adresse pour OBS : '+d.rtsp:''),'ok')}
   catch(e){res(e.message+(/refusé|introuvable|délai|Connexion/.test(e.message)?'':' Vérifiez l\'adresse, le port et l\'identifiant.'),'bad')}
   b.disabled=false};
 $('cm-f').onsubmit=async e=>{
