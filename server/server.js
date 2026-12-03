@@ -72,7 +72,7 @@ function createServer(opts={}){
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
   let domeKick=()=>{};   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
-  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,onChange:()=>domeKick()});
+  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,log:jlog,onChange:()=>domeKick()});
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */

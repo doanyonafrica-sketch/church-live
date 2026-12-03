@@ -83,14 +83,26 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .pad button.on,.zoom button.on{background:var(--warn);color:var(--bg)}
 .pad button.mid{font-size:13px;font-weight:700;border-radius:50%}
 .zoom{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.zoom button:disabled,.joy.off{opacity:.45;cursor:default}.zoom button:disabled:hover{background:var(--surf2)}
 .zoom button{height:46px;font-size:15px;font-weight:600}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{flex:1;background:var(--surf2);color:var(--mute);padding:8px 4px;font-weight:600;font-size:14px}
 .seg button[aria-pressed=true]{background:var(--text);color:var(--bg)}
-.pre{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px}
-.pre div{display:flex}.pre .g{flex:1;background:var(--surf2);color:var(--text);border:1px solid var(--line);border-radius:10px 0 0 10px;padding:9px 10px;font-weight:600;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pre .x{background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0;padding:0 10px}
-.pre .g:hover{background:#3a2933}.pre .x:hover{color:var(--live)}
+.pre{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.pre .pc{display:flex;flex-direction:column;gap:4px;min-width:0}
+.pre .g{position:relative;display:flex;flex-direction:column;padding:0;background:var(--surf2);color:var(--text);border:2px solid var(--line);border-radius:10px;overflow:hidden;text-align:left;cursor:pointer}
+.pre .g:disabled{opacity:.5;cursor:default}
+.pre .g:hover:not(:disabled){border-color:var(--mute)}
+.pre .pc.cur .g{border-color:var(--live);box-shadow:0 0 0 2px var(--live)}
+.pre .th{position:relative;aspect-ratio:16/9;background:#000;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:22px}
+.pre .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.pre .n{padding:6px 8px;font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pre .k{position:absolute;top:4px;left:4px;min-width:20px;height:20px;padding:0 5px;border-radius:6px;background:rgba(0,0,0,.72);color:#fff;font:700 12px/20px system-ui,sans-serif;text-align:center}
+.pre .s{position:absolute;top:4px;right:4px;height:20px;padding:0 5px;border-radius:6px;background:rgba(0,0,0,.72);color:var(--warn);font:700 12px/20px system-ui,sans-serif}
+.pre .live{position:absolute;bottom:4px;right:4px;height:18px;padding:0 6px;border-radius:6px;background:var(--live);color:#fff;font:700 10.5px/18px system-ui,sans-serif;letter-spacing:.05em}
+.pre .em{display:flex}.pre .em button{flex:1;background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left-width:0;padding:5px 0;font-size:14px}
+.pre .em button:first-child{border-left-width:1px;border-radius:8px 0 0 8px}.pre .em button:last-child{border-radius:0 8px 8px 0}
+.pre .em button:hover:not(:disabled){color:var(--text)}.pre .em button:disabled{opacity:.35}.pre .em .x:hover:not(:disabled){color:var(--live)}
 .cm-save{display:flex;gap:8px;margin-top:10px}
 .joy{position:relative;width:200px;height:200px;margin:4px auto 10px;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--surf2) 0,var(--bg) 100%);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .joy.on{border-color:var(--warn);cursor:grabbing}.joy.off{opacity:.5;pointer-events:none}
@@ -98,14 +110,17 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .joy .up{top:8px;left:50%;transform:translateX(-50%)}.joy .dn{bottom:8px;left:50%;transform:translateX(-50%)}.joy .lf{left:10px;top:50%;transform:translateY(-50%)}.joy .rt{right:10px;top:50%;transform:translateY(-50%)}
 .joy .knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:var(--surf2);border:2px solid var(--text);box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none;transition:transform .12s}
 .joy.on .knob{transition:none;background:var(--warn)}
+.lockbar{background:var(--live);color:#fff;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13.5px;font-weight:600;line-height:1.35}
+#cm-ptz.locked{border-color:var(--live)}
+.btn.lk[aria-pressed=true]{background:var(--live);color:#fff;border-color:var(--live)}
+.chk{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:13.5px;margin:0 0 8px;cursor:pointer}.chk input{margin:0}
+.lockbadge{position:absolute;top:10px;left:10px;z-index:2;background:var(--live);color:#fff;border-radius:8px;padding:4px 10px;font:700 12px system-ui,sans-serif;letter-spacing:.05em;pointer-events:none}
 .pos{text-align:center;color:var(--mute);font-size:12.5px;margin:-2px 0 10px;font-variant-numeric:tabular-nums}
 .ptzacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .ptzacts .btn,.stopb{height:46px;font-weight:700}
 .stopb{background:var(--live);color:#fff;border:0;border-radius:10px;font-size:15px;letter-spacing:.04em}.stopb:hover{filter:brightness(1.12)}.stopb:disabled{opacity:.5}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.phead h3{margin:0}
 .btn.sm{padding:5px 12px;font-size:13px}.btn.wide{width:100%;margin-bottom:10px}
-.pre.edit{grid-template-columns:1fr}.pre.edit .g{border-radius:10px 0 0 10px}
-.pre .m{background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left:0;padding:0 9px;font-size:14px}.pre .m:hover:not(:disabled){color:var(--text)}.pre .m:disabled{opacity:.35}
 .tchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
 .tchips label{display:flex;gap:6px;align-items:center;background:var(--surf2);border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:14px;font-weight:600;cursor:pointer}
 .tchips label.in{border-color:var(--warn)}.tchips input{margin:0}
@@ -155,7 +170,7 @@ h2{font-size:22px;margin-bottom:6px}
 .btn.dng{background:none;color:var(--live)}
 .tabs button[aria-selected=true]{border-bottom-color:var(--gold)}
 .cm-list button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--gold);color:#1a1204}
-.pad button:hover,.zoom button:hover,.pre .g:hover{background:#1a4a52}
+.pad button:hover,.zoom button:hover{background:#1a4a52}
 .frame{border-radius:20px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
 .panel{border-radius:18px}
 .panel h3{font-size:17px}
@@ -344,13 +359,14 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
   <div id="cm-main" hidden>
     <div class="cm-grid">
       <div>
-        <div class="frame"><img id="cm-img" alt="Image de la caméra"><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
+        <div class="frame"><img id="cm-img" alt="Image de la caméra"><span class="lockbadge" id="cm-lockbadge" hidden>🔒 MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
         <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload">Recharger l'image</button><button class="btn sec2" id="cm-edit">Réglages</button></div>
         <p class="hint" id="cm-info"></p>
         <div id="cm-quick" hidden><h3 style="margin:10px 0 6px">Adresse pour OBS (copier-coller)</h3><div id="cm-quick-a"></div><p class="hint" id="cm-quick-h"></p></div>
       </div>
       <div>
-        <div class="panel" id="cm-ptz"><h3>Orientation</h3>
+        <div class="panel" id="cm-ptz"><div class="phead"><h3>Orientation</h3><button class="btn sec2 sm lk" id="cm-lock" type="button" aria-pressed="false">🔒 Mode direct</button></div>
+          <div class="lockbar" id="cm-lockbar" role="status" hidden>MODE DIRECT — manette, zoom, clic sur l'image et réglages sont verrouillés. ■ STOP (ou Échap) reste actif.</div>
           <div class="joy" id="joy" role="application" aria-label="Manette : glissez pour tourner la caméra, plus loin = plus vite">
             <i class="ja up">▲</i><i class="ja dn">▼</i><i class="ja lf">◀</i><i class="ja rt">▶</i>
             <div class="knob" id="joy-knob"></div>
@@ -359,12 +375,15 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
           <div class="zoom"><button data-d="0,0,-1" aria-label="Zoom arrière">Zoom −</button><button data-d="0,0,1" aria-label="Zoom avant">Zoom +</button></div>
           <div class="ptzacts"><button class="btn sec2" id="cm-home" type="button">Départ</button><button class="stopb" id="cm-stop" type="button" aria-label="Arrêter tout mouvement">■ STOP</button></div>
           <div class="seg" role="group" aria-label="Vitesse" id="cm-speed"><button data-s=".2">Lent</button><button data-s=".5">Normal</button><button data-s="1">Rapide</button></div>
-          <p class="hint">Glissez la manette : plus loin, plus vite. Cliquez sur l'image pour y recentrer la caméra ; molette ou pincement pour zoomer. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>. La vitesse choisie vaut aussi pour les positions.</p>
+          <label class="chk"><input type="checkbox" id="cm-adapt" checked> Ralentir automatiquement quand on zoome</label>
+          <label class="chk"><input type="checkbox" id="cm-lockpos" checked> En mode direct, garder les positions actives</label>
+          <p class="hint">Glissez la manette : plus loin, plus vite. Cliquez sur l'image pour y recentrer la caméra ; molette ou pincement pour zoomer. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>, <span class="kbd">Échap</span> = STOP. La vitesse choisie vaut aussi pour les positions. « Mode direct » verrouille tout ce qui pourrait bouger la caméra par erreur ; pour le lever, une confirmation est demandée.</p>
         </div>
         <div class="panel" id="cm-pre"><div class="phead"><h3>Positions mémorisées</h3><button class="btn sec2 sm" id="cm-pedit" type="button" aria-pressed="false">Modifier</button></div>
           <div class="pre" id="cm-pres"></div>
           <div class="cm-save"><input type="text" id="cm-pname" maxlength="40" placeholder="Nom (ex. Chaire)" aria-label="Nom de la position"><button class="btn sec2" id="cm-psave">Mémoriser ici</button></div>
-          <p class="hint">Placez la caméra, donnez un nom, puis « Mémoriser ici ». Un appui sur la position la rejoint en douceur. « Modifier » : renommer, ranger, supprimer.</p>
+          <label class="chk" style="margin:8px 0 0"><input type="checkbox" id="cm-pset" checked> Mémoriser aussi la mise au point et la luminosité</label>
+          <p class="hint">Placez la caméra, réglez l'image, donnez un nom, puis « Mémoriser ici » : une photo du cadrage est gardée. Un appui sur la position (ou les touches <span class="kbd">1</span> à <span class="kbd">9</span>) la rejoint en douceur ; <span class="kbd">Page ↓</span> / <span class="kbd">Page ↑</span> : suivante / précédente. ☀ = réglages de l'image mémorisés. « Modifier » : renommer, ranger, mettre à jour (📷), supprimer.</p>
         </div>
         <div class="panel" id="cm-tour"><h3>Ronde automatique</h3>
           <div class="tchips" id="cm-tsteps"></div>

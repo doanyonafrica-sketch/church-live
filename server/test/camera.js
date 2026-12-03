@@ -3,7 +3,8 @@ const assert=require('assert'),http=require('http'),crypto=require('crypto'),os=
 const {createServer}=require('../server');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const USER='admin',PASS='s3cret!',RTSP_PORT=18554;
-const log=[];const st={noPresets:false,noStatus:false,bright:50};
+const log=[];const st={noPresets:false,noStatus:false,bright:50,focus:'AUTO'};
+const JPEG=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.alloc(400,7),Buffer.from([0xff,0xd9])]);   /* fausse vignette */
 /* Fausse caméra : refuse tout appel sans bon mot de passe haché (sauf l'heure), horloge décalée de 2 h */
 const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=>{
   const x=n=>(new RegExp('<(?:\\w+:)?'+n+'\\b[^>]*>([^<]*)<').exec(b)||[])[1];
@@ -16,16 +17,17 @@ const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=
   const want=nonce&&crypto.createHash('sha1').update(Buffer.concat([Buffer.from(nonce,'base64'),Buffer.from(created+PASS)])).digest('base64');
   const drift=created?Math.abs(Date.parse(created)-(Date.now()+skew)):1e9;
   if(x('Username')!==USER||dig!==want||drift>60e3)return fault('Sender not Authorized');
-  log.push(op+(op==='ContinuousMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='GotoPreset'?':'+x('PresetToken')+(/<(?:\w+:)?Speed\b/.test(b)?':v':''):'')+(op==='AbsoluteMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='SetImagingSettings'?':'+(/<(?:\w+:)?Brightness>([^<]+)</.exec(b)||[])[1]+(/AutoFocusMode>(\w+)</.exec(b)?'/'+/AutoFocusMode>(\w+)</.exec(b)[1]:''):'')+(op==='Move'&&/Continuous/.test(b)?':'+x('Speed'):''));
+  log.push(op+(op==='ContinuousMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='GotoPreset'?':'+x('PresetToken')+(/<(?:\w+:)?Speed\b/.test(b)?':v':''):'')+(op==='AbsoluteMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='SetImagingSettings'?':'+(/<(?:\w+:)?Brightness>([^<]+)</.exec(b)||[])[1]+(/AutoFocusMode>(\w+)</.exec(b)?'/'+/AutoFocusMode>(\w+)</.exec(b)[1]:''):'')+(op==='Move'&&/Continuous/.test(b)?':'+x('Speed'):'')+(op==='Move'&&/Absolute/.test(b)?':abs'+x('Position'):''));
   const base='http://127.0.0.1:'+cam.address().port;
   switch(op){
     case'GetCapabilities':return env('<tds:GetCapabilitiesResponse xmlns:tds="d"><tds:Capabilities><tt:Media><tt:XAddr>http://10.9.9.9:'+cam.address().port+'/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>'+base+'/onvif/ptz_service</tt:XAddr></tt:PTZ><tt:Imaging><tt:XAddr>'+base+'/onvif/imaging_service</tt:XAddr></tt:Imaging></tds:Capabilities></tds:GetCapabilitiesResponse>');
     case'GetDeviceInformation':return env('<tds:GetDeviceInformationResponse xmlns:tds="d"><tds:Manufacturer>FakeCam</tds:Manufacturer><tds:Model>Dome-X</tds:Model><tds:FirmwareVersion>1.2</tds:FirmwareVersion></tds:GetDeviceInformationResponse>');
     case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:VideoSourceConfiguration token="vsc"><tt:Name>vs</tt:Name><tt:SourceToken>vs1</tt:SourceToken></tt:VideoSourceConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
     case'GetStreamUri':return env('<trt:GetStreamUriResponse xmlns:trt="m"><trt:MediaUri><tt:Uri>rtsp://10.9.9.9:'+RTSP_PORT+'/'+x('ProfileToken')+'</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>');
-    case'GetStatus':if(st.noStatus){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
+    case'GetStatus':if(/VideoSourceToken/.test(b))return env('<timg:GetStatusResponse xmlns:timg="i"><timg:Status><tt:FocusStatus20><tt:Position>0.7</tt:Position></tt:FocusStatus20></timg:Status></timg:GetStatusResponse>');
+      if(st.noStatus){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
       return env('<tptz:GetStatusResponse xmlns:tptz="p"><tptz:PTZStatus><tt:Position><tt:PanTilt x="0.25" y="-0.5"/><tt:Zoom x="0.4"/></tt:Position></tptz:PTZStatus></tptz:GetStatusResponse>');
-    case'GetImagingSettings':return env('<timg:GetImagingSettingsResponse xmlns:timg="i"><timg:ImagingSettings><tt:Brightness>'+st.bright+'</tt:Brightness><tt:Focus><tt:AutoFocusMode>AUTO</tt:AutoFocusMode></tt:Focus></timg:ImagingSettings></timg:GetImagingSettingsResponse>');
+    case'GetImagingSettings':return env('<timg:GetImagingSettingsResponse xmlns:timg="i"><timg:ImagingSettings><tt:Brightness>'+st.bright+'</tt:Brightness><tt:Focus><tt:AutoFocusMode>'+st.focus+'</tt:AutoFocusMode></tt:Focus></timg:ImagingSettings></timg:GetImagingSettingsResponse>');
     case'GetOptions':return env('<timg:GetOptionsResponse xmlns:timg="i"><timg:ImagingOptions><tt:Brightness><tt:Min>0</tt:Min><tt:Max>100</tt:Max></tt:Brightness></timg:ImagingOptions></timg:GetOptionsResponse>');
     case'GetPresets':if(st.noPresets){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
       return env('<tptz:GetPresetsResponse xmlns:tptz="p"><tptz:Preset token="1"><tt:Name>Autel</tt:Name></tptz:Preset><tptz:Preset token="2"><tt:Name>Chorale</tt:Name></tptz:Preset></tptz:GetPresetsResponse>');
@@ -39,7 +41,7 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
 (async()=>{
   await new Promise(r=>cam.listen(0,'127.0.0.1',r));const cp=cam.address().port;
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tpr-cam-'));
-  const srv=createServer({dataDir:dir});await new Promise(r=>srv.listen(0,r));const port=srv.address().port;
+  const srv=createServer({dataDir:dir,snapshotCamera:async()=>JPEG});await new Promise(r=>srv.listen(0,r));const port=srv.address().port;
   let r;
   r=await api(port,'POST','/api/cameras',{name:'Dôme',host:'8.8.8.8'});assert.strictEqual(r.status,400,'adresse Internet refusée');
   r=await api(port,'POST','/api/cameras',{name:'Dôme',host:'nimportequoi'});assert.strictEqual(r.status,400,'nom de domaine refusé');
@@ -109,6 +111,38 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
   await IM({action:'focus',dir:0});assert(log.includes('Stop'),'arrêt de la mise au point');
   log.length=0;await IM({action:'focus',dir:-1});await wait(1800);assert(log.filter(l=>l==='Stop').length>=1,'la mise au point s\'arrête seule');
   console.log('OK panneau PTZ étendu (position, vitesse, impulsion, noms, ordre, ronde, positions locales, image)');
+  /* ── Vignettes et réglages d'image mémorisés avec les positions ── */
+  {
+    const raw=url=>new Promise((res,rej)=>http.get({host:'127.0.0.1',port,path:url},x=>{const b=[];x.on('data',d=>b.push(d));x.on('end',()=>res({status:x.statusCode,type:x.headers['content-type'],body:Buffer.concat(b)}))}).on('error',rej));
+    const T=t=>'/api/cameras/'+id+'/thumb/'+encodeURIComponent(t),pre=(j,t)=>j.presets.find(p=>p.token===t);
+    r=await P({action:'presets'});assert(r.json.presets.every(p=>p.thumb===0&&p.set===null),'au départ : ni vignette ni réglage');
+    r=await raw(T('2'));assert.strictEqual(r.status,404,'pas de vignette tant qu\'il n\'y en a pas');
+    st.bright=50;log.length=0;r=await P({action:'resave',token:'2'});assert(r.json.ok,JSON.stringify(r.json));
+    assert(log.includes('SetPreset'),'« Mettre à jour » remplace la position dans la caméra : '+log);
+    let p2=pre(r.json,'2');assert(p2.thumb>0,'vignette enregistrée');assert.deepStrictEqual(p2.set,{brightness:50,focus:'AUTO'},'réglages lus dans la caméra : '+JSON.stringify(p2));
+    r=await raw(T('2'));assert.strictEqual(r.status,200);assert.strictEqual(r.type,'image/jpeg');assert(r.body[0]===0xff&&r.body[1]===0xd8,'image JPEG');
+    r=await raw(T('1'));assert.strictEqual(r.status,404,'chaque position a sa propre vignette');
+    /* aller sur la position : la bonne image revient aussi */
+    st.bright=20;log.length=0;await P({action:'goto',token:'2'});await wait(400);
+    assert(log.includes('SetImagingSettings:50')&&log.includes('SetImagingSettings:undefined/AUTO'),'luminosité et mise au point rétablies : '+log);
+    log.length=0;await P({action:'goto',token:'1'});await wait(300);assert(!log.some(l=>/^SetImagingSettings/.test(l)),'position sans réglage mémorisé : image laissée telle quelle : '+log);
+    /* photo seule, sans les réglages */
+    r=await P({action:'resave',token:'2',withSet:false});p2=pre(r.json,'2');assert(p2.thumb>0&&p2.set===null,'photo gardée, réglages non mémorisés');
+    log.length=0;await P({action:'goto',token:'2'});await wait(300);assert(!log.some(l=>/^SetImagingSettings/.test(l)),'aucun réglage appliqué : '+log);
+    /* mise au point manuelle : sa position est mémorisée, puis rétablie une fois la caméra arrivée */
+    st.focus='MANUAL';st.bright=50;r=await P({action:'resave',token:'2'});p2=pre(r.json,'2');
+    assert.deepStrictEqual(p2.set,{brightness:50,focus:'MANUAL',focusPos:.7},'mise au point manuelle mémorisée : '+JSON.stringify(p2));
+    st.focus='AUTO';log.length=0;await P({action:'goto',token:'2'});await wait(3000);
+    assert(log.includes('SetImagingSettings:undefined/MANUAL')&&log.includes('Move:abs0.7'),'mise au point manuelle rétablie : '+log);
+    /* caméra sans mémoire de positions : position locale, avec sa vignette et ses réglages */
+    st.noPresets=true;st.bright=60;r=await P({action:'save',name:'Chaire'});const lt2=r.json.token,lp=pre(r.json,lt2);
+    assert(lp.local&&lp.thumb>0&&lp.set.brightness===60,'position locale : vignette et réglages : '+JSON.stringify(lp));
+    r=await raw(T(lt2));assert.strictEqual(r.status,200,'vignette d\'une position locale');
+    r=await P({action:'remove',token:lt2});r=await raw(T(lt2));assert.strictEqual(r.status,404,'la vignette disparaît avec la position');
+    st.noPresets=false;st.bright=50;
+    r=await raw('/api/cameras/inconnue/thumb/1');assert.strictEqual(r.status,404,'caméra inconnue');
+    console.log('OK vignettes et réglages mémorisés (photo, luminosité, mise au point automatique et manuelle, positions locales)');
+  }
   /* flux vidéo : nécessite un serveur RTSP de test (MEDIAMTX=chemin de l'exécutable) ; sinon cette partie est ignorée */
   if(process.env.MEDIAMTX){
     const cfg=path.join(dir,'mtx.yml');fs.writeFileSync(cfg,'rtspAddress: :'+RTSP_PORT+'\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\napi: no\nmetrics: no\npprof: no\nplayback: no\npaths:\n  all_others:\n');
@@ -144,7 +178,9 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
   /* modification, suppression */
   r=await api(port,'PUT','/api/cameras/'+id,{name:'Chœur'});assert.strictEqual(r.json.camera.name,'Chœur');
   r=await api(port,'POST','/api/cameras/'+id+'/ptz',{action:'presets'});assert(r.json.ok,'mot de passe conservé après modification sans mot de passe');
+  assert(fs.readdirSync(path.join(dir,'thumbs')).some(f=>f.startsWith(id+'-')),'des vignettes existent avant la suppression');
   r=await api(port,'DELETE','/api/cameras/'+id);assert(r.json.ok);
+  assert(!fs.readdirSync(path.join(dir,'thumbs')).some(f=>f.startsWith(id+'-')),'les vignettes de la caméra sont supprimées avec elle');
   r=await api(port,'GET','/api/cameras');assert.strictEqual(r.json.length,0);
   /* sans caméra, le serveur de direct reste intact */
   r=await api(port,'GET','/info');assert.strictEqual(r.json.app,'tpr-live');

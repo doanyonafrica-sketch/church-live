@@ -10,6 +10,8 @@ const el=(t,p,txt)=>{const e=document.createElement(t);if(p)Object.assign(e,p);i
 const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||'')};
 
 let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false;
+/* Mode direct (verrou, retenu même après un redémarrage), vitesse adaptée au zoom, dernière position envoyée */
+let locked=store.get('ptz-lock')==='1',lockPos=store.get('ptz-lockpos')!=='0',adapt=store.get('ptz-adapt')!=='0',lastGoto=null;
 
 /* ── Onglets ── */
 function show(t){
@@ -63,7 +65,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){halt();sto
 /* ── Informations, adresse OBS ── */
 async function loadInfo(){
   const id=cur.id,obs=$('cm-obs');obs.textContent='';$('cm-info').textContent='';$('cm-quick').hidden=true;$('cm-quick-a').textContent='';
-  ptzOk=true;posFail=0;pos=null;$('cm-pos').hidden=true;$('cm-imgp').hidden=true;setPtz(true);
+  ptzOk=true;posFail=0;pos=null;lastGoto=null;$('cm-pos').hidden=true;$('cm-imgp').hidden=true;setPtz(true);
   try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;
     const i=d.info||{};$('cm-info').textContent=[i.manufacturer,i.model,d.resolution&&d.resolution!=='0×0'?d.resolution:''].filter(Boolean).join(' · ');
     ptzOk=!!d.ptz;setPtz(ptzOk);if(d.imaging)loadImage();
@@ -83,7 +85,8 @@ function setPtz(on){
   for(const b of document.querySelectorAll('#cm-ptz button,#cm-psave,#cm-pname,#cm-pedit,#cm-tour button,#cm-tour input,#cm-pres button'))b.disabled=!on;
   $('joy').classList.toggle('off',!on);
   $('cm-ptz').style.opacity=$('cm-pre').style.opacity=$('cm-tour').style.opacity=on?'':.55;
-  if(!on){$('cm-pos').hidden=true;pos=null}}
+  if(!on){$('cm-pos').hidden=true;pos=null}
+  $('cm-lock').disabled=false;if(locked)lockDisable()}
 
 /* ── WebRTC pour OBS (serveur vidéo de TPR Live) : état de ce dôme, bouton, adresse à copier ── */
 let DOME=null;
@@ -114,23 +117,29 @@ setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden)domeLoad()},3000);
 
 /* ── Orientation : manette proportionnelle, départs et arrêts progressifs, impulsions (clic, molette, pincement) ── */
 let chain=Promise.resolve(),cmdErr='',pend=0,pos=null,posFail=0;
-const ptz=(b)=>{const id=cur&&cur.id;if(!id)return Promise.resolve();
+const SAFE=new Set(['stop','status','presets','tour-get','tour-stop']);
+const allowed=b=>!locked||SAFE.has(b.action)||(b.action==='goto'&&lockPos);   /* en mode direct : seuls STOP, la lecture et (au choix) les positions passent */
+function unmark(){if(lastGoto!=null){lastGoto=null;paintActive()}}
+const ptz=(b)=>{const id=cur&&cur.id;if(!id||!allowed(b))return Promise.resolve();
+  if(b.action==='move'||b.action==='pulse'||b.action==='home')unmark();
   pend++;
   chain=chain.then(()=>api('POST',A+'/'+id+'/ptz',b)).catch(e=>{cmdErr=e.message;if(tab==='cam')$('cm-info').textContent='Commande refusée : '+e.message}).finally(()=>{pend--});
   return chain};
 /* Le « conducteur » rapproche la vitesse envoyée de la vitesse voulue (≈ 0,3 s) : pas de à-coup à l'image. Un seul ordre en vol à la fois : jamais de file d'attente. */
+/* Plus on est zoomé, plus la manette ralentit (zoom 0 → 100 %, zoom 50 % → 33 %, plein zoom → 20 %, jamais moins de 15 %). Ne touche pas au zoom lui-même. */
+const zoomK=()=>adapt&&pos?Math.max(.15,1/(1+4*Math.max(0,Math.min(1,pos.zoom||0)))):1;
 const drive={t:[0,0,0],c:[0,0,0],timer:null,last:0,sent:[0,0,0],moving:false};
 let joyV={x:0,y:0},kx=0,ky=0,kz=0,zv=0;
 function driveSet(x,y,z){drive.t=[x,y,z];if(!drive.timer)drive.timer=setInterval(driveTick,90)}
 function driveTick(){
   const t=drive.t,c=drive.c;
   for(let i=0;i<3;i++){const d=t[i]-c[i];c[i]=Math.abs(d)<.04?t[i]:c[i]+d*(t[i]===0?.6:.4)}
-  const v=[c[0]*speed,c[1]*speed,c[2]];
+  const k=zoomK(),v=[c[0]*speed*k,c[1]*speed*k,c[2]];
   if(v.every(n=>Math.abs(n)<.02)&&t.every(n=>n===0)){c.fill(0);clearInterval(drive.timer);drive.timer=null;if(drive.moving){drive.moving=false;ptz({action:'stop'})}return}
   if(pend>0)return;
   if(v.some((n,i)=>Math.abs(n-drive.sent[i])>.03)||Date.now()-drive.last>700){drive.sent=v;drive.last=Date.now();drive.moving=true;ptz({action:'move',x:+v[0].toFixed(3),y:+v[1].toFixed(3),z:+v[2].toFixed(3)})}
 }
-function apply(){if(!ptzOk||!cur)return;const x=joyV.x||kx,y=joyV.y||ky,z=zv||kz;if(!x&&!y&&!z&&!drive.timer)return;driveSet(x,y,z)}
+function apply(){if(!ptzOk||!cur||locked)return;const x=joyV.x||kx,y=joyV.y||ky,z=zv||kz;if(!x&&!y&&!z&&!drive.timer)return;driveSet(x,y,z)}
 /* Arrêt immédiat (changement d'onglet, de caméra, perte du focus, ordre de position…) */
 function halt(){
   clearInterval(drive.timer);drive.timer=null;drive.t=[0,0,0];drive.c=[0,0,0];drive.sent=[0,0,0];
@@ -146,13 +155,13 @@ function joyPos(e){
   if(mm<dead)joyV={x:0,y:0};
   else{const g=Math.pow((mm-dead)/(1-dead),1.6),n=Math.hypot(dx,dy)||1;joyV={x:dx/n*g,y:-dy/n*g}}   /* courbe : précis au centre, rapide au bord */
   apply()}
-joy.addEventListener('pointerdown',e=>{if(!ptzOk||!cur)return;e.preventDefault();joyId=e.pointerId;joy.setPointerCapture(e.pointerId);joy.classList.add('on');joyPos(e)});
+joy.addEventListener('pointerdown',e=>{if(!ptzOk||!cur||locked)return;e.preventDefault();joyId=e.pointerId;joy.setPointerCapture(e.pointerId);joy.classList.add('on');joyPos(e)});
 joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyPos(e)});
 for(const ev of ['pointerup','pointercancel','lostpointercapture'])joy.addEventListener(ev,e=>{if(e.pointerId!==joyId)return;joyReset();apply()});
 /* Zoom (maintenu) */
 for(const b of document.querySelectorAll('.zoom button[data-d]')){
-  b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);zv=+b.dataset.d.split(',')[2];b.classList.add('on');apply()});
-  for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>{if(!b.classList.contains('on'))return;zv=0;b.classList.remove('on');apply()});
+  b.addEventListener('pointerdown',e=>{e.preventDefault();if(locked)return;b.setPointerCapture(e.pointerId);zv=+b.dataset.d.split(',')[2];b.classList.add('on');apply()});
+  for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>{if(!b.classList.contains('on'))return;zv=0;b.classList.remove('on');apply();setTimeout(pollPos,300)});   /* lit vite le nouveau zoom pour ajuster la vitesse */
 }
 $('cm-home').onclick=()=>{halt();ptz({action:'home'})};
 $('cm-stop').onclick=async()=>{halt();await ptz({action:'stop'});refreshTour()};
@@ -162,30 +171,33 @@ const pressed=new Set(),KEYS={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight
 const keyVec=()=>{kx=(pressed.has('r')?1:0)-(pressed.has('l')?1:0);ky=(pressed.has('u')?1:0)-(pressed.has('d')?1:0);kz=(pressed.has('z')?1:0)-(pressed.has('w')?1:0);apply()};
 document.addEventListener('keydown',e=>{
   if(tab!=='cam'||$('cm-form').open||e.ctrlKey||e.metaKey||e.altKey)return;
-  if(/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))return;
-  const k=KEYS[e.key];if(!k)return;e.preventDefault();if(e.repeat||!ptzOk||!cur)return;pressed.add(k);keyVec()});
+  const a=document.activeElement;if(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==='INPUT'&&/^(text|password|number|search)$/.test(a.type))))return;
+  if(e.key==='Escape'){e.preventDefault();$('cm-stop').click();return}   /* STOP, même en mode direct */
+  if(/^[1-9]$/.test(e.key)){e.preventDefault();if(!e.repeat)gotoPreset(PRES[+e.key-1]);return}
+  if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();if(!e.repeat)stepPreset(e.key==='PageDown'?1:-1);return}
+  const k=KEYS[e.key];if(!k)return;e.preventDefault();if(e.repeat||!ptzOk||!cur||locked)return;pressed.add(k);keyVec()});
 document.addEventListener('keyup',e=>{const k=KEYS[e.key];if(k&&pressed.delete(k))keyVec()});
 /* Image : un clic recentre la caméra (impulsion proportionnelle à la distance, plus courte quand on est zoomé) ; molette et pincement = zoom.
    Les constantes .8 et 300/400 se règlent ici si une caméra réagit trop ou pas assez. */
 const frame=document.querySelector('#cm-main .frame'),fp=new Map();let pd=0,pinchT=0,wheelT=0;
 const dist=()=>{const [a,b]=[...fp.values()];return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)};
 frame.addEventListener('click',e=>{
-  if(!ptzOk||!cur||Date.now()-pinchT<600||!$('cm-msg').hidden)return;
+  if(!ptzOk||!cur||locked||Date.now()-pinchT<600||!$('cm-msg').hidden)return;
   const r=frame.getBoundingClientRect(),dx=((e.clientX-r.left)/r.width-.5)*2,dy=-((e.clientY-r.top)/r.height-.5)*2;
   if(Math.hypot(dx,dy)<.08)return;
   halt();const d=el('i',{className:'ping'});d.style.left=(e.clientX-r.left)+'px';d.style.top=(e.clientY-r.top)+'px';frame.append(d);setTimeout(()=>d.remove(),700);
   const k=1/(1+3*(pos?pos.zoom:0));
   ptz({action:'pulse',x:+(dx*.8*k).toFixed(3),y:+(dy*.8*k).toFixed(3),z:0,ms:Math.round(300+Math.max(Math.abs(dx),Math.abs(dy))*400)})});
-frame.addEventListener('wheel',e=>{if(!ptzOk||!cur||tab!=='cam')return;e.preventDefault();const n=Date.now();if(n-wheelT<140)return;wheelT=n;halt();ptz({action:'pulse',x:0,y:0,z:e.deltaY<0?.6:-.6,ms:200})},{passive:false});
+frame.addEventListener('wheel',e=>{if(!ptzOk||!cur||tab!=='cam'||locked)return;e.preventDefault();const n=Date.now();if(n-wheelT<140)return;wheelT=n;halt();ptz({action:'pulse',x:0,y:0,z:e.deltaY<0?.6:-.6,ms:200})},{passive:false});
 frame.addEventListener('pointerdown',e=>{fp.set(e.pointerId,e);if(fp.size===2)pd=dist()});
 frame.addEventListener('pointermove',e=>{if(!fp.has(e.pointerId))return;fp.set(e.pointerId,e);
-  if(fp.size===2&&ptzOk&&cur){const d=dist();if(Math.abs(d-pd)>24){pinchT=Date.now();ptz({action:'pulse',x:0,y:0,z:d>pd?.6:-.6,ms:200});pd=d}}});
+  if(fp.size===2&&ptzOk&&cur&&!locked){const d=dist();if(Math.abs(d-pd)>24){pinchT=Date.now();ptz({action:'pulse',x:0,y:0,z:d>pd?.6:-.6,ms:200});pd=d}}});
 for(const ev of ['pointerup','pointercancel','pointerleave'])frame.addEventListener(ev,e=>{fp.delete(e.pointerId)});
 /* Position actuelle (lue dans la caméra ; masquée si elle ne la donne pas) */
 async function pollPos(){
   if(!cur||tab!=='cam'||document.hidden||!ptzOk||posFail>=3)return;const id=cur.id;
   try{const d=await api('POST',A+'/'+id+'/ptz',{action:'status'});if(!cur||cur.id!==id)return;pos=d.pos;posFail=0;
-    const pc=n=>Math.round(n*100)+' %';$('cm-pos').hidden=false;$('cm-pos').textContent='Horizontal '+pc(pos.pan)+' · Vertical '+pc(pos.tilt)+' · Zoom '+pc(pos.zoom)}
+    const pc=n=>Math.round(n*100)+' %';$('cm-pos').hidden=false;$('cm-pos').textContent='Horizontal '+pc(pos.pan)+' · Vertical '+pc(pos.tilt)+' · Zoom '+pc(pos.zoom)+(zoomK()<.97?' · Manette à '+pc(zoomK()):'')}
   catch{if(++posFail>=3){$('cm-pos').hidden=true;pos=null}}}
 setInterval(pollPos,1500);
 /* Vitesse (vaut pour la manette et pour les déplacements vers une position) */
@@ -201,37 +213,65 @@ async function loadPresets(){
   catch(e){PRES=[];TOUR={steps:[],dwell:20,running:false,i:-1,error:''};$('cm-pres').append(el('span',{className:'hint'},'Positions indisponibles : '+e.message));drawTour()}
 }
 function draw(d){if(d.presets)PRES=d.presets;if(d.tour)TOUR=d.tour;drawPresets();drawTour()}
-const act=async(b)=>{try{draw(await api('POST',A+'/'+cur.id+'/ptz',b))}catch(e){alert(e.message)}};
+const act=async(b)=>{if(locked)return;try{draw(await api('POST',A+'/'+cur.id+'/ptz',b))}catch(e){alert(e.message)}};
+function gotoPreset(p){
+  if(!p||!ptzOk||!cur||(locked&&!lockPos))return;
+  halt();lastGoto=p.token;paintActive();ptz({action:'goto',token:p.token,speed})}
+function stepPreset(d){
+  if(!PRES.length)return;const i=PRES.findIndex(p=>p.token===lastGoto);
+  gotoPreset(PRES[i<0?(d>0?0:PRES.length-1):Math.max(0,Math.min(PRES.length-1,i+d))])}
+/* Repère « ACTIVE » sur la dernière position envoyée (effacé dès qu'on bouge la caméra à la main) */
+function paintActive(){
+  for(const w of $('cm-pres').children){const on=!!w.dataset.t&&w.dataset.t===lastGoto;w.classList.toggle('cur',on);
+    const th=w.querySelector&&w.querySelector('.th');if(!th)continue;let b=th.querySelector('.live');
+    if(on&&!b)th.append(el('span',{className:'live'},'ACTIVE'));else if(!on&&b)b.remove()}}
+async function resave(p){
+  if(locked)return;halt();
+  try{await chain;draw(await api('POST',A+'/'+cur.id+'/ptz',{action:'resave',token:p.token,withSet:$('cm-pset').checked}))}
+  catch(e){alert('Impossible de mettre à jour la position : '+e.message)}}
 function drawPresets(){
   const box=$('cm-pres');box.textContent='';box.classList.toggle('edit',editMode);
   if(!PRES.length)box.append(el('span',{className:'hint',style:'margin:0'},'Aucune position mémorisée.'));
   PRES.forEach((p,i)=>{
-    const w=el('div'),g=el('button',{type:'button',className:'g',title:p.name},p.name);
-    g.onclick=()=>{halt();ptz({action:'goto',token:p.token,speed})};
+    const w=el('div',{className:'pc'}),sset=p.set?[p.set.brightness!=null?'luminosité '+Math.round(p.set.brightness):'',p.set.focus==='AUTO'?'mise au point automatique':p.set.focus==='MANUAL'?'mise au point manuelle':''].filter(Boolean).join(', '):'';
+    const g=el('button',{type:'button',className:'g',title:p.name+(i<9?' — touche '+(i+1):'')+(sset?' — réglages mémorisés : '+sset:'')});
+    w.dataset.t=p.token;g.disabled=!ptzOk||(locked&&!lockPos);
+    const th=el('span',{className:'th'});
+    if(p.thumb){const im=el('img',{alt:'',loading:'lazy',src:A+'/'+cur.id+'/thumb/'+encodeURIComponent(p.token)+'?v='+p.thumb});im.onerror=()=>{im.remove();th.prepend('📷')};th.append(im)}
+    else th.append('📷');
+    if(i<9)th.append(el('span',{className:'k'},String(i+1)));
+    if(p.set)th.append(el('span',{className:'s',title:'Réglages mémorisés : '+sset},'☀'));
+    g.append(th,el('span',{className:'n'},p.name));
+    g.onclick=()=>gotoPreset(p);
     w.append(g);
     if(editMode){
-      const mk=(t,title,fn,dis)=>{const b=el('button',{type:'button',className:'m',title},t);b.disabled=!!dis;b.onclick=fn;return b};
+      const em=el('div',{className:'em'});
+      const mk=(t,title,fn,dis)=>{const b=el('button',{type:'button',title,'aria-label':title},t);b.disabled=!!dis||locked;b.onclick=fn;return b};
       const swap=d=>{const a=PRES.map(x=>x.token);[a[i],a[i+d]]=[a[i+d],a[i]];act({action:'order',tokens:a})};
-      w.append(mk('✎','Renommer',()=>{const n=prompt('Nouveau nom de la position',p.name);if(n&&n.trim())act({action:'rename',token:p.token,name:n.trim()})}),
+      em.append(mk('✎','Renommer',()=>{const n=prompt('Nouveau nom de la position',p.name);if(n&&n.trim())act({action:'rename',token:p.token,name:n.trim()})}),
         mk('↑','Monter',()=>swap(-1),i===0),mk('↓','Descendre',()=>swap(1),i===PRES.length-1),
-        Object.assign(mk('×','Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'x'}))}
-    box.append(w)})
+        mk('📷','Mettre à jour avec le cadrage actuel (position, photo, réglages)',()=>{if(confirm('Remplacer la position « '+p.name+' » par le cadrage actuel de la caméra ?'))resave(p)}),
+        Object.assign(mk('×','Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'x'}));
+      w.append(em)}
+    box.append(w)});
+  paintActive()
 }
 $('cm-pedit').onclick=()=>{editMode=!editMode;$('cm-pedit').setAttribute('aria-pressed',editMode);$('cm-pedit').textContent=editMode?'Terminé':'Modifier';drawPresets()};
 $('cm-psave').onclick=async()=>{
   const name=$('cm-pname').value.trim();if(!name){$('cm-pname').focus();return}
-  halt();const b=$('cm-psave');b.disabled=true;
-  try{await chain;draw(await api('POST',A+'/'+cur.id+'/ptz',{action:'save',name}));$('cm-pname').value=''}
+  if(locked)return;halt();const b=$('cm-psave');b.disabled=true;b.textContent='Mémorisation…';
+  try{await chain;draw(await api('POST',A+'/'+cur.id+'/ptz',{action:'save',name,withSet:$('cm-pset').checked}));$('cm-pname').value=''}
   catch(e){alert('Impossible de mémoriser la position : '+e.message)}
-  b.disabled=!ptzOk};
+  b.textContent='Mémoriser ici';b.disabled=!ptzOk||locked};
 $('cm-pname').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('cm-psave').click()}});
 
 /* ── Ronde automatique : visite les positions cochées, dans l'ordre de la liste ── */
 function drawTour(){
+  if(TOUR.running&&TOUR.i>=0&&TOUR.steps[TOUR.i]&&TOUR.steps[TOUR.i]!==lastGoto){lastGoto=TOUR.steps[TOUR.i];paintActive()}
   const box=$('cm-tsteps');box.textContent='';
   if(!PRES.length)box.append(el('span',{className:'hint',style:'margin:0'},'Mémorisez d\'abord au moins deux positions.'));
   for(const p of PRES){
-    const on=TOUR.steps.includes(p.token),l=el('label',{className:on?'in':''}),c=el('input',{type:'checkbox'});c.checked=on;c.disabled=!ptzOk;
+    const on=TOUR.steps.includes(p.token),l=el('label',{className:on?'in':''}),c=el('input',{type:'checkbox'});c.checked=on;c.disabled=!ptzOk||locked;
     c.onchange=()=>saveTour();l.append(c,document.createTextNode(p.name));l.dataset.t=p.token;box.append(l)}
   if(document.activeElement!==$('cm-tdwell'))$('cm-tdwell').value=TOUR.dwell;
   const n=TOUR.steps.length,b=$('cm-tgo');b.textContent=TOUR.running?'Arrêter la ronde':'Démarrer la ronde';b.className='btn'+(TOUR.running?' dng':'');
@@ -245,6 +285,7 @@ async function saveTour(){
   try{const d=await api('POST',A+'/'+cur.id+'/ptz',{action:'tour-set',steps,dwell:+$('cm-tdwell').value||20});TOUR=d.tour;drawTour()}catch(e){$('cm-tst').textContent=e.message}}
 $('cm-tdwell').onchange=saveTour;
 $('cm-tgo').onclick=async()=>{
+  if(locked&&!TOUR.running)return;
   const b=$('cm-tgo');b.disabled=true;
   try{if(TOUR.running)TOUR=(await api('POST',A+'/'+cur.id+'/ptz',{action:'tour-stop'})).tour;
     else{halt();await saveTour();TOUR=(await api('POST',A+'/'+cur.id+'/ptz',{action:'tour-start'})).tour}}
@@ -254,7 +295,7 @@ async function refreshTour(){if(!cur)return;try{TOUR=(await api('POST',A+'/'+cur
 setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden&&TOUR.running)refreshTour()},2000);
 
 /* ── Image : mise au point (maintenue), mise au point automatique, luminosité ── */
-const imgApi=b=>api('POST',A+'/'+cur.id+'/image',b);
+const imgApi=b=>locked&&b.action!=='get'?Promise.reject(new Error('Mode direct : réglages de l\'image verrouillés.')):api('POST',A+'/'+cur.id+'/image',b);
 const imsg=t=>{$('cm-imsg').textContent=t||''};
 async function loadImage(){
   const id=cur.id;imsg('');$('cm-imgp').hidden=false;$('cm-brw').hidden=true;
@@ -271,6 +312,28 @@ for(const b of document.querySelectorAll('#cm-focus button')){
 $('cm-af').onclick=async()=>{try{await imgApi({action:'autofocus'});imsg('Mise au point : automatique.')}catch(e){imsg(e.message)}};
 let brT=null;
 $('cm-br').oninput=()=>{const v=+$('cm-br').value;$('cm-brv').textContent=Math.round(v);clearTimeout(brT);brT=setTimeout(()=>imgApi({action:'brightness',v}).catch(e=>imsg(e.message)),250)};
+
+/* ── Mode direct : verrouille tout ce qui pourrait bouger la caméra par erreur ── */
+const LOCK_SEL='#cm-ptz button:not(#cm-stop):not(#cm-lock),#cm-psave,#cm-pname,#cm-pset,#cm-pedit,#cm-tour input,#cm-imgp button,#cm-imgp input';
+function lockDisable(){
+  for(const b of document.querySelectorAll(LOCK_SEL))b.disabled=true;
+  joy.classList.add('off');
+  for(const b of document.querySelectorAll('#cm-pres .g'))b.disabled=!ptzOk||!lockPos}
+function paintLock(){
+  const L=locked,b=$('cm-lock');b.setAttribute('aria-pressed',L);b.textContent=L?'🔓 Déverrouiller':'🔒 Mode direct';
+  $('cm-lockbar').hidden=!L;$('cm-lockbadge').hidden=!L;$('cm-ptz').classList.toggle('locked',L);
+  $('cm-lockbar').textContent='MODE DIRECT — manette, zoom, clic sur l\'image et réglages verrouillés. '+(lockPos?'Les positions (touches 1 à 9) restent actives. ':'Les positions sont verrouillées aussi. ')+'■ STOP (ou Échap) reste actif.'}
+function setLock(on){
+  if(on===locked)return;
+  if(!on&&!confirm('Déverrouiller les commandes de la caméra ?\nUn geste involontaire pourrait alors bouger l\'image à l\'antenne.'))return;
+  halt();locked=on;store.set('ptz-lock',on?'1':'0');
+  if(on){editMode=false;$('cm-pedit').setAttribute('aria-pressed',false);$('cm-pedit').textContent='Modifier'}
+  else{setPtz(ptzOk);for(const b of document.querySelectorAll('#cm-pset,#cm-imgp button,#cm-imgp input'))b.disabled=false}
+  paintLock();drawPresets();drawTour();if(on)lockDisable()}
+$('cm-lock').onclick=()=>setLock(!locked);
+$('cm-adapt').checked=adapt;$('cm-adapt').onchange=()=>{adapt=$('cm-adapt').checked;store.set('ptz-adapt',adapt?'1':'0')};
+$('cm-lockpos').checked=lockPos;$('cm-lockpos').onchange=()=>{lockPos=$('cm-lockpos').checked;store.set('ptz-lockpos',lockPos?'1':'0');paintLock();if(locked)lockDisable()};
+paintLock();if(locked){$('cm-pedit').disabled=true}
 
 /* ── Formulaire d'ajout / de modification ── */
 const dlg=$('cm-form');let editing=null;

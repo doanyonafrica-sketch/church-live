@@ -134,8 +134,36 @@ const IMG={
   async focus(s,dir){
     if(!dir)return imgCall(s,'<timg:Stop>'+V(s)+'</timg:Stop>');
     try{await IMG.set(s,'<tt:Focus><tt:AutoFocusMode>MANUAL</tt:AutoFocusMode></tt:Focus>')}catch(e){if(e.auth)throw e}   /* le réglage manuel doit être autorisé avant de bouger */
-    return imgCall(s,'<timg:Move>'+V(s)+'<timg:Focus><tt:Continuous><tt:Speed>'+(dir>0?.5:-.5)+'</tt:Speed></tt:Continuous></timg:Focus></timg:Move>')}
+    return imgCall(s,'<timg:Move>'+V(s)+'<timg:Focus><tt:Continuous><tt:Speed>'+(dir>0?.5:-.5)+'</tt:Speed></tt:Continuous></timg:Focus></timg:Move>')},
+  /* position de mise au point (si la caméra la donne) : sert à retrouver une mise au point manuelle */
+  async focusPos(s){const x=await imgCall(s,'<timg:GetStatus>'+V(s)+'</timg:GetStatus>');const v=tag(tag(x,'FocusStatus20')||x,'Position');return v!=null&&isFinite(+v)?+v:null},
+  focusAbs:(s,v)=>imgCall(s,'<timg:Move>'+V(s)+'<timg:Focus><tt:Absolute><tt:Position>'+(+v)+'</tt:Position></tt:Absolute></timg:Focus></timg:Move>')
 };
+/* Réglages d'image mémorisés avec une position : luminosité et mise au point (automatique, ou manuelle avec sa position quand la caméra la donne).
+   Tout est « au mieux » : une caméra qui ne sait pas faire l'une de ces choses ne bloque jamais la position. */
+async function readSettings(s){
+  if(!s.canImaging)return null;
+  try{const g=await IMG.get(s),o={};
+    if(g.brightness&&isFinite(g.brightness.v))o.brightness=g.brightness.v;
+    if(g.focusMode==='AUTO'||g.focusMode==='MANUAL')o.focus=g.focusMode;
+    if(o.focus==='MANUAL'){try{const fp=await IMG.focusPos(s);if(fp!=null)o.focusPos=fp}catch(e){if(e.auth)throw e}}
+    return Object.keys(o).length?o:null}
+  catch(e){if(e.auth)throw e;return null}}
+async function applySettings(s,o,delay=2500){
+  if(!o||!s.canImaging)return;
+  if(o.brightness!=null){try{await IMG.brightness(s,o.brightness)}catch{}}
+  if(o.focus==='AUTO'){try{await IMG.autofocus(s)}catch{}}
+  else if(o.focus==='MANUAL'&&o.focusPos!=null){   /* on attend que la caméra soit arrivée avant de régler la mise au point */
+    await new Promise(r=>{const t=setTimeout(r,delay);if(t.unref)t.unref()});
+    try{await IMG.set(s,'<tt:Focus><tt:AutoFocusMode>MANUAL</tt:AutoFocusMode></tt:Focus>');await IMG.focusAbs(s,o.focusPos)}catch{}}}
+/* Vignette : une image du flux (ffmpeg, une seule image, 320 px de large). Renvoie null si la caméra ne donne pas d'image. */
+function snapshot(url,ms=8000){
+  return new Promise(res=>{
+    let p,done=false,t;const out=[];const fin=b=>{if(done)return;done=true;clearTimeout(t);try{p&&p.kill('SIGKILL')}catch{}res(b)};
+    try{p=spawn(ffmpegPath(),['-hide_banner','-loglevel','error','-rtsp_transport','tcp','-i',url,'-frames:v','1','-an','-vf','scale=320:-2','-q:v','5','-f','image2pipe','-c:v','mjpeg','pipe:1'],{stdio:['ignore','pipe','ignore'],windowsHide:true})}catch{return res(null)}
+    p.stdout.on('data',d=>{out.push(d)});p.on('error',()=>fin(null));
+    p.on('close',()=>{const b=Buffer.concat(out);fin(b.length>200&&b[0]===0xff&&b[1]===0xd8?b:null)});
+    t=setTimeout(()=>fin(null),ms)})}
 
 /* ───────────── ffmpeg : RTSP → MJPEG ───────────── */
 function ffmpegPath(){try{return require('ffmpeg-static').replace('app.asar'+path.sep,'app.asar.unpacked'+path.sep)}catch{return 'ffmpeg'}}
@@ -180,7 +208,8 @@ const pub=c=>({id:c.id,name:c.name,host:c.host,port:c.port,user:c.user||'',hasPa
 
 /* ───────────── Routes HTTP ───────────── */
 function mount(app,express,opts={}){
-  const db=store(opts.dataDir||process.env.TPR_DATA||path.join(os.homedir(),'.tpr-live'),opts.cipher);
+  const dataDir=opts.dataDir||process.env.TPR_DATA||path.join(os.homedir(),'.tpr-live');
+  const db=store(dataDir,opts.cipher);
   const streams=new Streams(),sessions=new Map(),stops=new Map(),tours=new Map(),focusStops=new Map();
   process.once('exit',()=>streams.killAll());   /* filet de sécurité : ffmpeg ne survit jamais à l'application */
   const changed=()=>{try{opts.onChange&&opts.onChange()}catch{}};   /* le serveur relit la liste des dômes pour le WebRTC */
@@ -208,7 +237,7 @@ function mount(app,express,opts={}){
   app.put(A+'/:id',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
     Object.assign(c,f.v);db.save();sessions.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
-  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);db.del(c.id);changed();ok(r)}));
+  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
   app.post(A+'/probe',J,wrap(async(q,r)=>{const b=q.body||{},f=fields(b);if(f.error)return bad(r,400,f.error);
@@ -241,6 +270,11 @@ function mount(app,express,opts={}){
     /* Sans image au bout de 12 s : on coupe pour que l'interface affiche une erreur */
     const t=setTimeout(()=>{const s=streams.m.get(c.id);if(s&&!s.got){const e=s.err;streams.kill(c.id);if(!r.writableEnded)r.end()}},12000);r.on('close',()=>clearTimeout(t));
   });
+  app.get(A+'/:id/thumb/:tok',(q,r)=>{
+    const c=db.get(q.params.id);if(!c)return bad(r,404,'Caméra inconnue.');
+    const f=thumbFile(c.id,q.params.tok);
+    fs.readFile(f,(e,b)=>{if(e)return bad(r,404,'Pas de vignette.');
+      r.set({'Content-Type':'image/jpeg','Cache-Control':'private, max-age=86400','Content-Length':b.length});r.end(b)})});
   app.get(A+'/:id/stream-error',(q,r)=>{const s=streams.m.get(q.params.id);r.json({error:s?s.err:''})});
 
   /* PTZ. Arrêt automatique si l'ordre « stop » se perd (fenêtre fermée, bouton relâché hors de l'écran…) */
@@ -253,14 +287,37 @@ function mount(app,express,opts={}){
   async function listPresets(c,s){
     let nat=[];try{nat=await PTZ.presets(s)}catch(e){if(e.auth)throw e}
     const names=c.names||{};
-    const list=[...nat.map(p=>({token:p.token,name:short(names[p.token],40)||p.name,local:false})),
-                ...(c.spots||[]).map(p=>({token:'L:'+p.id,name:p.name,local:true}))];
+    const mt=t=>(c.meta&&c.meta[t])||{};
+    const extra=t=>({thumb:mt(t).thumb||0,set:mt(t).set||null});   /* thumb : date de la vignette (0 = aucune) ; set : réglages d'image mémorisés */
+    const list=[...nat.map(p=>({token:p.token,name:short(names[p.token],40)||p.name,local:false,...extra(p.token)})),
+                ...(c.spots||[]).map(p=>({token:'L:'+p.id,name:p.name,local:true,...extra('L:'+p.id)}))];
     const o=c.order||[],at=t=>{const i=o.indexOf(t);return i<0?1e6:i};
     return list.map((p,i)=>({p,i})).sort((x,y)=>at(x.p.token)-at(y.p.token)||x.i-y.i).map(x=>x.p)}
   const spotOf=(c,tok)=>String(tok).startsWith('L:')?(c.spots||[]).find(x=>'L:'+x.id===String(tok)):null;
-  const gotoTok=async(c,s,tok,sp)=>{const sp0=spotOf(c,tok);
-    if(String(tok).startsWith('L:')){if(!sp0)throw new OnvifError('Position inconnue.');return PTZ.absolute(s,sp0,sp)}
-    return PTZ.goto(s,String(tok),sp)};
+  const gotoTok=async(c,s,tok,sp,why='manuel')=>{const sp0=spotOf(c,tok);
+    if(String(tok).startsWith('L:')){if(!sp0)throw new OnvifError('Position inconnue.');await PTZ.absolute(s,sp0,sp)}
+    else await PTZ.goto(s,String(tok),sp);
+    try{opts.log&&opts.log('ptz-goto',{cam:c.name,pos:short(sp0?sp0.name:(c.names&&c.names[tok])||tok,40),why})}catch{}
+    const set=(metaOf(c,tok)||{}).set;if(set)applySettings(s,set).catch(()=>{})};   /* en arrière-plan : la réponse ne l'attend pas */
+
+  /* Vignettes (une image JPEG par position) et réglages d'image : c.meta[jeton]={thumb:date,set:{brightness,focus,focusPos},pos:{pan,tilt,zoom}} ; images dans <données>/thumbs */
+  const thumbDir=path.join(dataDir,'thumbs');
+  const thumbFile=(id,tok)=>path.join(thumbDir,id+'-'+crypto.createHash('sha1').update(String(tok)).digest('hex').slice(0,12)+'.jpg');
+  const metaOf=(c,tok)=>c.meta&&c.meta[tok];
+  const thumbDel=(id,tok)=>{try{fs.rmSync(thumbFile(id,tok),{force:true})}catch{}};
+  const thumbDelAll=id=>{try{for(const f of fs.readdirSync(thumbDir))if(f.startsWith(id+'-'))fs.rmSync(path.join(thumbDir,f),{force:true})}catch{}};
+  const streamUrl=async c=>{let url=c.rtsp;if(!url){const s=await sess(c);url=s.rtspSub||s.rtspMain}return url?withAuth(url,c.user,c.pass):null};
+  /* Prend la photo et lit les réglages de la caméra telle qu'elle est maintenant (elle est sur la position). Aucune erreur ici ne fait échouer la mémorisation. */
+  async function captureMeta(c,s,tok,withSet){
+    const [img,set,pos]=await Promise.all([
+      Promise.resolve().then(async()=>{const u=await streamUrl(c);return u?(opts.snapshot||snapshot)(u):null}).catch(()=>null),
+      withSet===false?null:readSettings(s).catch(e=>{if(e.auth)throw e;return null}),
+      PTZ.status(s).catch(()=>null)]);
+    c.meta=c.meta||{};const m=c.meta[tok]=c.meta[tok]||{};
+    if(img){try{fs.mkdirSync(thumbDir,{recursive:true});fs.writeFileSync(thumbFile(c.id,tok),img);m.thumb=Date.now()}catch{}}
+    if(withSet===false)delete m.set;else if(set)m.set=set;
+    if(pos)m.pos=pos;
+    db.save()}
 
   /* Ronde automatique : la caméra visite les positions choisies, une par une, tant qu'on ne l'arrête pas. Tout ordre manuel l'arrête aussitôt. */
   const tourCfg=c=>{const t=c.tour||{};return{steps:Array.isArray(t.steps)?t.steps:[],dwell:Math.max(3,Math.min(600,Math.round(+t.dwell)||20))}};
@@ -271,7 +328,7 @@ function mount(app,express,opts={}){
     const st={running:true,i:-1,timer:null,error:'',fails:0};tours.set(c.id,st);
     const step=async()=>{if(!st.running)return;const cfg=tourCfg(c);if(cfg.steps.length<2){stopTour(c.id);return}
       st.i=(st.i+1)%cfg.steps.length;
-      try{const s=await sess(c);await gotoTok(c,s,cfg.steps[st.i],.35);st.fails=0}
+      try{const s=await sess(c);await gotoTok(c,s,cfg.steps[st.i],.35,'ronde');st.fails=0}
       catch(e){st.fails++;st.error=e.message||'Erreur';if(st.fails>=3){st.running=false;return}}
       if(st.running){st.timer=setTimeout(step,cfg.dwell*1000);if(st.timer.unref)st.timer.unref()}};
     step()}
@@ -295,13 +352,18 @@ function mount(app,express,opts={}){
         if(!tok){   /* pas de mémoire dans la caméra : TPR Live retient la position lui-même */
           if((c.spots||[]).length>=32)throw new OnvifError('32 positions au maximum.');
           const pos=await PTZ.status(s);c.spots=c.spots||[];const id=rnd();c.spots.push({id,name:name||('Position '+(c.spots.length+1)),...pos});db.save();tok='L:'+id}
+        await captureMeta(c,s,tok,b.withSet);
         return ok(r,{token:tok,...await payload(c,s)})}
+      /* « Mettre à jour » : la caméra est revenue sur le bon cadrage, on remplace la position, la photo et les réglages */
+      case'resave':{const tok=String(b.token),sp0=spotOf(c,tok);
+        if(sp0)Object.assign(sp0,await PTZ.status(s));else await PTZ.save(s,'',tok);
+        db.save();await captureMeta(c,s,tok,b.withSet);return ok(r,await payload(c,s))}
       case'rename':{const tok=String(b.token),name=short(b.name,40);if(!name)return bad(r,400,'Donnez un nom à la position.');
         const sp0=spotOf(c,tok);if(sp0)sp0.name=name;else{c.names=c.names||{};c.names[tok]=name}db.save();return ok(r,await payload(c,s))}
       case'order':{const list=Array.isArray(b.tokens)?b.tokens.slice(0,64).map(x=>short(x,80)).filter(Boolean):[];c.order=list;db.save();return ok(r,await payload(c,s))}
       case'remove':{const tok=String(b.token),sp0=spotOf(c,tok);
         if(sp0)c.spots=c.spots.filter(x=>x!==sp0);else await PTZ.remove(s,tok);
-        if(c.names)delete c.names[tok];if(c.order)c.order=c.order.filter(x=>x!==tok);
+        if(c.names)delete c.names[tok];if(c.meta)delete c.meta[tok];thumbDel(c.id,tok);if(c.order)c.order=c.order.filter(x=>x!==tok);
         if(c.tour&&Array.isArray(c.tour.steps))c.tour.steps=c.tour.steps.filter(x=>x!==tok);
         stopTour(c.id);db.save();return ok(r,await payload(c,s))}
       case'tour-get':return ok(r,{tour:tourState(c)});
@@ -332,4 +394,4 @@ function mount(app,express,opts={}){
       return o}))}
   return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
 }
-module.exports={mount,open,PTZ,isLan,store};
+module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings};
