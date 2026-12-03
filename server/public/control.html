@@ -92,6 +92,28 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .pre .x{background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left:0;border-radius:0 10px 10px 0;padding:0 10px}
 .pre .g:hover{background:#3a2933}.pre .x:hover{color:var(--live)}
 .cm-save{display:flex;gap:8px;margin-top:10px}
+.joy{position:relative;width:200px;height:200px;margin:4px auto 10px;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--surf2) 0,var(--bg) 100%);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.joy.on{border-color:var(--warn);cursor:grabbing}.joy.off{opacity:.5;pointer-events:none}
+.joy .ja{position:absolute;font-style:normal;color:var(--mute);font-size:18px;line-height:1;pointer-events:none}
+.joy .up{top:8px;left:50%;transform:translateX(-50%)}.joy .dn{bottom:8px;left:50%;transform:translateX(-50%)}.joy .lf{left:10px;top:50%;transform:translateY(-50%)}.joy .rt{right:10px;top:50%;transform:translateY(-50%)}
+.joy .knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:var(--surf2);border:2px solid var(--text);box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none;transition:transform .12s}
+.joy.on .knob{transition:none;background:var(--warn)}
+.pos{text-align:center;color:var(--mute);font-size:12.5px;margin:-2px 0 10px;font-variant-numeric:tabular-nums}
+.ptzacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.ptzacts .btn,.stopb{height:46px;font-weight:700}
+.stopb{background:var(--live);color:#fff;border:0;border-radius:10px;font-size:15px;letter-spacing:.04em}.stopb:hover{filter:brightness(1.12)}.stopb:disabled{opacity:.5}
+.phead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.phead h3{margin:0}
+.btn.sm{padding:5px 12px;font-size:13px}.btn.wide{width:100%;margin-bottom:10px}
+.pre.edit{grid-template-columns:1fr}.pre.edit .g{border-radius:10px 0 0 10px}
+.pre .m{background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left:0;padding:0 9px;font-size:14px}.pre .m:hover:not(:disabled){color:var(--text)}.pre .m:disabled{opacity:.35}
+.tchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.tchips label{display:flex;gap:6px;align-items:center;background:var(--surf2);border:1px solid var(--line);border-radius:99px;padding:6px 12px;font-size:14px;font-weight:600;cursor:pointer}
+.tchips label.in{border-color:var(--warn)}.tchips input{margin:0}
+.dw{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px;white-space:nowrap}.dw input[type=number]{width:70px}
+#cm-brw{margin-top:4px}#cm-brw input[type=range]{width:100%;margin-top:6px}
+.frame{touch-action:none}
+.ping{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid var(--warn);border-radius:50%;pointer-events:none;animation:ping .7s ease-out forwards}
+@keyframes ping{from{transform:scale(.4);opacity:1}to{transform:scale(1.5);opacity:0}}
 input[type=text],input[type=password],input[type=number]{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 12px;min-width:0}
 input:focus-visible{outline:2px solid var(--warn);outline-offset:1px}
 .cm-save input{flex:1}
@@ -329,19 +351,31 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
       </div>
       <div>
         <div class="panel" id="cm-ptz"><h3>Orientation</h3>
-          <div class="pad" id="pad">
-            <span></span><button data-d="0,1,0" aria-label="Monter">▲</button><span></span>
-            <button data-d="-1,0,0" aria-label="Tourner à gauche">◀</button><button class="mid" id="cm-home" aria-label="Retour à la position de départ">Départ</button><button data-d="1,0,0" aria-label="Tourner à droite">▶</button>
-            <span></span><button data-d="0,-1,0" aria-label="Descendre">▼</button><span></span>
+          <div class="joy" id="joy" role="application" aria-label="Manette : glissez pour tourner la caméra, plus loin = plus vite">
+            <i class="ja up">▲</i><i class="ja dn">▼</i><i class="ja lf">◀</i><i class="ja rt">▶</i>
+            <div class="knob" id="joy-knob"></div>
           </div>
+          <div class="pos" id="cm-pos" hidden></div>
           <div class="zoom"><button data-d="0,0,-1" aria-label="Zoom arrière">Zoom −</button><button data-d="0,0,1" aria-label="Zoom avant">Zoom +</button></div>
+          <div class="ptzacts"><button class="btn sec2" id="cm-home" type="button">Départ</button><button class="stopb" id="cm-stop" type="button" aria-label="Arrêter tout mouvement">■ STOP</button></div>
           <div class="seg" role="group" aria-label="Vitesse" id="cm-speed"><button data-s=".2">Lent</button><button data-s=".5">Normal</button><button data-s="1">Rapide</button></div>
-          <p class="hint">Maintenez un bouton pour bouger. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>.</p>
+          <p class="hint">Glissez la manette : plus loin, plus vite. Cliquez sur l'image pour y recentrer la caméra ; molette ou pincement pour zoomer. Clavier : flèches, <span class="kbd">+</span> / <span class="kbd">−</span>. La vitesse choisie vaut aussi pour les positions.</p>
         </div>
-        <div class="panel" id="cm-pre"><h3>Positions mémorisées</h3>
+        <div class="panel" id="cm-pre"><div class="phead"><h3>Positions mémorisées</h3><button class="btn sec2 sm" id="cm-pedit" type="button" aria-pressed="false">Modifier</button></div>
           <div class="pre" id="cm-pres"></div>
           <div class="cm-save"><input type="text" id="cm-pname" maxlength="40" placeholder="Nom (ex. Chaire)" aria-label="Nom de la position"><button class="btn sec2" id="cm-psave">Mémoriser ici</button></div>
-          <p class="hint">Placez la caméra, donnez un nom, puis « Mémoriser ici ». Un appui sur la position la rejoint.</p>
+          <p class="hint">Placez la caméra, donnez un nom, puis « Mémoriser ici ». Un appui sur la position la rejoint en douceur. « Modifier » : renommer, ranger, supprimer.</p>
+        </div>
+        <div class="panel" id="cm-tour"><h3>Ronde automatique</h3>
+          <div class="tchips" id="cm-tsteps"></div>
+          <div class="cm-save"><label class="dw">Rester <input type="number" id="cm-tdwell" min="3" max="600" value="20" aria-label="Secondes sur chaque position"> s</label><button class="btn" id="cm-tgo" type="button">Démarrer la ronde</button></div>
+          <p class="hint" id="cm-tst"></p>
+        </div>
+        <div class="panel" id="cm-imgp" hidden><h3>Image</h3>
+          <div class="zoom" id="cm-focus"><button data-f="-1" aria-label="Mise au point plus proche">Net −</button><button data-f="1" aria-label="Mise au point plus loin">Net +</button></div>
+          <button class="btn sec2 wide" id="cm-af" type="button">Mise au point automatique</button>
+          <div id="cm-brw" hidden><label class="dw" for="cm-br">Luminosité <b id="cm-brv"></b></label><input type="range" id="cm-br" aria-label="Luminosité"></div>
+          <p class="hint" id="cm-imsg"></p>
         </div>
       </div>
     </div>

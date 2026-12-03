@@ -3,7 +3,7 @@ const assert=require('assert'),http=require('http'),crypto=require('crypto'),os=
 const {createServer}=require('../server');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const USER='admin',PASS='s3cret!',RTSP_PORT=18554;
-const log=[];
+const log=[];const st={noPresets:false,noStatus:false,bright:50};
 /* Fausse caméra : refuse tout appel sans bon mot de passe haché (sauf l'heure), horloge décalée de 2 h */
 const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=>{
   const x=n=>(new RegExp('<(?:\\w+:)?'+n+'\\b[^>]*>([^<]*)<').exec(b)||[])[1];
@@ -16,15 +16,21 @@ const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=
   const want=nonce&&crypto.createHash('sha1').update(Buffer.concat([Buffer.from(nonce,'base64'),Buffer.from(created+PASS)])).digest('base64');
   const drift=created?Math.abs(Date.parse(created)-(Date.now()+skew)):1e9;
   if(x('Username')!==USER||dig!==want||drift>60e3)return fault('Sender not Authorized');
-  log.push(op+(op==='ContinuousMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='GotoPreset'?':'+x('PresetToken'):''));
+  log.push(op+(op==='ContinuousMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='GotoPreset'?':'+x('PresetToken')+(/<(?:\w+:)?Speed\b/.test(b)?':v':''):'')+(op==='AbsoluteMove'?':'+/PanTilt x="([^"]+)" y="([^"]+)"/.exec(b).slice(1).join(','):'')+(op==='SetImagingSettings'?':'+(/<(?:\w+:)?Brightness>([^<]+)</.exec(b)||[])[1]+(/AutoFocusMode>(\w+)</.exec(b)?'/'+/AutoFocusMode>(\w+)</.exec(b)[1]:''):'')+(op==='Move'&&/Continuous/.test(b)?':'+x('Speed'):''));
   const base='http://127.0.0.1:'+cam.address().port;
   switch(op){
-    case'GetCapabilities':return env('<tds:GetCapabilitiesResponse xmlns:tds="d"><tds:Capabilities><tt:Media><tt:XAddr>http://10.9.9.9:'+cam.address().port+'/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>'+base+'/onvif/ptz_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>');
+    case'GetCapabilities':return env('<tds:GetCapabilitiesResponse xmlns:tds="d"><tds:Capabilities><tt:Media><tt:XAddr>http://10.9.9.9:'+cam.address().port+'/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>'+base+'/onvif/ptz_service</tt:XAddr></tt:PTZ><tt:Imaging><tt:XAddr>'+base+'/onvif/imaging_service</tt:XAddr></tt:Imaging></tds:Capabilities></tds:GetCapabilitiesResponse>');
     case'GetDeviceInformation':return env('<tds:GetDeviceInformationResponse xmlns:tds="d"><tds:Manufacturer>FakeCam</tds:Manufacturer><tds:Model>Dome-X</tds:Model><tds:FirmwareVersion>1.2</tds:FirmwareVersion></tds:GetDeviceInformationResponse>');
-    case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
+    case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:VideoSourceConfiguration token="vsc"><tt:Name>vs</tt:Name><tt:SourceToken>vs1</tt:SourceToken></tt:VideoSourceConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
     case'GetStreamUri':return env('<trt:GetStreamUriResponse xmlns:trt="m"><trt:MediaUri><tt:Uri>rtsp://10.9.9.9:'+RTSP_PORT+'/'+x('ProfileToken')+'</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>');
-    case'GetPresets':return env('<tptz:GetPresetsResponse xmlns:tptz="p"><tptz:Preset token="1"><tt:Name>Autel</tt:Name></tptz:Preset><tptz:Preset token="2"><tt:Name>Chorale</tt:Name></tptz:Preset></tptz:GetPresetsResponse>');
-    case'SetPreset':return env('<tptz:SetPresetResponse xmlns:tptz="p"><tptz:PresetToken>3</tptz:PresetToken></tptz:SetPresetResponse>');
+    case'GetStatus':if(st.noStatus){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
+      return env('<tptz:GetStatusResponse xmlns:tptz="p"><tptz:PTZStatus><tt:Position><tt:PanTilt x="0.25" y="-0.5"/><tt:Zoom x="0.4"/></tt:Position></tptz:PTZStatus></tptz:GetStatusResponse>');
+    case'GetImagingSettings':return env('<timg:GetImagingSettingsResponse xmlns:timg="i"><timg:ImagingSettings><tt:Brightness>'+st.bright+'</tt:Brightness><tt:Focus><tt:AutoFocusMode>AUTO</tt:AutoFocusMode></tt:Focus></timg:ImagingSettings></timg:GetImagingSettingsResponse>');
+    case'GetOptions':return env('<timg:GetOptionsResponse xmlns:timg="i"><timg:ImagingOptions><tt:Brightness><tt:Min>0</tt:Min><tt:Max>100</tt:Max></tt:Brightness></timg:ImagingOptions></timg:GetOptionsResponse>');
+    case'GetPresets':if(st.noPresets){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
+      return env('<tptz:GetPresetsResponse xmlns:tptz="p"><tptz:Preset token="1"><tt:Name>Autel</tt:Name></tptz:Preset><tptz:Preset token="2"><tt:Name>Chorale</tt:Name></tptz:Preset></tptz:GetPresetsResponse>');
+    case'SetPreset':if(st.noPresets){r.statusCode=400;return env('<s:Fault><s:Reason><s:Text>Action not supported</s:Text></s:Reason></s:Fault>')}
+      return env('<tptz:SetPresetResponse xmlns:tptz="p"><tptz:PresetToken>3</tptz:PresetToken></tptz:SetPresetResponse>');
     default:return env('<x:'+op+'Response xmlns:x="x"/>');
   }})});
 const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stringify(body):null;
@@ -64,6 +70,45 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
   log.length=0;await api(port,'POST','/api/cameras/'+id+'/ptz',{action:'goto',token:'2'});assert(log.includes('GotoPreset:2'));
   r=await api(port,'POST','/api/cameras/'+id+'/ptz',{action:'save',name:'Prédication'});assert.strictEqual(r.json.token,'3');
   console.log('OK commandes PTZ (déplacement, arrêt auto, positions mémorisées)');
+  /* ── Panneau PTZ étendu ── */
+  const P=(b)=>api(port,'POST','/api/cameras/'+id+'/ptz',b),IM=(b)=>api(port,'POST','/api/cameras/'+id+'/image',b);
+  r=await P({action:'status'});assert.deepStrictEqual(r.json.pos,{pan:.25,tilt:-.5,zoom:.4},'position lue : '+JSON.stringify(r.json));
+  log.length=0;await P({action:'goto',token:'2',speed:.2});assert(log.includes('GotoPreset:2:v'),'vitesse transmise à la caméra : '+log);
+  /* impulsion : part, puis s'arrête seule */
+  log.length=0;r=await P({action:'pulse',x:.4,y:0,z:0,ms:120});assert(r.json.ok);assert(log.includes('ContinuousMove:0.4,0'));await wait(450);assert(log.includes('Stop'),'impulsion : arrêt automatique : '+log);
+  /* noms et ordre des positions de la caméra (sans réécrire la position dans la caméra) */
+  log.length=0;r=await P({action:'rename',token:'2',name:'Chœur'});assert.deepStrictEqual(r.json.presets.map(p=>p.name),['Autel','Chœur']);assert(!log.includes('SetPreset'),'renommer ne déplace pas la position');
+  r=await P({action:'order',tokens:['2','1']});assert.deepStrictEqual(r.json.presets.map(p=>p.token),['2','1'],'ordre enregistré');
+  r=await P({action:'rename',token:'2',name:''});assert.strictEqual(r.status,400);
+  /* ronde : une position après l'autre, un ordre manuel la reprend */
+  r=await P({action:'tour-set',steps:['1','2'],dwell:1});assert.strictEqual(r.json.tour.dwell,3,'attente minimale : 3 s');assert.deepStrictEqual(r.json.tour.steps,['1','2']);
+  r=await P({action:'tour-set',steps:['1'],dwell:5});r=await P({action:'tour-start'});assert.strictEqual(r.status,502,'une ronde exige deux positions');assert(/deux positions/.test(r.json.error));
+  await P({action:'tour-set',steps:['1','2'],dwell:3});log.length=0;r=await P({action:'tour-start'});assert(r.json.tour.running);
+  await wait(300);assert(log.some(l=>/^GotoPreset:1/.test(l)),'ronde : 1re position : '+log);
+  await wait(3300);assert(log.some(l=>/^GotoPreset:2/.test(l)),'ronde : 2e position : '+log);
+  r=await P({action:'tour-get'});assert(r.json.tour.running&&r.json.tour.i===1);
+  await P({action:'move',x:0,y:.2,z:0});r=await P({action:'tour-get'});assert.strictEqual(r.json.tour.running,false,'un ordre manuel arrête la ronde');await P({action:'stop'});
+  await P({action:'tour-start'});r=await P({action:'stop'});r=await P({action:'tour-get'});assert.strictEqual(r.json.tour.running,false,'STOP arrête la ronde');
+  /* caméra sans mémoire de positions : TPR Live retient la position lui-même (lecture de la position, puis déplacement absolu) */
+  st.noPresets=true;
+  r=await P({action:'presets'});assert(r.json.ok&&!r.json.presets.some(p=>!p.local),'sans mémoire : pas de position de la caméra, pas d\'erreur : '+JSON.stringify(r.json));
+  r=await P({action:'save',name:'Chaire'});assert(/^L:/.test(r.json.token),'position locale : '+JSON.stringify(r.json));const lt=r.json.token;
+  assert.deepStrictEqual(r.json.presets.map(p=>[p.name,p.local]),[['Chaire',true]]);
+  log.length=0;await P({action:'goto',token:lt,speed:.5});assert(log.includes('AbsoluteMove:0.25,-0.5'),'déplacement absolu vers la position mémorisée : '+log);
+  r=await P({action:'rename',token:lt,name:'Pupitre'});assert.strictEqual(r.json.presets[0].name,'Pupitre');
+  assert(fs.readFileSync(path.join(dir,'cameras.json'),'utf8').includes('Pupitre'),'position conservée sur le disque');
+  st.noStatus=true;r=await P({action:'save',name:'Impossible'});assert.strictEqual(r.status,502,'ni mémoire ni position : erreur claire');st.noStatus=false;
+  r=await P({action:'remove',token:lt});assert.deepStrictEqual(r.json.presets,[]);st.noPresets=false;
+  /* réglage de l'image */
+  r=await api(port,'GET','/api/cameras/'+id+'/info');assert.strictEqual(r.json.imaging,true,'réglage de l\'image détecté');
+  r=await IM({action:'get'});assert.deepStrictEqual(r.json.image,{brightness:{v:50,min:0,max:100},focusMode:'AUTO'},JSON.stringify(r.json));
+  log.length=0;r=await IM({action:'brightness',v:70});assert(r.json.ok);assert(log.includes('SetImagingSettings:70'),'luminosité : '+log);
+  r=await IM({action:'brightness',v:'abc'});assert.strictEqual(r.status,400);
+  log.length=0;await IM({action:'autofocus'});assert(log.includes('SetImagingSettings:undefined/AUTO'),'mise au point automatique : '+log);
+  log.length=0;await IM({action:'focus',dir:1});assert(log.includes('SetImagingSettings:undefined/MANUAL')&&log.includes('Move:0.5'),'mise au point manuelle : '+log);
+  await IM({action:'focus',dir:0});assert(log.includes('Stop'),'arrêt de la mise au point');
+  log.length=0;await IM({action:'focus',dir:-1});await wait(1800);assert(log.filter(l=>l==='Stop').length>=1,'la mise au point s\'arrête seule');
+  console.log('OK panneau PTZ étendu (position, vitesse, impulsion, noms, ordre, ronde, positions locales, image)');
   /* flux vidéo : nécessite un serveur RTSP de test (MEDIAMTX=chemin de l'exécutable) ; sinon cette partie est ignorée */
   if(process.env.MEDIAMTX){
     const cfg=path.join(dir,'mtx.yml');fs.writeFileSync(cfg,'rtspAddress: :'+RTSP_PORT+'\nrtmp: no\nhls: no\nwebrtc: no\nsrt: no\napi: no\nmetrics: no\npprof: no\nplayback: no\npaths:\n  all_others:\n');

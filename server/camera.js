@@ -25,7 +25,7 @@ const tcpOpen=(host,port,ms=1500)=>new Promise(res=>{const s=net.connect({host,p
   const done=v=>{s.destroy();res(v)};s.on('connect',()=>done(true)).on('timeout',()=>done(false)).on('error',()=>done(false))});
 
 /* ───────────── Client ONVIF ───────────── */
-const NS='xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"';
+const NS='xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:timg="http://www.onvif.org/ver20/imaging/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"';
 const WSSE='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd',WSU='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd',PW='http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#';
 function header(user,pass,offset,mode){
   if(!user)return '';
@@ -67,16 +67,17 @@ async function open(cam){
     const u=tag(t.body,'UTCDateTime');if(u){const n=k=>+tag(tag(u,'Time')||'',k)||0,d=k=>+tag(tag(u,'Date')||'',k)||0;
       const ms=Date.UTC(d('Year'),d('Month')-1,d('Day'),n('Hour'),n('Minute'),n('Second'));if(ms>0)c.offset=ms-Date.now()}}
   catch(e){if(/Connexion|introuvable|délai/.test(e.message))throw e}
-  let media=null,ptz=null,info={};
+  let media=null,ptz=null,imaging=null,info={};
   try{const x=await call(c,dev,'<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>');
-    const m=tag(x,'Media'),p=tag(x,'PTZ');media=m&&tag(m,'XAddr');ptz=p&&tag(p,'XAddr')}
+    const m=tag(x,'Media'),p=tag(x,'PTZ'),im=tag(x,'Imaging');media=m&&tag(m,'XAddr');ptz=p&&tag(p,'XAddr');imaging=im&&tag(im,'XAddr')}
   catch(e){if(e.auth)throw e}
   media=media?fixHost(unesc(media),c.host):'http://'+c.host+':'+c.port+'/onvif/media_service';
   ptz=ptz?fixHost(unesc(ptz),c.host):null;
+  imaging=imaging?fixHost(unesc(imaging),c.host):null;
   try{const x=await call(c,dev,'<tds:GetDeviceInformation/>');info={manufacturer:tag(x,'Manufacturer'),model:tag(x,'Model'),firmware:tag(x,'FirmwareVersion')}}catch{}
   const px=await call(c,media,'<trt:GetProfiles/>');
   const profiles=all(px,'Profiles').map(p=>{const w=+tag(tag(p.body,'Resolution')||'','Width')||0,h=+tag(tag(p.body,'Resolution')||'','Height')||0;
-    return{token:attr(p.attrs,'token'),name:tag(p.body,'Name')||attr(p.attrs,'token'),w,h,ptz:/PTZConfiguration/.test(p.body),enc:String(tag(tag(p.body,'VideoEncoderConfiguration')||'','Encoding')||'').toUpperCase()}}).filter(p=>p.token);
+    return{token:attr(p.attrs,'token'),name:tag(p.body,'Name')||attr(p.attrs,'token'),w,h,ptz:/PTZConfiguration/.test(p.body),vs:tag(tag(p.body,'VideoSourceConfiguration')||'','SourceToken')||'',enc:String(tag(tag(p.body,'VideoEncoderConfiguration')||'','Encoding')||'').toUpperCase()}}).filter(p=>p.token);
   if(!profiles.length)throw new OnvifError('La caméra n\'a renvoyé aucun profil vidéo.');
   const byRes=[...profiles].sort((a,b)=>b.w*b.h-a.w*a.h);
   const main=byRes[0],sub=byRes.find(p=>p.w*p.h>0&&p.w*p.h<main.w*main.h&&p.w>=320)||main;
@@ -84,7 +85,7 @@ async function open(cam){
     return fixHost(unesc(tag(tag(x,'MediaUri')||x,'Uri')||''),c.host)||null}catch{return null}};
   const [rtspMain,rtspSub]=await Promise.all([uri(main),sub===main?null:uri(sub)]);
   const ptzProfile=profiles.find(p=>p.ptz)||main;
-  return{c,media,ptz,info,profiles,main,sub,enc:main.enc,rtspMain,rtspSub:rtspSub||rtspMain,ptzToken:ptzProfile.token,canPtz:!!ptz&&profiles.some(p=>p.ptz)};
+  return{c,media,ptz,info,profiles,main,sub,enc:main.enc,rtspMain,rtspSub:rtspSub||rtspMain,ptzToken:ptzProfile.token,canPtz:!!ptz&&profiles.some(p=>p.ptz),imaging,vs:(profiles.find(p=>p.vs)||{}).vs||'',canImaging:!!imaging&&!!(profiles.find(p=>p.vs)||{}).vs};
 }
 const withAuth=(u,user,pass)=>{if(!u)return null;try{const x=new URL(u);if(user){x.username=user;x.password=pass||''}return x.toString()}catch{return u}};
 
@@ -92,16 +93,48 @@ const withAuth=(u,user,pass)=>{if(!u)return null;try{const x=new URL(u);if(user)
 const clamp=v=>Math.max(-1,Math.min(1,+v||0));
 const ptzCall=(s,body)=>{if(!s.ptz)throw new OnvifError('Cette caméra ne propose pas de commande de rotation (PTZ) par ONVIF.');return call(s.c,s.ptz,body)};
 const T=s=>'<tptz:ProfileToken>'+esc(s.ptzToken)+'</tptz:ProfileToken>';
+const num=v=>Math.round(clamp(v)*1000)/1000;
+const spd=(sp)=>{sp=Math.max(.05,Math.min(1,+sp||0));return '<tptz:Speed><tt:PanTilt x="'+sp+'" y="'+sp+'"/><tt:Zoom x="'+sp+'"/></tptz:Speed>'};
+/* Certaines caméras refusent l'élément « Speed » : on réessaie sans (le déplacement se fait alors à la vitesse de la caméra). */
+const withSpeed=async(f,sp)=>{if(!sp)return f('');try{return await f(spd(sp))}catch(e){if(e.auth)throw e;return f('')}};
+const posOf=x=>{const p=tag(x,'Position')||'',pt=all(p,'PanTilt')[0],z=all(p,'Zoom')[0];
+  const n=(a,k)=>{const v=a&&attr(a.attrs,k);return v==null||v===''||isNaN(+v)?null:+v};
+  const pan=n(pt,'x'),tilt=n(pt,'y'),zoom=n(z,'x');return pan==null&&tilt==null&&zoom==null?null:{pan:pan||0,tilt:tilt||0,zoom:zoom||0}};
 const PTZ={
   move:(s,x,y,z)=>ptzCall(s,'<tptz:ContinuousMove>'+T(s)+'<tptz:Velocity><tt:PanTilt x="'+clamp(x)+'" y="'+clamp(y)+'"/><tt:Zoom x="'+clamp(z)+'"/></tptz:Velocity></tptz:ContinuousMove>'),
   stop:s=>ptzCall(s,'<tptz:Stop>'+T(s)+'<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom></tptz:Stop>'),
   home:s=>ptzCall(s,'<tptz:GotoHomePosition>'+T(s)+'</tptz:GotoHomePosition>'),
-  goto:(s,tok)=>ptzCall(s,'<tptz:GotoPreset>'+T(s)+'<tptz:PresetToken>'+esc(tok)+'</tptz:PresetToken></tptz:GotoPreset>'),
+  goto:(s,tok,sp)=>withSpeed(speed=>ptzCall(s,'<tptz:GotoPreset>'+T(s)+'<tptz:PresetToken>'+esc(tok)+'</tptz:PresetToken>'+speed+'</tptz:GotoPreset>'),sp),
+  /* position actuelle (−1…1 ; zoom 0…1) : sert à lire la position et à mémoriser une position quand la caméra n'a pas de mémoire interne */
+  async status(s){const x=await ptzCall(s,'<tptz:GetStatus>'+T(s)+'</tptz:GetStatus>');const p=posOf(x);
+    if(!p)throw new OnvifError('Cette caméra ne donne pas sa position.');return p},
+  absolute:(s,p,sp)=>withSpeed(speed=>ptzCall(s,'<tptz:AbsoluteMove>'+T(s)+'<tptz:Position><tt:PanTilt x="'+num(p.pan)+'" y="'+num(p.tilt)+'"/><tt:Zoom x="'+Math.max(0,Math.min(1,+p.zoom||0))+'"/></tptz:Position>'+speed+'</tptz:AbsoluteMove>'),sp),
   async presets(s){const x=await ptzCall(s,'<tptz:GetPresets>'+T(s)+'</tptz:GetPresets>');
     return all(x,'Preset').map(p=>({token:attr(p.attrs,'token'),name:unesc(tag(p.body,'Name')||'')||('Position '+attr(p.attrs,'token'))})).filter(p=>p.token)},
   async save(s,name,tok){const x=await ptzCall(s,'<tptz:SetPreset>'+T(s)+(name?'<tptz:PresetName>'+esc(name)+'</tptz:PresetName>':'')+(tok?'<tptz:PresetToken>'+esc(tok)+'</tptz:PresetToken>':'')+'</tptz:SetPreset>');
     return tag(x,'PresetToken')},
   remove:(s,tok)=>ptzCall(s,'<tptz:RemovePreset>'+T(s)+'<tptz:PresetToken>'+esc(tok)+'</tptz:PresetToken></tptz:RemovePreset>'),
+};
+
+/* Réglage de l'image (service ONVIF « Imaging ») : mise au point, luminosité */
+const imgCall=(s,body)=>{if(!s.canImaging)throw new OnvifError('Cette caméra ne propose pas le réglage de l\'image par ONVIF.');return call(s.c,s.imaging,body)};
+const V=s=>'<timg:VideoSourceToken>'+esc(s.vs)+'</timg:VideoSourceToken>';
+const IMG={
+  async get(s){
+    const [a,b]=await Promise.allSettled([imgCall(s,'<timg:GetImagingSettings>'+V(s)+'</timg:GetImagingSettings>'),imgCall(s,'<timg:GetOptions>'+V(s)+'</timg:GetOptions>')]);
+    const out={brightness:null,focusMode:''};
+    if(a.status==='fulfilled'){const v=tag(a.value,'Brightness');if(v!=null&&!isNaN(+v))out.brightness={v:+v};out.focusMode=String(tag(tag(a.value,'Focus')||'','AutoFocusMode')||'').toUpperCase()}
+    if(out.brightness&&b.status==='fulfilled'){const o=tag(b.value,'Brightness'),mn=+tag(o||'','Min'),mx=+tag(o||'','Max');if(o&&isFinite(mn)&&isFinite(mx)&&mx>mn)Object.assign(out.brightness,{min:mn,max:mx});else out.brightness=null}
+    else out.brightness=null;
+    if(a.status==='rejected'&&a.reason&&a.reason.auth)throw a.reason;
+    return out},
+  set:(s,inner)=>imgCall(s,'<timg:SetImagingSettings>'+V(s)+'<timg:ImagingSettings>'+inner+'</timg:ImagingSettings></timg:SetImagingSettings>'),
+  brightness:(s,v)=>IMG.set(s,'<tt:Brightness>'+(+v)+'</tt:Brightness>'),
+  autofocus:s=>IMG.set(s,'<tt:Focus><tt:AutoFocusMode>AUTO</tt:AutoFocusMode></tt:Focus>'),
+  async focus(s,dir){
+    if(!dir)return imgCall(s,'<timg:Stop>'+V(s)+'</timg:Stop>');
+    try{await IMG.set(s,'<tt:Focus><tt:AutoFocusMode>MANUAL</tt:AutoFocusMode></tt:Focus>')}catch(e){if(e.auth)throw e}   /* le réglage manuel doit être autorisé avant de bouger */
+    return imgCall(s,'<timg:Move>'+V(s)+'<timg:Focus><tt:Continuous><tt:Speed>'+(dir>0?.5:-.5)+'</tt:Speed></tt:Continuous></timg:Focus></timg:Move>')}
 };
 
 /* ───────────── ffmpeg : RTSP → MJPEG ───────────── */
@@ -148,7 +181,7 @@ const pub=c=>({id:c.id,name:c.name,host:c.host,port:c.port,user:c.user||'',hasPa
 /* ───────────── Routes HTTP ───────────── */
 function mount(app,express,opts={}){
   const db=store(opts.dataDir||process.env.TPR_DATA||path.join(os.homedir(),'.tpr-live'),opts.cipher);
-  const streams=new Streams(),sessions=new Map(),stops=new Map();
+  const streams=new Streams(),sessions=new Map(),stops=new Map(),tours=new Map(),focusStops=new Map();
   process.once('exit',()=>streams.killAll());   /* filet de sécurité : ffmpeg ne survit jamais à l'application */
   const changed=()=>{try{opts.onChange&&opts.onChange()}catch{}};   /* le serveur relit la liste des dômes pour le WebRTC */
   const bad=(r,code,msg)=>r.status(code).json({error:msg});
@@ -175,7 +208,7 @@ function mount(app,express,opts={}){
   app.put(A+'/:id',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
     Object.assign(c,f.v);db.save();sessions.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
-  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;streams.kill(c.id);sessions.delete(c.id);db.del(c.id);changed();ok(r)}));
+  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
   app.post(A+'/probe',J,wrap(async(q,r)=>{const b=q.body||{},f=fields(b);if(f.error)return bad(r,400,f.error);
@@ -196,7 +229,7 @@ function mount(app,express,opts={}){
     const d=await scanning;
     ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
   app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const s=await sess(c);
-    ok(r,{info:s.info,ptz:s.canPtz,enc:s.enc||'',resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
+    ok(r,{info:s.info,ptz:s.canPtz,imaging:s.canImaging,enc:s.enc||'',resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{
     const c=db.get(q.params.id);if(!c)return bad(r,404,'Caméra inconnue.');
     let url=c.rtsp;
@@ -211,16 +244,81 @@ function mount(app,express,opts={}){
   app.get(A+'/:id/stream-error',(q,r)=>{const s=streams.m.get(q.params.id);r.json({error:s?s.err:''})});
 
   /* PTZ. Arrêt automatique si l'ordre « stop » se perd (fenêtre fermée, bouton relâché hors de l'écran…) */
-  const stopLater=(c,s)=>{clearTimeout(stops.get(c.id));stops.set(c.id,setTimeout(()=>{stops.delete(c.id);PTZ.stop(s).catch(()=>{})},1500))};
+  const stopLater=(c,s,ms=1500)=>{clearTimeout(stops.get(c.id));stops.set(c.id,setTimeout(()=>{stops.delete(c.id);PTZ.stop(s).catch(()=>{})},ms))};
+  const short=(v,n)=>String(v==null?'':v).replace(/[\u0000-\u001f]/g,'').trim().slice(0,n);
+  const rnd=()=>crypto.randomBytes(4).toString('hex');
+
+  /* Positions : celles de la caméra (ONVIF) + celles mémorisées par TPR Live (c.spots, jeton « L:… ») quand la caméra n'a pas de mémoire.
+     c.names = noms donnés par l'utilisateur aux positions de la caméra (on ne réécrit pas la position dans la caméra) ; c.order = ordre d'affichage. */
+  async function listPresets(c,s){
+    let nat=[];try{nat=await PTZ.presets(s)}catch(e){if(e.auth)throw e}
+    const names=c.names||{};
+    const list=[...nat.map(p=>({token:p.token,name:short(names[p.token],40)||p.name,local:false})),
+                ...(c.spots||[]).map(p=>({token:'L:'+p.id,name:p.name,local:true}))];
+    const o=c.order||[],at=t=>{const i=o.indexOf(t);return i<0?1e6:i};
+    return list.map((p,i)=>({p,i})).sort((x,y)=>at(x.p.token)-at(y.p.token)||x.i-y.i).map(x=>x.p)}
+  const spotOf=(c,tok)=>String(tok).startsWith('L:')?(c.spots||[]).find(x=>'L:'+x.id===String(tok)):null;
+  const gotoTok=async(c,s,tok,sp)=>{const sp0=spotOf(c,tok);
+    if(String(tok).startsWith('L:')){if(!sp0)throw new OnvifError('Position inconnue.');return PTZ.absolute(s,sp0,sp)}
+    return PTZ.goto(s,String(tok),sp)};
+
+  /* Ronde automatique : la caméra visite les positions choisies, une par une, tant qu'on ne l'arrête pas. Tout ordre manuel l'arrête aussitôt. */
+  const tourCfg=c=>{const t=c.tour||{};return{steps:Array.isArray(t.steps)?t.steps:[],dwell:Math.max(3,Math.min(600,Math.round(+t.dwell)||20))}};
+  const tourState=c=>{const st=tours.get(c.id),t=tourCfg(c);return{steps:t.steps,dwell:t.dwell,running:!!(st&&st.running),i:st&&st.running?st.i:-1,error:st&&st.error||''}};
+  function stopTour(id){const st=tours.get(id);if(!st)return false;st.running=false;clearTimeout(st.timer);tours.delete(id);return true}
+  function startTour(c){
+    stopTour(c.id);const t=tourCfg(c);if(t.steps.length<2)throw new OnvifError('Choisissez au moins deux positions pour la ronde.');
+    const st={running:true,i:-1,timer:null,error:'',fails:0};tours.set(c.id,st);
+    const step=async()=>{if(!st.running)return;const cfg=tourCfg(c);if(cfg.steps.length<2){stopTour(c.id);return}
+      st.i=(st.i+1)%cfg.steps.length;
+      try{const s=await sess(c);await gotoTok(c,s,cfg.steps[st.i],.35);st.fails=0}
+      catch(e){st.fails++;st.error=e.message||'Erreur';if(st.fails>=3){st.running=false;return}}
+      if(st.running){st.timer=setTimeout(step,cfg.dwell*1000);if(st.timer.unref)st.timer.unref()}};
+    step()}
+  const payload=async(c,s)=>({presets:await listPresets(c,s),tour:tourState(c)});
+
   app.post(A+'/:id/ptz',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{},s=await sess(c);
+    const manual=!/^(presets|status|tour-get|tour-set|tour-start|tour-stop|rename|order)$/.test(String(b.action));
+    if(manual&&b.action!=='stop')stopTour(c.id);   /* un ordre manuel reprend la main sur la ronde */
+    const sp=b.speed==null?0:Math.max(.05,Math.min(1,+b.speed||0));
     switch(b.action){
       case'move':await PTZ.move(s,b.x,b.y,b.z);stopLater(c,s);return ok(r);
-      case'stop':clearTimeout(stops.get(c.id));stops.delete(c.id);await PTZ.stop(s);return ok(r);
+      /* impulsion courte (clic sur l'image, molette, pincement) : part puis s'arrête seule */
+      case'pulse':{const ms=Math.max(60,Math.min(900,Math.round(+b.ms)||300));await PTZ.move(s,b.x,b.y,b.z);stopLater(c,s,ms);return ok(r)}
+      case'stop':clearTimeout(stops.get(c.id));stops.delete(c.id);stopTour(c.id);await PTZ.stop(s);return ok(r);
+      case'status':return ok(r,{pos:await PTZ.status(s)});
       case'home':await PTZ.home(s);return ok(r);
-      case'goto':await PTZ.goto(s,String(b.token));return ok(r);
-      case'presets':return ok(r,{presets:await PTZ.presets(s)});
-      case'save':{const t=await PTZ.save(s,String(b.name||'').slice(0,40),b.token&&String(b.token));return ok(r,{token:t,presets:await PTZ.presets(s)})}
-      case'remove':await PTZ.remove(s,String(b.token));return ok(r,{presets:await PTZ.presets(s)});
+      case'goto':await gotoTok(c,s,String(b.token),sp);return ok(r);
+      case'presets':return ok(r,await payload(c,s));
+      case'save':{const name=short(b.name,40);let tok='';
+        try{tok=await PTZ.save(s,name,b.token&&String(b.token))||''}catch(e){if(e.auth)throw e}
+        if(!tok){   /* pas de mémoire dans la caméra : TPR Live retient la position lui-même */
+          if((c.spots||[]).length>=32)throw new OnvifError('32 positions au maximum.');
+          const pos=await PTZ.status(s);c.spots=c.spots||[];const id=rnd();c.spots.push({id,name:name||('Position '+(c.spots.length+1)),...pos});db.save();tok='L:'+id}
+        return ok(r,{token:tok,...await payload(c,s)})}
+      case'rename':{const tok=String(b.token),name=short(b.name,40);if(!name)return bad(r,400,'Donnez un nom à la position.');
+        const sp0=spotOf(c,tok);if(sp0)sp0.name=name;else{c.names=c.names||{};c.names[tok]=name}db.save();return ok(r,await payload(c,s))}
+      case'order':{const list=Array.isArray(b.tokens)?b.tokens.slice(0,64).map(x=>short(x,80)).filter(Boolean):[];c.order=list;db.save();return ok(r,await payload(c,s))}
+      case'remove':{const tok=String(b.token),sp0=spotOf(c,tok);
+        if(sp0)c.spots=c.spots.filter(x=>x!==sp0);else await PTZ.remove(s,tok);
+        if(c.names)delete c.names[tok];if(c.order)c.order=c.order.filter(x=>x!==tok);
+        if(c.tour&&Array.isArray(c.tour.steps))c.tour.steps=c.tour.steps.filter(x=>x!==tok);
+        stopTour(c.id);db.save();return ok(r,await payload(c,s))}
+      case'tour-get':return ok(r,{tour:tourState(c)});
+      case'tour-set':{const steps=(Array.isArray(b.steps)?b.steps:[]).slice(0,32).map(x=>short(x,80)).filter(Boolean);
+        c.tour={steps,dwell:Math.max(3,Math.min(600,Math.round(+b.dwell)||20))};db.save();if(tours.has(c.id)&&steps.length<2)stopTour(c.id);return ok(r,{tour:tourState(c)})}
+      case'tour-start':startTour(c);return ok(r,{tour:tourState(c)});
+      case'tour-stop':stopTour(c.id);return ok(r,{tour:tourState(c)});
+    }bad(r,400,'Action inconnue.')}));
+
+  /* Réglage de l'image : mise au point (maintenue, s'arrête seule), mise au point automatique, luminosité */
+  app.post(A+'/:id/image',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{},s=await sess(c);
+    switch(b.action){
+      case'get':return ok(r,{image:await IMG.get(s)});
+      case'focus':{const d=Math.sign(+b.dir)||0;clearTimeout(focusStops.get(c.id));focusStops.delete(c.id);await IMG.focus(s,d);
+        if(d){focusStops.set(c.id,setTimeout(()=>{focusStops.delete(c.id);IMG.focus(s,0).catch(()=>{})},1500))}return ok(r)}
+      case'autofocus':await IMG.autofocus(s);return ok(r);
+      case'brightness':{const v=+b.v;if(!isFinite(v))return bad(r,400,'Valeur invalide.');await IMG.brightness(s,v);return ok(r)}
     }bad(r,400,'Action inconnue.')}));
   /* Dômes pour le WebRTC (MediaMTX lit le flux de qualité maximale, OBS reçoit du WebRTC). Une caméra injoignable est listée avec son erreur. */
   async function sources(){
@@ -232,6 +330,6 @@ function mount(app,express,opts={}){
         if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
       }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
       return o}))}
-  return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t)},sources};
+  return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
 }
 module.exports={mount,open,PTZ,isLan,store};
