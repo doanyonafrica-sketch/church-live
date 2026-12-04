@@ -65,23 +65,20 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .cm-list{display:flex;gap:8px;flex-wrap:wrap;flex:1}
 .cm-list button{background:var(--surf);color:var(--text);border:1px solid var(--line);border-radius:99px;padding:8px 16px;font-weight:600}
 .cm-list button[aria-pressed=true]{background:var(--text);color:var(--bg)}
-.cm-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:18px;align-items:start}
-@media(max-width:860px){.cm-grid{grid-template-columns:1fr}}
-.frame{position:relative;aspect-ratio:16/9;background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.frame img{width:100%;height:100%;object-fit:contain;display:block}
-.frame .msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;color:var(--mute);background:rgba(0,0,0,.55)}
-.frame .msg.err{color:var(--warn)}
+.cm-grid{display:grid;grid-template-columns:minmax(0,1fr) clamp(300px,34vw,372px);gap:20px;align-items:start}
+.frame{position:relative;aspect-ratio:16/9;background:linear-gradient(#103a3f,#185c5c 50%,#48a29b);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 22px rgba(0,0,0,.35);overflow:hidden;touch-action:none}
+.frame img{position:relative;z-index:1;width:100%;height:100%;object-fit:contain;display:block;color:transparent}.frame img:not([src]){visibility:hidden}
+.frame .msg{position:absolute;inset:0;z-index:2;display:flex;align-items:flex-end;justify-content:center;text-align:center;padding:0 20px 16px;color:#f3ecd9;background:linear-gradient(transparent 45%,rgba(2,22,26,.9));font:500 16px/1.4 system-ui,sans-serif}
+.frame .msg.err{color:#ffd9a0}
 [hidden]{display:none!important}
 .fld input{width:100%}.fld2>*{min-width:0}
 .cm-bar{display:flex;gap:10px;align-items:center;margin-top:10px;flex-wrap:wrap}
 .cm-bar .sp{flex:1}
 .panel{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:12px}
 .panel h3{margin:0 0 12px;font:600 15px var(--serif);color:var(--text)}
-.pad{display:grid;grid-template-columns:repeat(3,64px);grid-template-rows:repeat(3,64px);gap:8px;justify-content:center;margin:4px 0 12px}
-.pad button,.zoom button{background:var(--surf2);color:var(--text);border:1px solid var(--line);border-radius:14px;font-size:24px;line-height:1;touch-action:none;user-select:none;-webkit-user-select:none}
-.pad button:hover,.zoom button:hover{background:#3a2933}
-.pad button.on,.zoom button.on{background:var(--warn);color:var(--bg)}
-.pad button.mid{font-size:13px;font-weight:700;border-radius:50%}
+.zoom button{background:var(--surf2);color:var(--text);border:1px solid var(--line);border-radius:14px;font-size:24px;line-height:1;touch-action:none;user-select:none;-webkit-user-select:none}
+.zoom button:hover{background:#3a2933}
+.zoom button.on{background:var(--warn);color:var(--bg)}
 .zoom{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
 .zoom button:disabled,.joy.off{opacity:.45;cursor:default}.zoom button:disabled:hover{background:var(--surf2)}
 .zoom button{height:46px;font-size:15px;font-weight:600}
@@ -104,7 +101,7 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .pre .em button:first-child{border-left-width:1px;border-radius:8px 0 0 8px}.pre .em button:last-child{border-radius:0 8px 8px 0}
 .pre .em button:hover:not(:disabled){color:var(--text)}.pre .em button:disabled{opacity:.35}.pre .em .x:hover:not(:disabled){color:var(--live)}
 .cm-save{display:flex;gap:8px;margin-top:10px}
-.joy{position:relative;width:200px;height:200px;margin:4px auto 10px;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--surf2) 0,var(--bg) 100%);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.joy{position:relative;flex:1 1 0;min-width:0;max-width:220px;aspect-ratio:1/1;margin:0;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--surf2) 0,var(--bg) 100%);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .joy.on{border-color:var(--warn);cursor:grabbing}.joy.off{opacity:.5;pointer-events:none}
 .joy .ja{position:absolute;font-style:normal;color:var(--mute);font-size:18px;line-height:1;pointer-events:none}
 .joy .up{top:8px;left:50%;transform:translateX(-50%)}.joy .dn{bottom:8px;left:50%;transform:translateX(-50%)}.joy .lf{left:10px;top:50%;transform:translateY(-50%)}.joy .rt{right:10px;top:50%;transform:translateY(-50%)}
@@ -116,9 +113,9 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .chk{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:13.5px;margin:0 0 8px;cursor:pointer}.chk input{margin:0}
 .lockbadge{position:absolute;top:10px;left:10px;z-index:2;background:var(--live);color:#fff;border-radius:8px;padding:4px 10px;font:700 12px system-ui,sans-serif;letter-spacing:.05em;pointer-events:none}
 .pos{text-align:center;color:var(--mute);font-size:12.5px;margin:-2px 0 10px;font-variant-numeric:tabular-nums}
-.ptzacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
-.ptzacts .btn,.stopb{height:46px;font-weight:700}
-.stopb{background:var(--live);color:#fff;border:0;border-radius:10px;font-size:15px;letter-spacing:.04em}.stopb:hover{filter:brightness(1.12)}.stopb:disabled{opacity:.5}
+.ptzacts{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:stretch;margin-bottom:8px}
+.ptzacts .btn{height:40px;padding:0 14px}.ptzacts .seg button{padding:0 4px}
+.stopb{width:100%;height:56px;margin-bottom:10px;background:var(--live);color:#fff;border:0;border-radius:10px;font-size:18px;font-weight:700;letter-spacing:.04em;box-shadow:0 3px 12px rgba(255,90,78,.35)}.stopb:hover{filter:brightness(1.12)}.stopb:disabled{opacity:.5}
 .phead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}.phead h3{margin:0}
 .btn.sm{padding:5px 12px;font-size:13px}.btn.wide{width:100%;margin-bottom:10px}
 .tchips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
@@ -126,7 +123,6 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .tchips label.in{border-color:var(--warn)}.tchips input{margin:0}
 .dw{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px;white-space:nowrap}.dw input[type=number]{width:70px}
 #cm-brw{margin-top:4px}#cm-brw input[type=range]{width:100%;margin-top:6px}
-.frame{touch-action:none}
 .ping{position:absolute;width:34px;height:34px;margin:-17px 0 0 -17px;border:2px solid var(--warn);border-radius:50%;pointer-events:none;animation:ping .7s ease-out forwards}
 @keyframes ping{from{transform:scale(.4);opacity:1}to{transform:scale(1.5);opacity:0}}
 input[type=text],input[type=password],input[type=number]{font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:8px 12px;min-width:0}
@@ -170,8 +166,7 @@ h2{font-size:22px;margin-bottom:6px}
 .btn.dng{background:none;color:var(--live)}
 .tabs button[aria-selected=true]{border-bottom-color:var(--gold)}
 .cm-list button[aria-pressed=true],.seg button[aria-pressed=true]{background:var(--gold);color:#1a1204}
-.pad button:hover,.zoom button:hover{background:#1a4a52}
-.frame{border-radius:20px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.zoom button:hover{background:#1a4a52}
 .panel{border-radius:18px}
 .panel h3{font-size:17px}
 details,dialog{border-radius:16px}
@@ -272,40 +267,36 @@ body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
 .hsum.work i{background:var(--gold);animation:hpulse 1.2s ease-in-out infinite}@keyframes hpulse{50%{opacity:.3}}
 #hcodebox{margin-top:12px}#hcodebox .acts,#hubcard>.acts{justify-content:flex-start;margin-top:10px}#hubmore{margin-top:14px}
 
-/* ===== Onglet PTZ : console pro (image large, commandes regroupées et fixes) ===== */
+/* ===== Caméras PTZ : image large, console regroupée et fixe à droite ===== */
 body:has(#cam:not([hidden])){max-width:1480px}
-.cm-grid{grid-template-columns:minmax(0,1fr) clamp(300px,34vw,372px);gap:20px}
-/* Fenêtre étroite : on garde la console à droite aussi longtemps que possible ; en dessous de 720 px, tout passe en une colonne mais l'orientation reste juste sous l'image */
-@media(max-width:720px){.cm-grid{grid-template-columns:1fr;gap:0}.cm-left,.cm-side{display:contents}.cm-side{position:static}
-  #cm-ptz{order:1;margin:14px 0 0}#cm-pre{order:2}#cm-tour{order:3}#cm-imgp{order:4;margin:14px 0 0}}
 .cm-left,.cm-side{min-width:0}
-.cm-side{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;scrollbar-width:thin;padding-right:2px}
 .cm-left .panel{margin:14px 0 0}
+.cm-left .pre{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
+.cm-left #cm-tour .tchips{margin-bottom:12px}
+.cm-side{position:sticky;top:10px;max-height:calc(100vh - 20px);overflow:auto;scrollbar-width:thin;padding-right:2px}
 .cm-side .panel{padding:12px 16px;margin-bottom:10px}
-.frame{border-radius:16px;box-shadow:0 6px 22px rgba(0,0,0,.35)}
+
+/* Manette + zoom côte à côte, STOP pleine largeur, options repliées */
 .ctl{display:flex;gap:14px;align-items:stretch;justify-content:center;margin:2px 0 10px}
-.ctl .joy{width:auto;height:auto;aspect-ratio:1/1;flex:1 1 0;min-width:0;max-width:220px;margin:0}
 .ctl .zoom.zv{display:grid;grid-template-columns:1fr;grid-template-rows:1fr 1fr;gap:10px;width:78px;flex:none;margin:0}
 .ctl .zoom.zv button{height:auto;font-size:30px;font-weight:500;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
 .ctl .zoom.zv small{font:600 11px system-ui,sans-serif;color:var(--mute);letter-spacing:.04em;text-transform:uppercase}
 .ctl .zoom.zv button.on small{color:var(--bg)}
-.stopb.big{width:100%;height:56px;font-size:18px;margin-bottom:10px;box-shadow:0 3px 12px rgba(255,90,78,.35)}
-.ptzacts2{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:stretch;margin-bottom:8px}
-.ptzacts2 .btn{height:40px;padding:0 14px}.ptzacts2 .seg button{padding:0 4px}
-.opt{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}.opt>summary{cursor:pointer;color:var(--mute);font-size:13.5px;font-weight:600;padding:4px 0}
+.opt{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}
+.opt>summary{cursor:pointer;color:var(--mute);font-size:13.5px;font-weight:600;padding:4px 0}
 .opt[open]>summary{margin-bottom:6px}
 .opt .chk{margin:0 0 8px}
-/* Fenêtre peu haute : console plus compacte pour tout voir sans défiler */
-@media(max-height:860px){.ctl .joy{max-width:176px}.stopb.big{height:48px;margin-bottom:8px}.cm-side .panel{padding:10px 14px}.ptzacts2 .btn{height:36px}}
-.cm-left .pre{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
-.cm-left #cm-tour .tchips{margin-bottom:12px}
+
+/* Icônes vectorielles (sprite en tête de page) */
+.ic{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.btn .ic,.stopb .ic{margin-right:.45em}.btn.lk .ic{margin-right:.35em}
+.ctl .zoom.zv .ic{width:28px;height:28px}
+.pre .th>.ic{width:30px;height:30px;opacity:.55}
+.pre .em .ic,.pre .s .ic{width:15px;height:15px;margin:0;vertical-align:-.25em}
+.pre .s{color:var(--warn)}
 
 /* Vidéo de l'aigle (comme sur les téléphones et dans OBS) tant que l'image de la caméra n'est pas là */
-.frame{background:linear-gradient(#103a3f,#185c5c 50%,#48a29b)}
 .waitv{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;z-index:0}
-.frame img{position:relative;z-index:1;color:transparent}.frame img:not([src]){visibility:hidden}
-.frame .msg{z-index:2;align-items:flex-end;padding:0 20px 16px;background:linear-gradient(transparent 45%,rgba(2,22,26,.9));color:#f3ecd9;font:500 16px/1.4 system-ui,sans-serif}
-.frame .msg.err{color:#ffd9a0}
 .frame:has(#cm-msg[hidden]) .waitv{visibility:hidden}
 
 /* Voyant « À l'antenne » */
@@ -315,6 +306,23 @@ body:has(#cam:not([hidden])){max-width:1480px}
 .cm-list button.air::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--live);margin-right:8px;vertical-align:1px;box-shadow:0 0 0 3px rgba(255,90,78,.28)}
 .cm-list button.air[aria-pressed=true]::before{box-shadow:0 0 0 3px rgba(255,90,78,.45)}
 @media(prefers-reduced-motion:reduce){.airbadge{animation:none}}
+
+/* Fenêtre peu haute : console plus compacte pour tout voir sans défiler */
+@media(max-height:860px){.joy{max-width:176px}.stopb{height:48px;margin-bottom:8px}.cm-side .panel{padding:10px 14px}.ptzacts .btn{height:36px}}
+/* Fenêtre étroite : la console reste à droite jusqu'à 720 px ; en dessous, une colonne, mais l'orientation reste juste sous l'image */
+@media(max-width:720px){.cm-grid{grid-template-columns:1fr;gap:0}.cm-left,.cm-side{display:contents}.cm-side{position:static}
+  #cm-ptz{order:1;margin:14px 0 0}#cm-pre{order:2}#cm-tour{order:3}#cm-imgp{order:4;margin:14px 0 0}}
+
+/* Message aux téléphones (onglet Direct) */
+.mrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 12px}.mrow label{color:var(--mute);font-size:13.5px}
+.mrow input{flex:1 1 220px}.mrow select{flex:1 1 200px}
+.qm{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.qm button{background:var(--surf2);color:var(--text);border:1px solid var(--line);border-radius:99px;padding:9px 15px;font-weight:600;font-size:14px}
+.qm button:hover:not(:disabled){border-color:var(--mute)}.qm button:disabled,#msgsend:disabled{opacity:.45;cursor:default}
+#msgnote{display:block;min-height:1.2em;color:var(--mute)}
+.msgl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:13.5px;color:var(--mute)}
+.msgl li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.msgl b{color:var(--text);font-weight:600}
+.msgl .ok{color:var(--ok)}.msgl .wt{color:var(--warn)}.msgl .ic{width:1em;height:1em}
 </style>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
 <div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div></header>
@@ -331,6 +339,7 @@ body:has(#cam:not([hidden])){max-width:1480px}
 <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10 11v6M14 11v6"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24"><path d="M21 4 3 11l7 3 3 7z"/><path d="m10 14 11-10"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
 <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
 <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4"/><circle cx="12" cy="12" r="2.5"/></symbol>
@@ -339,9 +348,6 @@ body:has(#cam:not([hidden])){max-width:1480px}
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13.5 1M5 4v5h5M5 16a7.5 7.5 0 0 0 13.5-1M19 20v-5h-5"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
 </defs></svg>
-<style>.ic{width:1.15em;height:1.15em;vertical-align:-.2em;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.btn .ic,.stopb .ic{margin-right:.45em}.ctl .zoom.zv .ic{width:28px;height:28px}.pre .em .ic,.pre .s .ic{width:15px;height:15px;margin:0;vertical-align:-.25em}.pre .th>.ic{width:30px;height:30px;opacity:.55}
-.pre .s{color:var(--warn)}.btn.lk .ic{margin-right:.35em}</style>
 <nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
 
 <div id="live">
@@ -351,6 +357,15 @@ body:has(#cam:not([hidden])){max-width:1480px}
 <div class="pair"><div class="tile" id="p"><span>Téléphone</span><b id="pt">En attente</b></div><div class="tile" id="o"><span>OBS</span><b id="ot">En attente</b></div><div class="tile nd" id="c"><span>Processeur du PC</span><b id="ct">—</b></div></div>
 <div class="empty" id="camempty">Aucune caméra en direct pour le moment. Ouvrez l'onglet <b>Connexion</b> pour voir l'adresse à saisir sur le téléphone, puis touchez le bouton rouge sur le téléphone. Gardez cette fenêtre ouverte pendant le direct.</div>
 <div class="sec" id="camsec" hidden><div class="sechead"><h2>État des caméras</h2><button class="btn sec2" id="det" aria-pressed="false">Détails techniques</button></div><div id="cams"></div></div>
+<div class="sec" id="msgsec" hidden><div class="sechead"><h2>Message aux téléphones</h2></div>
+<div class="card" style="padding:16px 18px">
+<p class="hint" style="margin:0 0 12px">Le message s'affiche en grand sur l'écran du téléphone, avec une vibration. La personne touche « Compris » et vous le voyez ici.</p>
+<div class="mrow"><label for="msgto">Destinataire</label><select id="msgto"><option value="all">Tous les téléphones</option></select></div>
+<div class="qm" id="msgq" role="group" aria-label="Messages rapides"></div>
+<div class="mrow"><input id="msgtxt" type="text" maxlength="140" placeholder="Écrire un message court…" autocomplete="off" aria-label="Message à envoyer"><button class="btn" id="msgsend" type="button"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg>Envoyer</button></div>
+<small id="msgnote" role="status"></small>
+<ul class="msgl" id="msgl" aria-live="polite"></ul>
+</div></div>
 </div>
 
 <div id="link" hidden>
@@ -426,7 +441,7 @@ body:has(#cam:not([hidden])){max-width:1480px}
   <div id="cm-main" hidden>
     <div class="cm-grid">
       <div class="cm-left">
-        <div class="frame"><video id="cm-wait" class="waitv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video><img id="cm-img" alt="Image de la caméra"><span class="airbadge" id="cm-airbadge" hidden>● À L'ANTENNE</span><span class="lockbadge" id="cm-lockbadge" hidden>🔒 MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
+        <div class="frame"><video id="cm-wait" class="waitv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video><img id="cm-img" alt="Image de la caméra"><span class="airbadge" id="cm-airbadge" hidden>● À L'ANTENNE</span><span class="lockbadge" id="cm-lockbadge" hidden><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
         <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Recharger l'image</button><button class="btn sec2" id="cm-edit"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button></div>
         <p class="hint" id="cm-info"></p>
         <div id="cm-quick" hidden><h3 style="margin:10px 0 6px">Adresse pour OBS (copier-coller)</h3><div id="cm-quick-a"></div><p class="hint" id="cm-quick-h"></p></div>
@@ -435,7 +450,7 @@ body:has(#cam:not([hidden])){max-width:1480px}
           <div class="pre" id="cm-pres"></div>
           <div class="cm-save"><input type="text" id="cm-pname" maxlength="40" placeholder="Nom (ex. Chaire)" aria-label="Nom de la position"><button class="btn sec2" id="cm-psave"><svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg>Mémoriser ici</button></div>
           <label class="chk" style="margin:8px 0 0"><input type="checkbox" id="cm-pset" checked> Mémoriser aussi la mise au point et la luminosité</label>
-          <p class="hint">Placez la caméra, réglez l'image, donnez un nom, puis « Mémoriser ici » : une photo du cadrage est gardée. Un appui sur la position (ou les touches <span class="kbd">1</span> à <span class="kbd">9</span>) la rejoint en douceur ; <span class="kbd">Page ↓</span> / <span class="kbd">Page ↑</span> : suivante / précédente. ☀ = réglages de l'image mémorisés. « Modifier » : renommer, ranger, mettre à jour (📷), supprimer.</p>
+          <p class="hint">Placez la caméra, réglez l'image, donnez un nom, puis « Mémoriser ici » : une photo du cadrage est gardée. Un appui sur la position (ou les touches <span class="kbd">1</span> à <span class="kbd">9</span>) la rejoint en douceur ; <span class="kbd">Page ↓</span> / <span class="kbd">Page ↑</span> : suivante / précédente. <svg class="ic" aria-hidden="true"><use href="#i-sun"/></svg> = réglages de l'image mémorisés. « Modifier » : renommer, ranger, mettre à jour (<svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg>), supprimer.</p>
         </div>
         <div class="panel" id="cm-tour"><h3>Ronde automatique</h3>
           <div class="tchips" id="cm-tsteps"></div>
@@ -454,8 +469,8 @@ body:has(#cam:not([hidden])){max-width:1480px}
             <div class="zoom zv" role="group" aria-label="Zoom"><button data-d="0,0,1" aria-label="Zoom avant"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg><small>Zoom</small></button><button data-d="0,0,-1" aria-label="Zoom arrière"><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg><small>Zoom</small></button></div>
           </div>
           <div class="pos" id="cm-pos" hidden></div>
-          <button class="stopb big" id="cm-stop" type="button" aria-label="Arrêter tout mouvement"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>STOP</button>
-          <div class="ptzacts2"><button class="btn sec2" id="cm-home" type="button"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Départ</button>
+          <button class="stopb" id="cm-stop" type="button" aria-label="Arrêter tout mouvement"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>STOP</button>
+          <div class="ptzacts"><button class="btn sec2" id="cm-home" type="button"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg>Départ</button>
             <div class="seg" role="group" aria-label="Vitesse" id="cm-speed"><button data-s=".2">Lent</button><button data-s=".5">Normal</button><button data-s="1">Rapide</button></div></div>
           <details class="opt"><summary>Options et aide</summary>
             <label class="chk"><input type="checkbox" id="cm-autolock" checked> Verrouiller automatiquement quand la caméra est à l'antenne</label>
@@ -796,7 +811,7 @@ watch('cpu',i.cpu!=null&&i.cpu>85,30000,()=>notify('TPR Live : PC surchargé','L
 if(i.disk){const go=v=>(v/1e9).toFixed(1).replace('.',',')+' Go';
   watch('disk1',i.disk.free<1e9,0,()=>notify('TPR Live : disque presque plein','Il reste '+go(i.disk.free)+' sur le disque de TPR Live. Libérez de la place tout de suite.','disk1',true));
   watch('disk',i.disk.free<5e9&&i.disk.free>=1e9,0,()=>notify('TPR Live : espace disque faible','Il reste '+go(i.disk.free)+' sur le disque de TPR Live. Pensez à libérer de la place.','disk'))}
-cams(i.rooms);$('ct').textContent=(i.cpu!=null?i.cpu+' %':'—');$('ct').className=i.cpu>85?'bad2':i.cpu>65?'warn2':'';
+cams(i.rooms);msgPanel(i.rooms);$('ct').textContent=(i.cpu!=null?i.cpu+' %':'—');$('ct').className=i.cpu>85?'bad2':i.cpu>65?'warn2':'';
 const rm={};(i.rooms||[]).forEach(x=>rm[x.room]=x);
 const h=[1,2,3,4].map(n=>{const room=n===1?'main':'cam'+n,u=i.obs+(n===1?'':'?room='+room),x=rm[room]||{};
   return '<div class="addr"><span class="nm">Caméra '+n+'</span><code>'+u+'</code><span class="st">'+(x.publisher?'● téléphone ':'')+(x.viewer?'● OBS':'')+'</span><button data-t="'+u+'">Copier</button></div>'}).join('');
@@ -951,6 +966,34 @@ $('nmain').onclick=async()=>{const b=$('nmain'),want=!!(NATS&&NATS.on);
   natArm=false;b.disabled=true;
   try{const j=await hubCall('POST',{on:want},'/api/native');if(j.ok)natPaint(j);else{$('nsumt').textContent='Impossible pour le moment';$('nsumd').textContent=j.error||'Erreur'}}
   catch{$('nsumt').textContent='Impossible pour le moment';$('nsumd').textContent='Erreur de communication avec le PC.'}b.disabled=false};
+/* Messages du PC vers les téléphones : destinataire, messages rapides, champ libre, et « Compris » renvoyé par le téléphone */
+const QUICK=['Rapprochez-vous','Reculez un peu','Cadrez le prédicateur','Tenez le téléphone à l\'horizontale','Ne bougez plus','Vous êtes à l\'antenne','Terminé, merci'];
+const hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+async function msgSend(text){
+  text=String(text||'').trim();if(!text)return;
+  const note=$('msgnote');note.textContent='Envoi…';
+  try{const j=await (await fetch('/api/msg',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({to:$('msgto').value||'all',text})})).json();
+    note.textContent=j.ok?(j.sent>1?'Message envoyé à '+j.sent+' téléphones.':'Message envoyé.'):(j.error||'Envoi impossible.');
+    if(j.ok&&text===$('msgtxt').value.trim())$('msgtxt').value=''}
+  catch{note.textContent='Envoi impossible : TPR Live ne répond pas.'}}
+function msgPanel(rs){
+  rs=rs||[];const ph=rs.filter(x=>x.publisher);$('msgsec').hidden=!ph.length;if(!ph.length)return;
+  const sel=$('msgto'),keep=sel.value,sig=ph.map(x=>x.room).join('|');
+  if(sel.dataset.sig!==sig){sel.dataset.sig=sig;sel.textContent='';
+    const o=(v,t)=>{const e=document.createElement('option');e.value=v;e.textContent=t;sel.append(e)};
+    o('all',ph.length>1?'Tous les téléphones ('+ph.length+')':'Le téléphone connecté');ph.forEach(x=>o(x.room,camName(x.room)));
+    sel.value=[...sel.options].some(e=>e.value===keep)?keep:'all'}
+  const L=$('msgl'),rows=rs.filter(x=>x.msg).sort((a,b)=>b.msg.at-a.msg.at),key=JSON.stringify(rows.map(x=>[x.room,x.msg.at,x.msg.ack,x.publisher]));
+  if(L.dataset.key===key)return;L.dataset.key=key;L.textContent='';
+  for(const x of rows){const li=document.createElement('li'),b=document.createElement('b'),st=document.createElement('span');
+    b.textContent=camName(x.room);const q=document.createElement('span');q.textContent='« '+x.msg.text+' »';
+    st.className=x.msg.ack?'ok':'wt';
+    if(x.msg.ack){st.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> ';st.append('Compris à '+hm(x.msg.ack))}
+    else st.textContent=x.publisher?'envoyé à '+hm(x.msg.at)+', pas encore lu':'envoyé à '+hm(x.msg.at)+', téléphone déconnecté';
+    li.append(b,q,st);L.append(li)}}
+(()=>{const q=$('msgq');QUICK.forEach(t=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=()=>msgSend(t);q.append(b)});
+  $('msgsend').onclick=()=>msgSend($('msgtxt').value);
+  $('msgtxt').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();msgSend($('msgtxt').value)}})})();
 hubLoad();autoLoad();natLoad();setInterval(()=>{if(!$('link').hidden){hubLoad();natLoad()}},3000);
 document.addEventListener('click',()=>{try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission()}catch{}},{once:true});
 document.addEventListener('click',async e=>{

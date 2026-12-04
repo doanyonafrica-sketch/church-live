@@ -1,4 +1,4 @@
-const express=require('express'),http=require('http'),https=require('https'),os=require('os'),path=require('path'),fs=require('fs'),crypto=require('crypto');
+const MSG=require('./msg'),express=require('express'),http=require('http'),https=require('https'),os=require('os'),path=require('path'),fs=require('fs'),crypto=require('crypto');
 const {WebSocketServer}=require('ws');
 const {isLocalAddr,hostOk,originOk,localRequestOk}=require('./security');
 const {createJournal,cleanClientLog,summarize,evaluateDevice,evaluateQuick}=require('./journal');
@@ -269,7 +269,7 @@ function createServer(opts={}){
     const all=[...rooms.values()];
     r.json({app:'tpr-live',pin:PIN,name:os.hostname().replace(/[^\w .-]/g,'').slice(0,40)||'PC',obs:'http://localhost:'+port+'/obs.html',addresses:ips,viewers:all.filter(x=>live(x.viewer)).length,publishers:all.filter(x=>live(x.publisher)).length,
       cpu:cpuPct(),disk:(readDisk(),disk),apk:apkVer(),
-      rooms:[...rooms.entries()].map(([k,x])=>({room:k,publisher:live(x.publisher),viewer:live(x.viewer),onair:live(x.viewer)&&!!x.onair,ver:x.device&&x.device.v||'',
+      rooms:[...rooms.entries()].map(([k,x])=>({room:k,publisher:live(x.publisher),viewer:live(x.viewer),onair:live(x.viewer)&&!!x.onair,ver:x.device&&x.device.v||'',msg:x.msg?{text:x.msg.text,at:x.msg.at,ack:x.msg.ack}:null,
         settings:x.settings?{...x.settings,age:Date.now()-x.settings.t}:null,stats:x.stats?{...x.stats,age:Date.now()-x.stats.t}:null,vstats:x.vstats?{...x.vstats,age:Date.now()-x.vstats.t}:null,
         wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,ssid:x.stats.ssid||null,link:x.stats.link==null?null:x.stats.link,trouble:!!x.w24,guess:!!x.w24guess,since:x.w24at||null,noticed:x.noticeAt||null}:null,
         test:x.test?{running:!x.test.result,elapsed:Math.min(Date.now()-x.test.t0,x.test.dur),dur:x.test.dur,drops:x.test.drops,result:x.test.result}:null,auto:x.auto?{running:!x.auto.result,elapsed:Math.min(x.auto.samples.length*autoStep,autoStep*autoN),dur:autoStep*autoN,drops:x.auto.drops,done:x.auto.done||null,result:x.auto.result}:null}))});});
@@ -290,6 +290,19 @@ function createServer(opts={}){
     if(!x||!live(x.publisher))return r.status(404).json({ok:false,error:'Téléphone non connecté.'});
     const net5=q.body&&typeof q.body.net5==='string'?q.body.net5.replace(/[<>&"'`]/g,'').trim().slice(0,32):'';   /* nom du réseau 5 GHz saisi sur le PC */
     send(x.publisher,{type:'notice',kind:'wifi5',net5});x.noticeAt=Date.now();jlog('notice-sent',{room,kind:'wifi5',ip:x.publisher._ip,net5});r.json({ok:true})});
+  /* Message du PC à un téléphone (ou à tous) : s'affiche en grand sur le téléphone, avec une vibration ; le téléphone répond « Compris ». Réservé au PC. */
+  let lastMsgAt=0;
+  app.post('/api/msg',express.json({limit:'2kb'}),(q,r)=>{
+    if(!localRequestOk(q))return r.status(403).json({ok:false,error:'Réservé au PC qui exécute TPR Live.'});
+    const b=q.body||{},text=MSG.cleanText(b.text),to=String(b.to||'all').slice(0,64);
+    if(!text)return r.status(400).json({ok:false,error:'Message vide.'});
+    const now=Date.now();if(now-lastMsgAt<600)return r.status(429).json({ok:false,error:'Un instant : un message vient de partir.'});
+    const dest=to==='all'?[...rooms.entries()].filter(([,x])=>live(x.publisher)):(rooms.has(to)&&live(rooms.get(to).publisher)?[[to,rooms.get(to)]]:[]);
+    if(!dest.length)return r.status(404).json({ok:false,error:'Aucun téléphone connecté.'});
+    lastMsgAt=now;
+    for(const[k,x]of dest){const id=crypto.randomBytes(4).toString('hex');x.msg={id,text,at:now,ack:null};send(x.publisher,{type:'notice',kind:'msg',id,text});jlog('msg-sent',{room:k,len:text.length})}
+    r.json({ok:true,sent:dest.length})});
+  app.use('/api/msg',(e,q,r,n)=>r.status(400).json({ok:false,error:'Requête illisible.'}));
   app.use('/api/notice',(e,q,r,n)=>r.status(400).json({ok:false,error:'Requête illisible.'}));
   /* Recherche des réseaux Wi-Fi à choisir dans une liste (au lieu de les taper). D'abord le PC ; s'il ne voit aucun réseau (câble, pas de carte Wi-Fi),
      on demande aux téléphones en direct de chercher. Réservé au PC lui-même. */
@@ -427,6 +440,7 @@ function createServer(opts={}){
         return;
       }
       /* Battement de coeur applicatif : le client sait ainsi que la liaison vit (un Wi-Fi coupé sans fermeture propre ne se voit pas autrement) */
+      if(m.type==='ack'){if(role==='publisher'&&r.msg&&MSG.validId(m.id)&&r.msg.id===m.id&&!r.msg.ack){r.msg.ack=Date.now();jlog('msg-ack',{room,ms:r.msg.ack-r.msg.at})}return}
       if(m.type==='ping'){send(ws,{type:'pong'});return}
       /* Réseaux Wi-Fi vus par le téléphone, en réponse à la recherche lancée depuis la fenêtre du PC */
       if(m.type==='wifilist'){if(role==='publisher')for(const job of scans)if(job.need.delete(ws)){
