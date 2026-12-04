@@ -1,7 +1,7 @@
 const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage}=require('electron');
 const fs=require('fs'),path=require('path'),{execFile}=require('child_process');
 const {createServer,loadPin}=require('./server/server');
-let srv,win=null,forceQuit=false;
+let srv,win=null,fwin=null,forceQuit=false;
 const PORT=+process.env.TPR_PORT||3000;   /* la règle du pare-feu et les adresses affichées supposent 3000 : ne changer que pour les tests */
 const stopServer=()=>{try{srv&&srv.shutdown&&srv.shutdown()}catch{}};
 const liveCount=()=>{try{return srv&&srv.liveCount?srv.liveCount():0}catch{return 0}};
@@ -109,10 +109,25 @@ function updates(){
   chk();setInterval(chk,30*60*1000);setInterval(offer,60*1000);
 }
 
+/* Fenêtre flottante du panneau PTZ : une petite fenêtre toujours au-dessus de tout (OBS compris), qu'on déplace où on veut sur l'écran.
+   Elle ne disparaît que si on la ferme (croix) ou avec le bouton de la fenêtre de contrôle. */
+const floatOn=()=>!!(fwin&&!fwin.isDestroyed());
+function floatSet(on){
+  if(!on){if(floatOn())fwin.close();return}
+  if(floatOn()){try{fwin.show();fwin.focus()}catch{}return}
+  const w=fwin=new BrowserWindow({width:360,height:540,minWidth:300,minHeight:330,alwaysOnTop:true,backgroundColor:'#041a1f',autoHideMenuBar:true,title:'TPR PTZ',icon:path.join(__dirname,'build','icon.png'),
+    webPreferences:{backgroundThrottling:false}});
+  try{w.setAlwaysOnTop(true,'screen-saver')}catch{}   /* au-dessus même d'une fenêtre en plein écran */
+  try{w.setMenuBarVisibility(false)}catch{}
+  w.loadURL('http://localhost:'+PORT+'/control.html?dock=1');
+  try{w.webContents.on('render-process-gone',(e,d)=>{if(d&&d.reason==='clean-exit')return;log('Fenêtre PTZ arrêtée ('+(d&&d.reason||'inconnu')+')');setTimeout(()=>{try{if(!w.isDestroyed())w.webContents.reload()}catch{}},500)})}catch{}
+  w.on('closed',()=>{if(fwin===w)fwin=null});
+}
+
 function start(){
   /* Empêche Windows de se mettre en veille pendant que TPR Live tourne */
   try{powerSaveBlocker.start('prevent-app-suspension')}catch(e){log('Anti-veille indisponible : '+e.message)}
-  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
+  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),floatWin:{get:floatOn,set:floatSet},pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
   srv.on('error',e=>{log('Serveur : '+e.message);dialog.showErrorBox('TPR Live','Impossible de démarrer le serveur (port 3000 déjà utilisé ?) : '+e.message);app.quit()});
   srv.listen(PORT,'0.0.0.0',()=>{
     Menu.setApplicationMenu(null);

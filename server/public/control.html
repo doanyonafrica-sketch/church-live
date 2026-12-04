@@ -107,6 +107,7 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .joy .up{top:8px;left:50%;transform:translateX(-50%)}.joy .dn{bottom:8px;left:50%;transform:translateX(-50%)}.joy .lf{left:10px;top:50%;transform:translateY(-50%)}.joy .rt{right:10px;top:50%;transform:translateY(-50%)}
 .joy .knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:var(--surf2);border:2px solid var(--text);box-shadow:0 2px 8px rgba(0,0,0,.4);pointer-events:none;transition:transform .12s}
 .joy.on .knob{transition:none;background:var(--warn)}
+.joy .ja.on{color:var(--warn);text-shadow:0 0 10px var(--warn)}   /* flèche appuyée : elle seule s'allume */
 .lockbar{background:var(--live);color:#fff;border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:13.5px;font-weight:600;line-height:1.35}
 #cm-ptz.locked{border-color:var(--live)}
 .btn.lk[aria-pressed=true]{background:var(--live);color:#fff;border-color:var(--live)}
@@ -323,9 +324,27 @@ body:has(#cam:not([hidden])){max-width:1480px}
 .msgl{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:6px;font-size:13.5px;color:var(--mute)}
 .msgl li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.msgl b{color:var(--text);font-weight:600}
 .msgl .ok{color:var(--ok)}.msgl .wt{color:var(--warn)}.msgl .ic{width:1em;height:1em}
+/* Mode « dock OBS » (control.html?dock=1) : seulement le panneau des caméras PTZ, compact, pour une fenêtre d'OBS */
+html.dock body{padding:8px 10px 16px}
+html.dock header{margin-bottom:10px;gap:10px}
+html.dock header img,html.dock header .ttl p,html.dock .tabs{display:none}
+html.dock h1{font-size:18px}
+html.dock #banner{padding:8px 12px;margin:0;border-radius:12px;flex:1;gap:10px}
+html.dock #banner .big{font-size:15px}
+html.dock #banner small{font-size:12px}
+html.dock #floatbtn{display:none!important}
+/* Fenêtre flottante : seulement le choix de la caméra et le panneau Orientation (manette, zoom, STOP, vitesse) */
+html.dock header,html.dock #cm-scan,html.dock #cm-add,html.dock .cm-left,html.dock #cm-pre,html.dock #cm-tour,html.dock #cm-imgp{display:none!important}
+html.dock #cm-main>.sec{display:none!important}   /* adresses du flux et WebRTC : inutiles dans la fenêtre flottante */
+html.dock .cm-grid{display:block}
+html.dock .cm-side{display:block;position:static}
+html.dock .cm-top{margin:0 0 8px}
+html.dock #cm-ptz{margin:0}
+#floatbtn[hidden]{display:none}
 </style>
+<script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
-<div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div></header>
+<div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div><button class="btn sec2" id="floatbtn" type="button" hidden aria-pressed="false">Fenêtre PTZ flottante</button></header>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
 <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
@@ -462,7 +481,7 @@ body:has(#cam:not([hidden])){max-width:1480px}
         <div class="panel" id="cm-ptz"><div class="phead"><h3>Orientation</h3><button class="btn sec2 sm lk" id="cm-lock" type="button" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>Mode direct</button></div>
           <div class="lockbar" id="cm-lockbar" role="status" hidden>MODE DIRECT — manette, zoom, clic sur l'image et réglages sont verrouillés. ■ STOP (ou Échap) reste actif.</div>
           <div class="ctl">
-            <div class="joy" id="joy" role="application" aria-label="Manette : glissez pour tourner la caméra, plus loin = plus vite">
+            <div class="joy" id="joy" role="application" aria-label="Manette : glissez le rond pour tourner la caméra (plus loin = plus vite), ou appuyez sur une flèche">
               <i class="ja up">▲</i><i class="ja dn">▼</i><i class="ja lf">◀</i><i class="ja rt">▶</i>
               <div class="knob" id="joy-knob"></div>
             </div>
@@ -1004,6 +1023,13 @@ document.addEventListener('click',async e=>{
   b.disabled=true;
   try{const j=await (await fetch('/api/test/'+encodeURIComponent(b.dataset.room)+'/'+b.dataset.test,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b.dataset.min?{minutes:+b.dataset.min}:{})})).json();
     if(!j.ok){b.textContent=j.error||'Erreur';return}}catch{b.textContent='Erreur de communication'}});
+/* Fenêtre PTZ flottante (application Windows) : un bouton l'ouvre ou la ferme ; l'état est relu pour suivre la croix de la fenêtre */
+{const fb=$('floatbtn');if(fb&&!document.documentElement.classList.contains('dock')){
+  const paint=j=>{j=j||{};fb.hidden=!(j.ok&&j.available);fb.setAttribute('aria-pressed',String(!!j.on));fb.textContent=j.on?'Fermer la fenêtre PTZ flottante':'Fenêtre PTZ flottante'};
+  const poll=async()=>{try{paint(await (await fetch('/api/float')).json())}catch{}};
+  fb.onclick=async()=>{fb.disabled=true;try{paint(await (await fetch('/api/float',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on:fb.getAttribute('aria-pressed')!=='true'})})).json())}catch{}fb.disabled=false};
+  poll();setInterval(poll,2000)}}
 r();setInterval(r,1000);
 </script>
 <script src="/ptz.js"></script>
+<script>if(document.documentElement.classList.contains('dock')){const g=i=>document.getElementById(i);g('t-cam').click();setInterval(()=>{if(!document.hidden&&g('cm-main').hidden)g('t-cam').click()},5000)}   /* dock OBS : s'ouvre sur les caméras PTZ et relit la liste tout seul après une coupure du serveur */</script>

@@ -183,6 +183,9 @@ function createServer(opts={}){
   /* Démarrage avec Windows (application Windows seulement : c'est elle qui fournit opts.autostart) */
   app.get('/api/autostart',(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;r.json({ok:true,available:!!a,on:a?!!a.get():false})});
   app.post('/api/autostart',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;if(!a)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});a.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!a.get()})});
+  /* Fenêtre flottante du panneau PTZ (application Windows seulement : c'est elle qui fournit opts.floatWin) : toujours au-dessus, déplaçable partout sur l'écran */
+  app.get('/api/float',(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;r.json({ok:true,available:!!f,on:f?!!f.get():false})});
+  app.post('/api/float',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;if(!f)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});f.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!f.get()})});
   /* Mode natif (essai, désactivé par défaut) : un petit serveur vidéo (MediaMTX) lancé ici. Deux usages, indépendants :
      - « téléphones » : le téléphone envoie l'image de sa caméra en SRT, OBS la lit en RTSP local (Source média) ;
      - « dômes » : MediaMTX lit les caméras IP (RTSP) et les donne à OBS en WebRTC (page /dome.html dans une Source Navigateur), sans la mise en attente de la Source média.

@@ -11,6 +11,7 @@ const lab=(b,n,x)=>{b.textContent='';b.append(ic(n),x)};
 const el=(t,p,txt)=>{const e=document.createElement(t);if(p)Object.assign(e,p);if(txt!=null)e.textContent=txt;return e};
 const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||'')};
 
+const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre flottante : le panneau Orientation seul, sans image (pas de second flux vers la caméra) */
 let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false;
 /* Mode direct (verrou, retenu même après un redémarrage), vitesse adaptée au zoom, dernière position envoyée */
 let AIR=new Set(),autoLocked=false,airOver=new Set(),autoLock=store.get('ptz-autolock')!=='0';   /* AIR : caméras à l'antenne ; autoLocked : verrou posé par le voyant (levé tout seul) ; airOver : caméras que l'opérateur a déverrouillées malgré l'antenne */
@@ -45,7 +46,7 @@ function select(id){
 
 /* ── Image en direct ── */
 function start(){
-  if(!cur||tab!=='cam')return;
+  if(!cur||tab!=='cam'||DOCK)return;
   const img=$('cm-img'),msg=$('cm-msg');
   msg.hidden=false;msg.className='msg';msg.textContent='Connexion à la caméra…';badge('Connexion…','warn');
   active=true;const id=cur.id;
@@ -145,7 +146,7 @@ const ptz=(b)=>{const id=cur&&cur.id;if(!id||!allowed(b))return Promise.resolve(
 /* Plus on est zoomé, plus la manette ralentit (zoom 0 → 100 %, zoom 50 % → 33 %, plein zoom → 20 %, jamais moins de 15 %). Ne touche pas au zoom lui-même. */
 const zoomK=()=>adapt&&pos?Math.max(.15,1/(1+4*Math.max(0,Math.min(1,pos.zoom||0)))):1;
 const drive={t:[0,0,0],c:[0,0,0],timer:null,last:0,sent:[0,0,0],moving:false};
-let joyV={x:0,y:0},kx=0,ky=0,kz=0,zv=0;
+let joyV={x:0,y:0},kx=0,ky=0,kz=0,zv=0,ax=0,ay=0,arrId=null;   /* ax, ay : flèche de la manette tenue appuyée */
 function driveSet(x,y,z){drive.t=[x,y,z];if(!drive.timer)drive.timer=setInterval(driveTick,90)}
 function driveTick(){
   const t=drive.t,c=drive.c;
@@ -155,7 +156,7 @@ function driveTick(){
   if(pend>0)return;
   if(v.some((n,i)=>Math.abs(n-drive.sent[i])>.03)||Date.now()-drive.last>700){drive.sent=v;drive.last=Date.now();drive.moving=true;ptz({action:'move',x:+v[0].toFixed(3),y:+v[1].toFixed(3),z:+v[2].toFixed(3)})}
 }
-function apply(){if(!ptzOk||!cur||locked)return;const x=joyV.x||kx,y=joyV.y||ky,z=zv||kz;if(!x&&!y&&!z&&!drive.timer)return;driveSet(x,y,z)}
+function apply(){if(!ptzOk||!cur||locked)return;const x=joyV.x||kx||ax,y=joyV.y||ky||ay,z=zv||kz;if(!x&&!y&&!z&&!drive.timer)return;driveSet(x,y,z)}
 /* Arrêt immédiat (changement d'onglet, de caméra, perte du focus, ordre de position…) */
 function halt(){
   clearInterval(drive.timer);drive.timer=null;drive.t=[0,0,0];drive.c=[0,0,0];drive.sent=[0,0,0];
@@ -163,7 +164,7 @@ function halt(){
   if(drive.moving){drive.moving=false;ptz({action:'stop'})}}
 /* Manette */
 const joy=$('joy'),knob=$('joy-knob');let joyId=null;
-function joyReset(){joyId=null;joyV={x:0,y:0};knob.style.transform='';joy.classList.remove('on')}
+function joyReset(){joyId=null;joyV={x:0,y:0};knob.style.transform='';joy.classList.remove('on');arrId=null;ax=ay=0;for(const a of joy.querySelectorAll('.ja.on'))a.classList.remove('on')}
 function joyPos(e){
   const r=joy.getBoundingClientRect(),R=r.width/2;let dx=(e.clientX-r.left-R)/R,dy=(e.clientY-r.top-R)/R;const m=Math.hypot(dx,dy);if(m>1){dx/=m;dy/=m}
   knob.style.transform='translate('+(dx*R*.62)+'px,'+(dy*R*.62)+'px)';
@@ -171,9 +172,18 @@ function joyPos(e){
   if(mm<dead)joyV={x:0,y:0};
   else{const g=Math.pow((mm-dead)/(1-dead),1.6),n=Math.hypot(dx,dy)||1;joyV={x:dx/n*g,y:-dy/n*g}}   /* courbe : précis au centre, rapide au bord */
   apply()}
-joy.addEventListener('pointerdown',e=>{if(!ptzOk||!cur||locked)return;e.preventDefault();joyId=e.pointerId;joy.setPointerCapture(e.pointerId);joy.classList.add('on');joyPos(e)});
-joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyPos(e)});
-for(const ev of ['pointerup','pointercancel','lostpointercapture'])joy.addEventListener(ev,e=>{if(e.pointerId!==joyId)return;joyReset();apply()});
+/* Deux gestes distincts : on SAISIT LE ROND au centre (il suit alors le doigt, vitesse proportionnelle à la distance) ;
+   on APPUIE SUR UNE FLÈCHE (en dehors du rond) : seule la flèche s'allume, le rond reste à sa place et la caméra part à la vitesse choisie (Lent/Normal/Rapide). */
+const ARR={u:'.up',d:'.dn',l:'.lf',r:'.rt'};
+function arrowAt(e){const k=knob.getBoundingClientRect(),r=k.width/2,dx=e.clientX-k.left-r,dy=e.clientY-k.top-r;if(Math.hypot(dx,dy)<=r*1.15)return null;return Math.abs(dx)>Math.abs(dy)?(dx>0?'r':'l'):(dy>0?'d':'u')}
+function arrowSet(d){ax=d==='r'?1:d==='l'?-1:0;ay=d==='u'?1:d==='d'?-1:0;for(const k in ARR)joy.querySelector(ARR[k]).classList.toggle('on',k===d);apply()}
+joy.addEventListener('pointerdown',e=>{if(!ptzOk||!cur||locked)return;e.preventDefault();joy.setPointerCapture(e.pointerId);
+  const d=arrowAt(e);if(d){arrId=e.pointerId;arrowSet(d);return}
+  joyId=e.pointerId;joy.classList.add('on');joyPos(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)joyPos(e);else if(e.pointerId===arrId)arrowSet(arrowAt(e))});
+for(const ev of ['pointerup','pointercancel','lostpointercapture'])joy.addEventListener(ev,e=>{
+  if(e.pointerId===arrId){arrId=null;arrowSet(null);return}
+  if(e.pointerId!==joyId)return;joyReset();apply()});
 /* Zoom (maintenu) */
 for(const b of document.querySelectorAll('.zoom button[data-d]')){
   b.addEventListener('pointerdown',e=>{e.preventDefault();if(locked)return;b.setPointerCapture(e.pointerId);zv=+b.dataset.d.split(',')[2];b.classList.add('on');apply()});

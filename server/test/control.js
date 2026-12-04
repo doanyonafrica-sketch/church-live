@@ -166,4 +166,37 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(html.includes("$('hmain').onclick")&&html.includes('hubPaint(j)'),'bouton principal branché');
   const card=html.slice(html.indexOf('id="hubcard"'),html.indexOf('id="autocard"'));assert(card.indexOf('id="hmain"')<card.indexOf('<details id="hubmore">')&&card.indexOf('id="ownon"')>card.indexOf('<details id="hubmore">')&&card.indexOf('id="upnpon"')>card.indexOf('<details id="hubmore">')&&card.indexOf('id="hcodebox"')<card.indexOf('<details id="hubmore">'),'réglages techniques rangés dans « Options avancées », bouton et code au-dessus');}
 
+/* Mode « dock OBS » (control.html?dock=1) : panneau PTZ seul, compact, dans une fenêtre d'OBS */
+{
+  assert(html.includes("[?&]dock=1(&|$)")&&html.includes("classList.add('dock')"),'le mode dock se déclenche avec ?dock=1');
+  const re=new RegExp("[?&]dock=1(&|$)");
+  assert(re.test('?dock=1')&&re.test('?x=2&dock=1')&&re.test('?dock=1&x=2')&&!re.test('')&&!re.test('?dock=10')&&!re.test('?undock=1'),'détection exacte du paramètre');
+  assert(html.includes('html.dock .tabs')&&html.includes('html.dock header img'),'en mode dock : onglets et logo masqués');
+  assert(html.includes("g('t-cam').click()"),'en mode dock : ouverture directe sur les caméras PTZ');
+  assert(html.includes("g('cm-main').hidden)g('t-cam').click()"),'en mode dock : la liste des caméras est relue toute seule');
+  assert(html.includes('id="floatbtn"')&&html.includes("fetch('/api/float'"),'bouton de la fenêtre PTZ flottante, branché sur /api/float');
+  assert(html.includes('html.dock #floatbtn{display:none!important}'),'pas de bouton dans la fenêtre flottante elle-même');
+  assert(!html.includes('id="dockl"'),'pas de carte « dock OBS »');
+  assert(html.includes('html.dock .cm-left')&&html.includes('html.dock #cm-pre')&&html.includes('html.dock header'),'fenêtre flottante : image, positions et en-tête masqués, panneau Orientation gardé');
+  assert(html.includes('html.dock #cm-main>.sec{display:none!important}'),'fenêtre flottante : adresses du flux masquées');
+  assert(!/html\.dock[^{]*#cm-ptz[^{]*\{[^}]*display:none/.test(html),'le panneau Orientation n\'est jamais masqué');
+  assert(fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8').includes("tab!=='cam'||DOCK"),'fenêtre flottante : aucun second flux vidéo vers la caméra');
+}
+
+/* Manette : une flèche appuyée s'allume seule, le rond ne bouge que lorsqu'on le saisit */
+{
+  const ptzjs=fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8');
+  const a=ptzjs.indexOf('function arrowAt'),b=ptzjs.indexOf('function arrowSet');assert(a>=0&&b>a,'repère arrowAt');
+  const knob={getBoundingClientRect:()=>({left:78,top:78,width:64})};   /* rond de 64 px au centre d'une manette de 220 px : centre (110,110) */
+  const arrowAt=vm.runInNewContext('(function(knob){'+ptzjs.slice(a,b)+';return arrowAt})',{Math})(knob);
+  const at=(x,y)=>arrowAt({clientX:x,clientY:y});
+  assert.strictEqual(at(110,110),null,'au centre : on saisit le rond');assert.strictEqual(at(130,120),null,'sur le rond : on le saisit');
+  assert.strictEqual(at(110,20),'u','en haut : flèche haut');assert.strictEqual(at(110,200),'d','en bas : flèche bas');
+  assert.strictEqual(at(20,110),'l','à gauche : flèche gauche');assert.strictEqual(at(200,110),'r','à droite : flèche droite');
+  assert.strictEqual(at(150,40),'u','diagonale : l\'axe dominant décide');
+  assert(ptzjs.includes('const x=joyV.x||kx||ax,y=joyV.y||ky||ay'),'les flèches de la manette pilotent la caméra comme les touches');
+  assert(ptzjs.includes("joy.classList.remove('on');arrId=null;ax=ay=0;"),'STOP / changement d\'onglet relâche aussi les flèches');
+  assert(html.includes('.joy .ja.on{color:var(--warn)'),'la flèche appuyée est allumée');
+}
+
 console.log('OK vue simple du PC (états, connexion en mots)');
