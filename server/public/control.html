@@ -341,6 +341,25 @@ html.dock .cm-side{display:block;position:static}
 html.dock .cm-top{margin:0 0 8px}
 html.dock #cm-ptz{margin:0}
 #floatbtn[hidden]{display:none}
+/* ── Onglet Studio : Mode Studio OBS dans TPR Live ── */
+#studio{padding:0}
+.st-monitors{display:flex;gap:16px;padding:16px;align-items:flex-start}
+.st-mon{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
+.st-mlabel{font-size:12px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
+.st-screen{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;border:2px solid var(--surf2)}
+.st-screen img{width:100%;height:100%;object-fit:contain;display:block}
+.st-sname{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.65);font-size:12px;padding:4px 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-livediv{border-color:var(--live)}
+.st-mid{width:148px;flex-shrink:0;display:flex;flex-direction:column;gap:8px;padding-top:28px}
+.st-mw{width:100%;text-align:center;justify-content:center}
+.st-spacer{flex:1}
+.st-slist{display:flex;flex-direction:column;gap:6px}
+.st-slist button{background:var(--surf);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;text-align:left;font-size:13px;transition:border-color .15s}
+.st-slist button:hover{border-color:var(--mute)}
+.st-slist button.on{border-color:var(--live);color:var(--live);font-weight:600}
+.st-onair{background:var(--live);color:#fff;font-size:10px;border-radius:4px;padding:1px 5px}
+.btn.streaming{background:var(--live);color:#fff}
+@media(max-width:620px){.st-monitors{flex-direction:column}.st-mid{width:100%;flex-direction:row;flex-wrap:wrap;padding-top:0}.st-mw{flex:1}}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -367,7 +386,7 @@ html.dock #cm-ptz{margin:0}
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8a7.5 7.5 0 0 0-13.5 1M5 4v5h5M5 16a7.5 7.5 0 0 0 13.5-1M19 20v-5h-5"/></symbol>
 <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
 </defs></svg>
-<nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
+<nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-studio" data-tab="studio" aria-selected="false">Studio</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
 
 <div id="live">
 <div id="srvalert" hidden role="alert"></div>
@@ -451,6 +470,42 @@ html.dock #cm-ptz{margin:0}
 <li><b>Tampon :</b> ajoutez <code class="i">?delay=300</code> à l'adresse OBS pour une image plus fluide (un peu plus de latence), ou <code class="i">?delay=100</code> pour plus de réactivité. Par défaut : 180 ms.</li>
 <li><b>Mesures côté OBS :</b> ajoutez <code class="i">?debug=1</code> à l'adresse pour afficher ce qu'OBS reçoit.</li></ul></details>
 
+</div>
+
+<div id="studio" hidden>
+<div class="card" style="margin:16px"><h2>Connexion à OBS</h2><p class="hint">Dans OBS : menu <b>Outils</b> → <b>Paramètres du serveur WebSocket</b> → Activer.</p>
+  <div class="fld2" style="margin-top:12px">
+    <div class="fld"><label for="st-port">Port</label><input type="number" id="st-port" min="1" max="65535" style="width:88px" value="4455"></div>
+    <div class="fld"><label for="st-pass">Mot de passe</label><input type="password" id="st-pass" autocomplete="off" placeholder="(aucun si vide)"></div>
+  </div>
+  <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+    <button class="btn" id="st-conn" type="button">Se connecter</button>
+    <span id="st-status" class="hint"></span>
+  </div>
+</div>
+<div id="st-main" hidden>
+  <div class="st-monitors">
+    <div class="st-mon">
+      <div class="st-mlabel">Aperçu</div>
+      <div class="st-screen" id="st-prev-box"><img id="st-prev-img" alt=""><span id="st-prev-name" class="st-sname"></span></div>
+      <p class="hint" style="margin:0;font-size:12px">Cliquer une scène → prépare l'Aperçu</p>
+      <div class="st-slist" id="st-prev-scenes"></div>
+    </div>
+    <div class="st-mid">
+      <button class="btn sec2 st-mw" id="st-cut" type="button">✂ Coupure</button>
+      <button class="btn sec2 st-mw" id="st-fade" type="button">⇌ Fondu</button>
+      <div class="st-spacer"></div>
+      <button class="btn st-mw" id="st-stream" type="button">▶ Commencer le streaming</button>
+      <p id="st-err" class="hint bad2" hidden style="text-align:center;margin:0"></p>
+    </div>
+    <div class="st-mon">
+      <div class="st-mlabel">Programme <span id="st-onair" class="st-onair" hidden>EN DIRECT</span></div>
+      <div class="st-screen st-livediv" id="st-prog-box"><img id="st-prog-img" alt=""><span id="st-prog-name" class="st-sname"></span></div>
+      <p class="hint" style="margin:0;font-size:12px">Cliquer une scène → envoie directement en direct</p>
+      <div class="st-slist" id="st-prog-scenes"></div>
+    </div>
+  </div>
+</div>
 </div>
 
 <section id="cam" hidden>
@@ -1032,4 +1087,5 @@ document.addEventListener('click',async e=>{
 r();setInterval(r,1000);
 </script>
 <script src="/ptz.js"></script>
+<script src="/studio.js"></script>
 <script>if(document.documentElement.classList.contains('dock')){const g=i=>document.getElementById(i);g('t-cam').click();setInterval(()=>{if(!document.hidden&&g('cm-main').hidden)g('t-cam').click()},5000)}   /* dock OBS : s'ouvre sur les caméras PTZ et relit la liste tout seul après une coupure du serveur */</script>

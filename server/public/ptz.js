@@ -21,7 +21,7 @@ let locked=store.get('ptz-lock')==='1',lockPos=store.get('ptz-lockpos')!=='0',ad
 function show(t){
   tab=t;
   for(const b of document.querySelectorAll('.tabs button'))b.setAttribute('aria-selected',b.dataset.tab===t);
-  for(const id of['live','link','cam','help'])$(id).hidden=id!==t;
+  for(const id of['live','link','cam','help','studio'])$(id).hidden=id!==t;
   if(t==='cam'){load()}else{halt();stopImg()}
 }
 document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.tab)});

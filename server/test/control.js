@@ -199,4 +199,16 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(html.includes('.joy .ja.on{color:var(--warn)'),'la flèche appuyée est allumée');
 }
 
+/* Onglet Studio (obs-websocket v5) : points qui ont déjà causé des erreurs */
+{
+  const st=fs.readFileSync(path.join(__dirname,'../public/studio.js'),'utf8');
+  assert(st.includes('const SUB=1|4|64'),'abonnements OBS : General + Scenes (4) + Outputs, sinon les changements de scène faits dans OBS ne sont pas vus');
+  assert(st.includes("document.hidden||state!=='on'||!shown()"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
+  assert(st.includes('ev.code===4009')&&st.includes('mot de passe manquant ou incorrect'),'mot de passe refusé : message clair et pas de boucle');
+  assert(st.includes('retry=setTimeout(connect,RETRY_MS)')&&st.includes("store.get('tpr-obs-auto')==='1'"),'reconnexion automatique (au démarrage et après un redémarrage d\'OBS)');
+  assert(st.includes('if(!DOCK&&'),'la fenêtre PTZ flottante ne se connecte jamais à OBS');
+  assert(st.includes('if(ws!==sock)return'),'une ancienne connexion qui se ferme ne coupe pas la nouvelle');
+  assert(html.includes('id="t-studio"')&&html.includes('<script src="/studio.js"></script>')&&fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8').includes("'help','studio'"),'onglet Studio branché');
+}
+
 console.log('OK vue simple du PC (états, connexion en mots)');
