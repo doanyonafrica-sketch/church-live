@@ -384,8 +384,9 @@ $('f-test').onclick=async()=>{
   try{const d=await api('POST',A+'/probe',{...body(),id:editing&&editing.id,autoport:true});
     if(d.port!==(+$('f-port').value||80)){$('f-port').value=d.port}
     const i=d.info||{};
-    res('Connexion réussie'+(i.model?' : '+[i.manufacturer,i.model].filter(Boolean).join(' '):'')+' ('+d.resolution+(d.ptz?', rotation PTZ disponible':', sans rotation PTZ')+').'+(d.rtsp?' Adresse pour OBS : '+d.rtsp:''),'ok')}
-  catch(e){res(e.message+(/refusé|introuvable|délai|Connexion/.test(e.message)?'':' Vérifiez l\'adresse, le port et l\'identifiant.'),'bad')}
+    if(d.auto)res('Caméra trouvée : l\'adresse vidéo a été trouvée automatiquement'+(d.enc?' (flux '+d.enc+')':'')+'. Image seulement : cette caméra n\'a pas de rotation PTZ par ONVIF.'+(d.rtsp?' Adresse pour OBS : '+d.rtsp:''),'ok');
+    else res('Connexion réussie'+(i.model?' : '+[i.manufacturer,i.model].filter(Boolean).join(' '):'')+' ('+d.resolution+(d.ptz?', rotation PTZ disponible':', sans rotation PTZ')+').'+(d.rtsp?' Adresse pour OBS : '+d.rtsp:''),'ok')}
+  catch(e){res(e.message+(/refusé|introuvable|délai|Connexion|Réglages|demande un nom|ne répond/.test(e.message)?'':' Vérifiez l\'adresse, le port et l\'identifiant.'),'bad')}
   b.disabled=false};
 $('cm-f').onsubmit=async e=>{
   e.preventDefault();const b=$('f-ok');b.disabled=true;

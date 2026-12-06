@@ -4,6 +4,7 @@
    Tout est réservé au PC lui-même (127.0.0.1) : un téléphone du réseau ne peut ni lire ni modifier les caméras. */
 const {localRequestOk}=require('./security');
 const {discover}=require('./discover');
+const {find:findRtsp}=require('./rtspfind');
 const http=require('http'),net=require('net'),crypto=require('crypto'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
 
 /* ───────────── Sécurité ───────────── */
@@ -222,6 +223,28 @@ function mount(app,express,opts={}){
     if(s&&s.key===c.host+c.port+c.user+c.pass&&Date.now()-s.t<10*60e3)return s.v;
     const v=await open(c);sessions.set(c.id,{key:c.host+c.port+c.user+c.pass,t:Date.now(),v});return v};
   const wrap=h=>async(q,r)=>{try{await h(q,r)}catch(e){const c=q.params&&q.params.id;if(c)sessions.delete(c);bad(r,e.auth?401:502,e.message||'Erreur')}};
+  /* Où est la vidéo ? 1) l'adresse saisie à la main  2) ONVIF  3) recherche automatique parmi les adresses RTSP des marques courantes (rtspfind.js),
+     pour les caméras sans ONVIF : l'image marche sans connaître la marque. La recherche est gardée 10 min (un échec : 30 s) : le WebRTC relit la liste toutes les 10 s.
+     Renvoie aussi la session ONVIF (null si la caméra n'en a pas) : elle donne l'encodage, la rotation PTZ et le réglage de l'image. */
+  const autos=new Map();
+  const rtspPorts=c=>[...new Set([554,8554,c.port])].filter(p=>p>0&&p!==80&&p!==443);   /* 554 / 8554 : usuels ; le port « ONVIF » enregistré sert aussi (une application de téléphone y met son flux) */
+  const auto=c=>{const key=c.host+'|'+c.port+'|'+c.user+'|'+c.pass,o=autos.get(c.id);
+    if(o&&o.key===key&&Date.now()-o.t<(o.err?30e3:10*60e3))return o.p;
+    const e={key,t:Date.now(),err:false,p:findRtsp({host:c.host,user:c.user,pass:c.pass,ports:rtspPorts(c)})};
+    e.p.catch(()=>{e.err=true;e.t=Date.now()});autos.set(c.id,e);return e.p};
+  async function feed(c,withOnvif){
+    let s=null,oe=null;
+    if(withOnvif||!c.rtsp){try{s=await sess(c)}catch(e){if(e.auth)throw e;oe=e}}
+    let main=c.rtsp||(s&&s.rtspMain)||'',sub=c.rtsp||(s&&s.rtspSub)||main,enc=(s&&s.enc)||'';
+    if(!main){
+      try{const a=await auto(c);main=a.main;sub=a.sub;enc=a.enc||enc}
+      catch(e){
+        if(e.code!=='noport')throw e;
+        /* ni ONVIF ni RTSP : on garde l'erreur la plus parlante */
+        if(oe&&!(oe instanceof OnvifError))throw oe;   /* « caméra introuvable », « connexion refusée »… */
+        throw new Error(oe?'Cette caméra ne répond ni en ONVIF ni en RTSP (flux vidéo). Vérifiez son adresse IP, ou saisissez l\'adresse RTSP dans les Réglages de la caméra.'
+          :'Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.')}}
+    return{main,sub,enc,onvif:s}}
   const cam=(q,r)=>{const c=db.get(q.params.id);if(!c)bad(r,404,'Caméra inconnue.');return c};
   const fields=b=>{const host=String(b.host||'').trim(),port=Math.round(+b.port)||80;
     if(!isLan(host))return{error:'Saisissez l\'adresse IP de la caméra sur le réseau local (ex. 192.168.1.182).'};
@@ -236,19 +259,24 @@ function mount(app,express,opts={}){
     const c={id:crypto.randomBytes(5).toString('hex'),...f.v};db.add(c);changed();ok(r,{camera:pub(c)})}));
   app.put(A+'/:id',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
-    Object.assign(c,f.v);db.save();sessions.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
-  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
+    Object.assign(c,f.v);db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
+  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);autos.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
   app.post(A+'/probe',J,wrap(async(q,r)=>{const b=q.body||{},f=fields(b);if(f.error)return bad(r,400,f.error);
     let pass=b.pass;if(b.id&&(pass===undefined||pass==='')){const o=db.get(b.id);if(o)pass=o.pass}
     const cand=b.autoport?[...new Set([f.v.port,80,8080,2020,8899,8000,5000])]:[f.v.port];
     const up=await Promise.all(cand.map(p=>tcpOpen(f.v.host,p)));const ports=cand.filter((p,i)=>up[i]);let err;
-    if(!ports.length)return bad(r,502,'Aucune réponse de '+f.v.host+(b.autoport?'':' sur le port '+f.v.port)+'. Vérifiez que la caméra est allumée, sur le même réseau que ce PC, et que l\'adresse IP est correcte.');
     for(const port of ports){
       try{const s=await open({...f.v,pass:pass||'',port});
         return ok(r,{port,info:s.info,ptz:s.canPtz,profiles:s.profiles.length,resolution:s.main.w+'×'+s.main.h,rtsp:withAuth(s.rtspMain,f.v.user,pass)})}
       catch(e){err=e;if(e.auth)break}}
+    if(err&&err.auth)throw err;
+    /* Pas d'ONVIF : on cherche l'adresse vidéo (RTSP) elle-même. L'image sera disponible, pas la rotation. */
+    try{const a=await findRtsp({host:f.v.host,user:f.v.user,pass:pass||'',ports:rtspPorts(f.v)});
+      return ok(r,{port:f.v.port,info:{},ptz:false,profiles:0,resolution:'',enc:a.enc||'',rtsp:withAuth(a.main,f.v.user,pass),auto:true})}
+    catch(e){if(e.code!=='noport')throw e}
+    if(!ports.length)return bad(r,502,'Aucune réponse de '+f.v.host+(b.autoport?'':' sur le port '+f.v.port)+'. Vérifiez que la caméra est allumée, sur le même réseau que ce PC, et que l\'adresse IP est correcte.');
     throw err}));
   /* Recherche des caméras du réseau (switch PoE) : ONVIF WS-Discovery + balayage des sous-réseaux de ce PC (voir discover.js).
      Une seule recherche à la fois : un second clic pendant la recherche reprend la même. Les adresses déjà enregistrées sont marquées « known ». */
@@ -257,12 +285,12 @@ function mount(app,express,opts={}){
     if(!scanning)scanning=Promise.resolve().then(()=>(opts.discover||discover)({known:db.list().map(c=>c.host)})).finally(()=>{scanning=null});
     const d=await scanning;
     ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
-  app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const s=await sess(c);
-    ok(r,{info:s.info,ptz:s.canPtz,imaging:s.canImaging,enc:s.enc||'',resolution:s.main.w+'×'+s.main.h,rtspMain:withAuth(c.rtsp||s.rtspMain,c.user,c.pass),rtspSub:withAuth(s.rtspSub,c.user,c.pass)})}));
+  app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const f=await feed(c,true),s=f.onvif;
+    ok(r,{info:s?s.info:{},ptz:!!s&&s.canPtz,imaging:!!s&&s.canImaging,enc:f.enc,resolution:s?s.main.w+'×'+s.main.h:'0×0',rtspMain:withAuth(f.main,c.user,c.pass),rtspSub:withAuth((s&&s.rtspSub)||f.sub,c.user,c.pass),auto:!s})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{
     const c=db.get(q.params.id);if(!c)return bad(r,404,'Caméra inconnue.');
-    let url=c.rtsp;
-    try{if(!url){const s=await sess(c);url=s.rtspSub||s.rtspMain}}catch(e){return bad(r,e.auth?401:502,e.message)}
+    let url;
+    try{const f=await feed(c);url=f.sub||f.main}catch(e){return bad(r,e.auth?401:502,e.message)}
     if(!url)return bad(r,502,'Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.');
     url=withAuth(url,c.user,c.pass);
     r.writeHead(200,{'Content-Type':'multipart/x-mixed-replace;boundary=frame','Cache-Control':'no-store','Connection':'close'});
@@ -306,7 +334,7 @@ function mount(app,express,opts={}){
   const metaOf=(c,tok)=>c.meta&&c.meta[tok];
   const thumbDel=(id,tok)=>{try{fs.rmSync(thumbFile(id,tok),{force:true})}catch{}};
   const thumbDelAll=id=>{try{for(const f of fs.readdirSync(thumbDir))if(f.startsWith(id+'-'))fs.rmSync(path.join(thumbDir,f),{force:true})}catch{}};
-  const streamUrl=async c=>{let url=c.rtsp;if(!url){const s=await sess(c);url=s.rtspSub||s.rtspMain}return url?withAuth(url,c.user,c.pass):null};
+  const streamUrl=async c=>{const f=await feed(c),url=f.sub||f.main;return url?withAuth(url,c.user,c.pass):null};
   /* Prend la photo et lit les réglages de la caméra telle qu'elle est maintenant (elle est sur la position). Aucune erreur ici ne fait échouer la mémorisation. */
   async function captureMeta(c,s,tok,withSet){
     const [img,set,pos]=await Promise.all([
@@ -387,8 +415,7 @@ function mount(app,express,opts={}){
     return Promise.all(db.list().map(async c=>{
       const o={id:c.id,name:c.name,path:'dome-'+c.id,url:null,enc:'',error:''};
       try{
-        if(c.rtsp){o.url=withAuth(c.rtsp,c.user,c.pass)}
-        else{const s=await sess(c);o.url=withAuth(s.rtspMain,c.user,c.pass);o.enc=s.enc||''}
+        const f=await feed(c);o.url=f.main?withAuth(f.main,c.user,c.pass):null;o.enc=f.enc||'';
         if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
       }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
       return o}))}
