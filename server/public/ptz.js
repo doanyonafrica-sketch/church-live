@@ -14,6 +14,8 @@ const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre flottante : le panneau Orientation seul, sans image (pas de second flux vers la caméra) */
 let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false;
 /* Mode direct (verrou, retenu même après un redémarrage), vitesse adaptée au zoom, dernière position envoyée */
+let ST=false;   /* Studio : le panneau d'orientation est déplacé sous l'Aperçu quand la scène est celle d'une caméra PTZ (voir studio.js) */
+const live=()=>tab==='cam'||(tab==='studio'&&ST);
 let AIR=new Set(),autoLocked=false,airOver=new Set(),autoLock=store.get('ptz-autolock')!=='0';   /* AIR : caméras à l'antenne ; autoLocked : verrou posé par le voyant (levé tout seul) ; airOver : caméras que l'opérateur a déverrouillées malgré l'antenne */
 let locked=store.get('ptz-lock')==='1',lockPos=store.get('ptz-lockpos')!=='0',adapt=store.get('ptz-adapt')!=='0',lastGoto=null;
 
@@ -118,7 +120,7 @@ async function domeLoad(){
 $('cm-dome-on').onclick=async()=>{const b=$('cm-dome-on');b.disabled=true;
   try{await api('POST','/api/native',{dome:b.dataset.want==='1'})}catch(e){$('cm-dome-st').textContent=e.message}
   b.disabled=false;domeLoad()};
-setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden)domeLoad()},2000);
+setInterval(()=>{if(cur&&live()&&!document.hidden)domeLoad()},2000);
 
 /* ── Voyant « À l'antenne » : OBS affiche cette caméra → pastille rouge, badge, et verrouillage automatique (levé tout seul quand elle quitte l'antenne) ── */
 function airApply(){
@@ -140,7 +142,7 @@ function unmark(){if(lastGoto!=null){lastGoto=null;paintActive()}}
 const ptz=(b)=>{const id=cur&&cur.id;if(!id||!allowed(b))return Promise.resolve();
   if(b.action==='move'||b.action==='pulse'||b.action==='home')unmark();
   pend++;
-  chain=chain.then(()=>api('POST',A+'/'+id+'/ptz',b)).catch(e=>{cmdErr=e.message;if(tab==='cam')$('cm-info').textContent='Commande refusée : '+e.message}).finally(()=>{pend--});
+  chain=chain.then(()=>api('POST',A+'/'+id+'/ptz',b)).catch(e=>{cmdErr=e.message;if(live())$('cm-info').textContent='Commande refusée : '+e.message}).finally(()=>{pend--});
   return chain};
 /* Le « conducteur » rapproche la vitesse envoyée de la vitesse voulue (≈ 0,3 s) : pas de à-coup à l'image. Un seul ordre en vol à la fois : jamais de file d'attente. */
 /* Plus on est zoomé, plus la manette ralentit (zoom 0 → 100 %, zoom 50 % → 33 %, plein zoom → 20 %, jamais moins de 15 %). Ne touche pas au zoom lui-même. */
@@ -196,8 +198,8 @@ window.addEventListener('blur',halt);
 const pressed=new Set(),KEYS={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r','+':'z','=':'z','-':'w','_':'w'};
 const keyVec=()=>{kx=(pressed.has('r')?1:0)-(pressed.has('l')?1:0);ky=(pressed.has('u')?1:0)-(pressed.has('d')?1:0);kz=(pressed.has('z')?1:0)-(pressed.has('w')?1:0);apply()};
 document.addEventListener('keydown',e=>{
-  if(tab!=='cam'||$('cm-form').open||e.ctrlKey||e.metaKey||e.altKey)return;
-  const a=document.activeElement;if(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==='INPUT'&&/^(text|password|number|search)$/.test(a.type))))return;
+  if(!live()||$('cm-form').open||e.ctrlKey||e.metaKey||e.altKey)return;
+  const a=document.activeElement;if(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==='INPUT'&&/^(text|password|number|search|range)$/.test(a.type))))return;
   if(e.key==='Escape'){e.preventDefault();$('cm-stop').click();return}   /* STOP, même en mode direct */
   if(/^[1-9]$/.test(e.key)){e.preventDefault();if(!e.repeat)gotoPreset(PRES[+e.key-1]);return}
   if(e.key==='PageDown'||e.key==='PageUp'){e.preventDefault();if(!e.repeat)stepPreset(e.key==='PageDown'?1:-1);return}
@@ -221,7 +223,7 @@ frame.addEventListener('pointermove',e=>{if(!fp.has(e.pointerId))return;fp.set(e
 for(const ev of ['pointerup','pointercancel','pointerleave'])frame.addEventListener(ev,e=>{fp.delete(e.pointerId)});
 /* Position actuelle (lue dans la caméra ; masquée si elle ne la donne pas) */
 async function pollPos(){
-  if(!cur||tab!=='cam'||document.hidden||!ptzOk||posFail>=3)return;const id=cur.id;
+  if(!cur||!live()||document.hidden||!ptzOk||posFail>=3)return;const id=cur.id;
   try{const d=await api('POST',A+'/'+id+'/ptz',{action:'status'});if(!cur||cur.id!==id)return;pos=d.pos;posFail=0;
     const pc=n=>Math.round(n*100)+' %';$('cm-pos').hidden=false;$('cm-pos').textContent='Horizontal '+pc(pos.pan)+' · Vertical '+pc(pos.tilt)+' · Zoom '+pc(pos.zoom)+(zoomK()<.97?' · Manette à '+pc(zoomK()):'')}
   catch{if(++posFail>=3){$('cm-pos').hidden=true;pos=null}}}
@@ -318,7 +320,7 @@ $('cm-tgo').onclick=async()=>{
   catch(e){$('cm-tst').textContent=e.message}
   b.disabled=!ptzOk;drawTour()};
 async function refreshTour(){if(!cur)return;try{TOUR=(await api('POST',A+'/'+cur.id+'/ptz',{action:'tour-get'})).tour;drawTour()}catch{}}
-setInterval(()=>{if(cur&&tab==='cam'&&!document.hidden&&TOUR.running)refreshTour()},2000);
+setInterval(()=>{if(cur&&live()&&!document.hidden&&TOUR.running)refreshTour()},2000);
 
 /* ── Image : mise au point (maintenue), mise au point automatique, luminosité ── */
 const imgApi=b=>locked&&b.action!=='get'?Promise.reject(new Error('Mode direct : réglages de l\'image verrouillés.')):api('POST',A+'/'+cur.id+'/image',b);
@@ -426,6 +428,13 @@ sb.onclick=async()=>{
   try{foundShow(await api('POST',A+'/discover'))}
   catch(e){ft.textContent='Recherche impossible';fh.textContent=e.message}
   sb.disabled=false;lab(sb,'search','Rechercher les caméras du réseau')};
+
+/* ── Pont avec l'onglet Studio (studio.js) : liste des caméras, et ouverture / fermeture du panneau d'orientation sous l'Aperçu ── */
+window.tprPtz={
+  cams:async()=>{if(!cams.length){try{cams=await api('GET',A)}catch{cams=[]}}return cams.slice()},
+  attach:id=>{const c=cams.find(x=>x.id===id);if(!c)return false;ST=true;if(!cur||cur.id!==c.id)select(c.id);return true},
+  detach:()=>{if(!ST)return;ST=false;halt()}
+};
 })();
 
 /* Vidéo de l'aigle : jouée seulement tant que le message d'attente est affiché (économise le processeur du PC une fois l'image là) */

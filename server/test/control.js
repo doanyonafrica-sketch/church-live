@@ -202,7 +202,7 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
 /* Onglet Studio (obs-websocket v5) : points qui ont déjà causé des erreurs */
 {
   const st=fs.readFileSync(path.join(__dirname,'../public/studio.js'),'utf8');
-  assert(st.includes('const SUB=1|4|64'),'abonnements OBS : General + Scenes (4) + Outputs, sinon les changements de scène faits dans OBS ne sont pas vus');
+  assert(st.includes('const SUB=1|4|16|64'),'abonnements OBS : General + Scenes (4) + Transitions (16) + Outputs, sinon les changements de scène ou de transition faits dans OBS ne sont pas vus');
   assert(st.includes("while(state==='on'&&shown()&&!document.hidden)"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
   assert(st.includes('(performance.now()-t0)*2')&&st.includes('MIN[kind]'),'aperçu en retrait si OBS répond lentement : il ne ralentit jamais le direct');
   const gum=st.match(/getUserMedia\(/g)||[];
@@ -215,6 +215,21 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(st.includes('retry=setTimeout(connect,RETRY_MS)')&&st.includes("store.get('tpr-obs-auto')==='1'"),'reconnexion automatique (au démarrage et après un redémarrage d\'OBS)');
   assert(st.includes('if(!DOCK&&'),'la fenêtre PTZ flottante ne se connecte jamais à OBS');
   assert(st.includes('if(ws!==sock)return'),'une ancienne connexion qui se ferme ne coupe pas la nouvelle');
+  /* Panneau de transitions (comme OBS) au milieu des aperçus */
+  assert(['st-trig','st-tmenu','st-qadd','st-quick','st-tbar'].every(i=>html.includes('id="'+i+'"'))&&!html.includes('id="st-cut"')&&!html.includes('id="st-fade"'),'Studio : panneau Transition / ⋮ / Transitions rapides / + / barre de transition à la place de Coupure et Fondu');
+  assert(html.includes('Transitions rapides')&&html.includes('>Transition</button>'),'Studio : les libellés du panneau d\'OBS');
+  for(const rq of['GetSceneTransitionList','GetCurrentSceneTransition','SetCurrentSceneTransition','SetCurrentSceneTransitionDuration','TriggerStudioModeTransition','SetTBarPosition'])assert(st.includes("'"+rq+"'"),'Studio : requête OBS '+rq);
+  assert(st.includes("'CurrentSceneTransitionChanged'")&&st.includes("'SceneTransitionEnded'"),'Studio : le panneau suit les changements faits dans OBS');
+  assert(st.includes('QDEF=[{n:\'Coupure\'')&&st.includes('Fondu au noir')&&st.includes('findTr=q=>trs.find(t=>t.name===q.n)||trs.find(t=>t.kind===q.k)'),'Studio : Coupure, Fondu (300ms), Fondu au noir (300ms) par défaut, retrouvés par leur nom ou leur type');
+  assert(st.includes('giveBack')&&st.includes('restore.durs'),'Studio : une transition rapide ne change pas la transition choisie dans OBS');
+  assert(st.includes('tbSend(1,true)')&&st.includes('release'),'Studio : barre de transition relâchée au bout = passage en direct');
+  /* Caméra PTZ : sa scène ouvre le panneau de contrôle sous l'Aperçu */
+  const pz=fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8');
+  assert(html.includes('id="st-ptz"')&&html.includes('id="st-ptz-body"')&&html.includes('id="st-ptz-side"'),'Studio : emplacement du panneau PTZ sous l\'Aperçu');
+  assert(st.includes('async function syncPtz()')&&st.includes('GetSceneItemList')&&st.includes('GetInputSettings')&&st.includes('[?&]cam=([a-f0-9]+)'),'Studio : la scène PTZ est reconnue par ce qu\'elle contient (dome.html?cam=…, adresse de la caméra)');
+  assert(st.includes("for(const id of['cm-ptz','cm-pre'])")&&st.includes('ptzHome'),'Studio : le panneau de l\'onglet Caméras PTZ est déplacé (et remis en place), pas recopié : mêmes identifiants, mêmes réglages');
+  assert(pz.includes("const live=()=>tab==='cam'||(tab==='studio'&&ST)")&&pz.includes('window.tprPtz={')&&!/tab!=='cam'\|\|\$\('cm-form'\)/.test(pz),'PTZ : manette, clavier et position actifs aussi dans le Studio quand le panneau y est');
+  assert(pz.includes('search|range'),'PTZ : les flèches ne pilotent pas la caméra quand la barre de transition a le focus');
   assert(html.includes('id="t-studio"')&&html.includes('<script src="/studio.js"></script>')&&fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8').includes("'help','studio'"),'onglet Studio branché');
 }
 

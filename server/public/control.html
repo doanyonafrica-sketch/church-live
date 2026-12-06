@@ -353,7 +353,7 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-status{flex:1 1 240px;min-width:0;font-size:14px;color:var(--text)}
 .st-status.bad2{color:var(--warn)}
 .st-cfg{margin:0}
-.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,1fr);gap:16px;align-items:start}
+.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 236px minmax(0,1fr);gap:16px;align-items:start}
 .st-mon{display:flex;flex-direction:column;gap:8px;min-width:0}
 .st-mlabel{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .st-mlabel.prev{color:var(--ok)}
@@ -368,11 +368,52 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-pmode.ok{color:var(--ok)}
 .st-sname{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);padding:4px 12px;border-radius:8px;background:rgba(0,0,0,.7);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .st-mid{display:flex;flex-direction:column;gap:12px;padding-top:30px}
-.st-big{height:72px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);color:var(--text);font-size:15px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-.st-big small{font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
-.st-big.cut{background:var(--live);border-color:transparent;color:#1a0604}
-.st-big.cut small{color:#4a1812}
-.st-big:hover{filter:brightness(1.12)}
+/* Panneau de transitions : le même que celui du Mode Studio d'OBS (Transition, Transitions rapides, barre de transition) */
+.st-tpanel{position:relative;display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:12px;background:#262a33;border:1px solid rgba(255,255,255,.07);box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.st-trow{display:flex;gap:10px;align-items:center}
+.st-tbtn{height:34px;border-radius:6px;background:#3d424f;color:#f2f3f5;font-size:14px;font-weight:500;padding:0 14px;border:1px solid rgba(255,255,255,.05)}
+.st-tbtn:hover{background:#4b5161}.st-tbtn:active{background:#575e70}
+#st-trig{flex:1;min-width:0}
+.st-kebab{flex:none;width:46px;padding:0;font-size:21px;line-height:1}
+.st-qhead{justify-content:space-between;gap:8px}
+.st-qlabel{font-size:14px;color:#f2f3f5;white-space:nowrap}
+.st-plus{flex:none;width:64px;padding:0;font-size:22px;line-height:1}
+.st-quick{display:flex;flex-direction:column;gap:10px}
+.st-q{display:flex;height:34px;border-radius:6px;background:#3d424f;overflow:hidden;border:1px solid rgba(255,255,255,.05)}
+.st-q:hover{background:#4b5161}
+.st-qgo{flex:1;min-width:0;background:none;color:#f2f3f5;font-size:14px;font-weight:500;padding:0 2px 0 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:0}
+.st-qar{flex:none;position:relative;width:30px;background:none;border-radius:0}
+.st-qar::before{content:"";position:absolute;left:50%;top:50%;margin:-2px 0 0 -5px;border:5px solid transparent;border-top-color:#f2f3f5;border-bottom:0}
+.st-q button:focus-visible,.st-tbtn:focus-visible{outline-offset:-2px}
+.st-tbar{-webkit-appearance:none;appearance:none;display:block;width:100%;height:26px;margin:2px 0 0;padding:0;background:transparent;cursor:pointer;touch-action:none}
+.st-tbar::-webkit-slider-runnable-track{height:24px;border-radius:5px;background:#343845}
+.st-tbar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:24px;border-radius:3px;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.st-tbar::-moz-range-track{height:24px;border-radius:5px;background:#343845}
+.st-tbar::-moz-range-thumb{width:14px;height:24px;border-radius:3px;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.st-tbar:focus-visible{outline:2px solid var(--warn);outline-offset:2px;border-radius:5px}
+.st-pop{position:absolute;left:10px;right:10px;z-index:20;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto;padding:6px;border-radius:10px;background:#1d2027;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 34px rgba(0,0,0,.55)}
+.st-ph{padding:6px 8px;font-size:12px;color:var(--mute)}
+.st-pitem{text-align:left;background:none;color:var(--text);padding:8px 10px;border-radius:7px;font-size:14px}
+.st-pitem:hover{background:#3d424f}.st-pitem.on{color:var(--warn)}
+.st-plab{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;font-size:13px;color:var(--mute)}
+.st-plab input{width:88px}
+/* Caméra PTZ : sa scène ouvre le panneau de contrôle sous l'Aperçu */
+.st-ptz{padding:12px 14px 14px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(232,196,122,.08),transparent 55%),var(--surf);box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.st-ptz:not([hidden]){animation:stptzin .28s ease-out}
+@keyframes stptzin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.st-ptz:not([hidden]){animation:none}}
+.st-ptzhead{display:flex;align-items:center;gap:10px;margin:0 0 12px;min-width:0}
+.st-ptzhead .ic{flex:none;width:19px;height:19px;color:var(--gold)}
+.st-ptzhead b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 16px var(--serif)}
+.st-ptzhead small{color:var(--mute);font-size:12.5px;white-space:nowrap}
+.st-ptzside{margin-left:auto;flex:none;padding:3px 9px;border-radius:6px;background:var(--ok);color:#06210f;font:800 11px var(--sans);letter-spacing:.07em}
+.st-ptzside.prog{background:var(--live);color:#1a0604}
+.st-ptzbody{display:grid;grid-template-columns:minmax(270px,330px) minmax(0,1fr);gap:12px;align-items:start}
+.st-ptzbody .pre{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
+.st-ptzbody .panel{margin-bottom:0;background:rgba(2,16,19,.5)}
+.st-ptzbody #cm-pre>.hint{display:none}
+#st-ptz-msg{margin:8px 2px 0;min-height:1em}
+@media(max-width:820px){.st-ptzbody{grid-template-columns:1fr}}
 .st-onair{background:var(--live);color:#1a0604;font-size:11px;font-weight:800;border-radius:6px;padding:2px 8px;letter-spacing:.06em}
 .st-scenes-h{margin-top:12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
 .st-scenes-h small{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
@@ -389,7 +430,7 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-tg{flex:none;width:78px;border-radius:0;border-left:1px solid var(--line);background:rgba(255,90,78,.14);color:var(--live);font-size:12px;font-weight:800}
 .st-tg:hover{background:var(--live);color:#1a0604}
 .btn.streaming{background:var(--live);color:#1a0604}
-@media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{flex-direction:row;padding-top:0}.st-big{flex:1}}
+@media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{padding-top:0}.st-tpanel{width:100%;max-width:380px;margin:0 auto}}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -523,8 +564,19 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
       <div class="st-screen prev" id="st-prev-box"><img id="st-prev-img" alt=""><span id="st-prev-name" class="st-sname"></span></div>
     </div>
     <div class="st-mid">
-      <button class="st-big cut" id="st-cut" type="button">Coupure<small>passage immédiat</small></button>
-      <button class="st-big" id="st-fade" type="button">Fondu<small>transition douce</small></button>
+      <div class="st-tpanel" id="st-trans">
+        <div class="st-trow">
+          <button class="st-tbtn" id="st-trig" type="button" title="Faire passer l'Aperçu en Programme avec la transition choisie">Transition</button>
+          <button class="st-tbtn st-kebab" id="st-tmenu" type="button" aria-label="Options de la transition" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">⋮</span></button>
+        </div>
+        <div class="st-trow st-qhead">
+          <span class="st-qlabel">Transitions rapides</span>
+          <button class="st-tbtn st-plus" id="st-qadd" type="button" aria-label="Ajouter une transition rapide" aria-haspopup="true" aria-expanded="false">+</button>
+        </div>
+        <div class="st-quick" id="st-quick"></div>
+        <input class="st-tbar" id="st-tbar" type="range" min="0" max="1000" step="1" value="0" aria-label="Barre de transition">
+        <div class="st-pop" id="st-pop" role="menu" hidden></div>
+      </div>
     </div>
     <div class="st-mon">
       <div class="st-mlabel prog">Programme <span id="st-onair" class="st-onair" hidden>EN DIRECT</span><span id="st-pmode" class="st-pmode"></span></div>
@@ -534,6 +586,11 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
   <p id="st-err" class="hint bad2" hidden style="margin:0"></p>
   <div class="st-scenes-h">Scènes <small>Toucher une scène = la mettre en Aperçu · « ▶ Direct » = l'envoyer en direct tout de suite</small></div>
   <div class="st-tiles" id="st-scenes"></div>
+  <div class="st-ptz" id="st-ptz" hidden>
+    <div class="st-ptzhead"><svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg><b id="st-ptz-name">Caméra PTZ</b><small>contrôle de la caméra</small><span class="st-ptzside" id="st-ptz-side">APERÇU</span></div>
+    <div class="st-ptzbody" id="st-ptz-body"></div>
+    <p class="hint" id="st-ptz-msg" role="status"></p>
+  </div>
 </div>
 </div>
 

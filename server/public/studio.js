@@ -4,7 +4,7 @@
 (()=>{
 const $=id=>document.getElementById(id);
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre PTZ flottante : jamais de connexion à OBS */
-const SUB=1|4|64;   /* abonnements obs-websocket : General (1) + Scenes (4) + Outputs (64) */
+const SUB=1|4|16|64;   /* abonnements obs-websocket : General (1) + Scenes (4) + Transitions (16) + Outputs (64) */
 const RETRY_MS=4000;
 
 /* ── Config (port + mot de passe, mémorisés ; « auto » = rester connecté à OBS) ── */
@@ -85,12 +85,15 @@ function connect(){
       if(t==='CurrentProgramSceneChanged'){program=ed.sceneName||'';paintScenes()}
       if(t==='SceneListChanged'){scenes=(ed.scenes||[]).map(s=>s.sceneName).reverse();paintScenes()}
       if(t==='StreamStateChanged'){streaming=!!ed.outputActive;paintStream()}
+      if(t==='CurrentSceneTransitionChanged'){trCur=ed.transitionName||'';readTrans()}   /* changée dans OBS : le panneau suit */
+      if(t==='CurrentSceneTransitionDurationChanged'){if(ed.transitionDuration!=null)trDur=ed.transitionDuration;paintTrig()}
+      if(t==='SceneTransitionEnded')resetTbar();
       if(t==='VirtualcamStateChanged'){vcamOn=!!ed.outputActive;if(!vcamOn){vcamOurs=false;releaseVideo();setMode('images en continu')}else if(vcamWant&&shown())attachVideo()}
     }
   };
   sock.onclose=ev=>{
     if(ws!==sock)return;
-    const wasOpen=opened;ws=null;state='off';opened=false;stopPoll();stMain.hidden=true;releaseVideo();vcamOn=false;vcamOurs=false;setMode('');
+    const wasOpen=opened;ws=null;state='off';opened=false;stopPoll();stMain.hidden=true;ptzMap.clear();undockPtz();releaseVideo();vcamOn=false;vcamOurs=false;setMode('');
     pending.forEach(c=>c.fail(new Error('Connexion fermée')));pending.clear();
     if(!want){setStatus('Déconnecté de OBS');paintConn();return}   /* l'opérateur a demandé la déconnexion */
     if(ev.code===4009){/* OBS refuse : mot de passe */
@@ -103,7 +106,7 @@ function connect(){
 function stop(){/* l'opérateur se déconnecte (ou annule les tentatives) : on ne se reconnecte plus tout seul */
   want=false;store.set('tpr-obs-auto','0');clearTimeout(retry);retry=null;
   if(vcamOurs&&ws&&state==='on'){wsSend(6,{requestType:'StopVirtualCam',requestId:'bye',requestData:{}});vcamOurs=false}
-  releaseVideo();
+  releaseVideo();ptzMap.clear();undockPtz();
   if(ws){ws.close()}else{state='off';setStatus('Déconnecté de OBS')}
   paintConn();
 }
@@ -123,6 +126,7 @@ async function refresh(){
     preview=j.currentPreviewSceneName||'';program=j.currentProgramSceneName||'';
   }catch(e){setErr(e.message)}
   try{const j=await req('GetStreamStatus');streaming=!!j.outputActive}catch{}
+  await loadTrans();
   paintScenes();paintStream();
 }
 
@@ -141,6 +145,7 @@ function paintScenes(){
     const g=document.createElement('button');g.type='button';g.className='st-tg';g.textContent='▶ Direct';g.title='Envoyer cette scène en direct tout de suite';g.onclick=()=>setProgram(name);
     t.append(b,g);tiles.append(t);
   }
+  syncPtz();
 }
 function paintStream(){
   stOnair.hidden=!streaming;
@@ -152,20 +157,134 @@ function paintStream(){
 async function setPreview(name){try{await req('SetCurrentPreviewScene',{sceneName:name});preview=name;paintScenes()}catch(e){setErr(e.message)}}
 async function setProgram(name){try{await req('SetCurrentProgramScene',{sceneName:name});program=name;paintScenes()}catch(e){setErr(e.message)}}
 
-/* Coupure : la scène de l'Aperçu passe directement en Programme */
-$('st-cut').onclick=async()=>{
-  if(!preview)return;setErr('');
-  try{await req('SetCurrentProgramScene',{sceneName:preview});program=preview;paintScenes()}catch(e){setErr(e.message)}
-};
-/* Fondu : transition douce — on essaie « Fondu » (OBS en français) puis « Fade » (anglais) */
-$('st-fade').onclick=async()=>{
-  setErr('');
+/* ── Panneau de transitions (comme dans le Mode Studio d'OBS) ──
+   « Transition » : fait passer l'Aperçu en Programme avec la transition choisie (⋮ = changer de transition et sa durée).
+   Transitions rapides : un appui = cette transition, tout de suite (la transition choisie dans OBS est ensuite remise).
+   Barre de transition : on la glisse à la main (SetTBarPosition) ; relâchée tout au bout, la scène passe en direct. */
+const mk=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+let trs=[],trCur='',trDur=300,restore=null,tbDown=false,tbBusy=false,tbWant=null;
+const QDEF=[{n:'Coupure',k:'cut_transition',d:0},{n:'Fondu',k:'fade_transition',d:300},{n:'Fondu au noir',k:'fade_to_color_transition',d:300}];
+function loadQuick(){
+  try{const a=JSON.parse(store.get('tpr-obs-quick')||'null');
+    if(Array.isArray(a))return a.filter(q=>q&&typeof q.n==='string'&&typeof q.k==='string').slice(0,12).map(q=>({n:q.n.slice(0,60),k:q.k.slice(0,60),d:Math.max(0,Math.min(20000,+q.d||0))}))}catch{}
+  return QDEF.map(q=>({...q}));
+}
+let quick=loadQuick();
+const saveQuick=()=>store.set('tpr-obs-quick',JSON.stringify(quick));
+const findTr=q=>trs.find(t=>t.name===q.n)||trs.find(t=>t.kind===q.k)||null;   /* par son nom dans OBS, sinon par son type (OBS en français ou en anglais) */
+const isFixed=(q,tr)=>tr?tr.fixed:q.k==='cut_transition';
+const tbar=$('st-tbar'),pop=$('st-pop');
+const noPreview=()=>!preview||preview===program;
+
+async function loadTrans(){
   try{
-    for(const name of['Fondu','Fade','Cross Dissolve']){try{await req('SetCurrentSceneTransition',{transitionName:name});break}catch{}}
-    await req('TriggerStudioModeTransition');
-    setTimeout(()=>refresh(),350);
-  }catch(e){setErr(e.message)}
+    const j=await req('GetSceneTransitionList');
+    trs=(j.transitions||[]).map(t=>({name:t.transitionName,kind:t.transitionKind||'',fixed:!!t.transitionFixed}));
+    trCur=j.currentSceneTransitionName||'';
+  }catch{trs=[]}
+  await readTrans();
+  paintQuick();
+}
+async function readTrans(){
+  try{const c=await req('GetCurrentSceneTransition');trCur=c.transitionName||trCur;if(c.transitionDuration!=null)trDur=c.transitionDuration}catch{}
+  paintTrig();
+}
+function paintTrig(){$('st-trig').title='Transition choisie : '+(trCur||'—')+((trs.find(t=>t.name===trCur)||{}).fixed?'':' ('+trDur+' ms)')+' — fait passer l\'Aperçu en Programme'}
+function resetTbar(){if(!tbDown)tbar.value=0}
+
+/* Menus (⋮, +, ▾) : un seul ouvert à la fois ; se ferment au clic ailleurs et avec Échap */
+let popFor=null;
+function closePop(){pop.hidden=true;pop.textContent='';if(popFor)popFor.setAttribute('aria-expanded','false');popFor=null}
+function openPop(anchor,build){
+  if(popFor===anchor){closePop();return}
+  closePop();popFor=anchor;anchor.setAttribute('aria-expanded','true');build(pop);pop.hidden=false;
+  const h=$('st-trans').getBoundingClientRect(),a=anchor.getBoundingClientRect();pop.style.top=(a.bottom-h.top+6)+'px';
+}
+document.addEventListener('click',e=>{if(popFor&&!pop.contains(e.target)&&!popFor.contains(e.target))closePop()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&popFor)closePop()});
+function durField(label,val,onSet){
+  const l=mk('label','st-plab',label),n=mk('input');n.type='number';n.min=50;n.max=20000;n.step=50;n.value=val;
+  n.onchange=()=>onSet(Math.max(50,Math.min(20000,Math.round(+n.value||300))));l.append(n);return l;
+}
+
+async function setTrans(name){try{await req('SetCurrentSceneTransition',{transitionName:name});trCur=name;await readTrans()}catch(e){setErr(e.message)}}
+$('st-tmenu').onclick=e=>{e.stopPropagation();openPop($('st-tmenu'),p=>{
+  p.append(mk('div','st-ph','Transition choisie'));
+  if(!trs.length){p.append(mk('div','st-ph','Aucune transition lue dans OBS.'));return}
+  for(const t of trs){
+    const b=mk('button','st-pitem'+(t.name===trCur?' on':''),(t.name===trCur?'✓ ':'')+t.name);b.type='button';
+    b.onclick=()=>{closePop();setTrans(t.name)};p.append(b)}
+  const cur=trs.find(t=>t.name===trCur);
+  if(cur&&!cur.fixed)p.append(durField('Durée (ms)',trDur,async d=>{try{await req('SetCurrentSceneTransitionDuration',{transitionDuration:d});trDur=d;paintTrig()}catch(er){setErr(er.message)}}));
+})};
+
+function paintQuick(){
+  const box=$('st-quick');box.textContent='';
+  quick.forEach((q,i)=>{
+    const fixed=isFixed(q,findTr(q)),row=mk('div','st-q');
+    const go=mk('button','st-qgo',q.n+(fixed||!q.d?'':' ('+q.d+'ms)'));go.type='button';go.title='Faire passer l\'Aperçu en Programme avec « '+q.n+' »';go.onclick=()=>runQuick(q);
+    const ar=mk('button','st-qar');ar.type='button';ar.setAttribute('aria-label','Options de « '+q.n+' »');ar.setAttribute('aria-haspopup','true');ar.setAttribute('aria-expanded','false');
+    ar.onclick=e=>{e.stopPropagation();openPop(ar,p=>{
+      if(!fixed)p.append(durField('Durée (ms)',q.d||300,d=>{q.d=d;saveQuick();closePop();paintQuick()}));
+      const rm=mk('button','st-pitem','Retirer de la liste');rm.type='button';rm.onclick=()=>{quick.splice(i,1);saveQuick();closePop();paintQuick()};p.append(rm);
+    })};
+    row.append(go,ar);box.append(row);
+  });
+}
+$('st-qadd').onclick=e=>{e.stopPropagation();openPop($('st-qadd'),p=>{
+  p.append(mk('div','st-ph','Ajouter une transition rapide'));
+  if(!trs.length){p.append(mk('div','st-ph','Aucune transition lue dans OBS.'));return}
+  for(const t of trs){const b=mk('button','st-pitem',t.name);b.type='button';
+    b.onclick=()=>{if(quick.length<12){quick.push({n:t.name,k:t.kind,d:t.fixed?0:300});saveQuick()}closePop();paintQuick()};p.append(b)}
+})};
+
+/* « Transition » : celle qui est choisie dans OBS (et dans ⋮) */
+$('st-trig').onclick=async()=>{
+  setErr('');if(noPreview()){setErr('Mettez d\'abord une autre scène en Aperçu (touchez une scène plus bas).');return}
+  try{await req('TriggerStudioModeTransition');setTimeout(()=>refresh(),Math.max(350,trDur+300))}catch(e){setErr(e.message)}
 };
+/* Transition rapide : on choisit la transition (et sa durée), on la lance, puis on remet celles qu'OBS avait */
+async function runQuick(q){
+  setErr('');if(noPreview()){setErr('Mettez d\'abord une autre scène en Aperçu (touchez une scène plus bas).');return}
+  const tr=findTr(q);
+  if(!tr){setErr('« '+q.n+' » n\'existe pas dans OBS. Dans OBS : « Transitions de scène » → + → choisissez son type (par exemple « Fondu via couleur », en noir), puis donnez-lui ce nom.');return}
+  try{
+    if(!restore)restore={name:trCur,durs:{}};
+    if(tr.name!==trCur){await req('SetCurrentSceneTransition',{transitionName:tr.name});trCur=tr.name}
+    const c=await req('GetCurrentSceneTransition'),d0=c.transitionDuration;
+    if(!tr.fixed&&q.d&&d0!==q.d){if(!(tr.name in restore.durs)&&d0!=null)restore.durs[tr.name]=d0;await req('SetCurrentSceneTransitionDuration',{transitionDuration:q.d});trDur=q.d}
+    else if(d0!=null)trDur=d0;
+    await req('TriggerStudioModeTransition');
+    clearTimeout(restore.t);restore.t=setTimeout(giveBack,(tr.fixed?0:q.d)+600);
+    setTimeout(()=>refresh(),(tr.fixed?0:q.d)+350);
+  }catch(e){setErr(e.message)}
+}
+async function giveBack(){
+  const r=restore;restore=null;if(!r||state!=='on')return;
+  try{
+    for(const nm of Object.keys(r.durs)){await req('SetCurrentSceneTransition',{transitionName:nm});trCur=nm;await req('SetCurrentSceneTransitionDuration',{transitionDuration:r.durs[nm]})}
+    if(r.name&&r.name!==trCur)await req('SetCurrentSceneTransition',{transitionName:r.name});
+  }catch{}
+  await readTrans();
+}
+
+/* Barre de transition : positions envoyées une à une (jamais d'embouteillage), relâchée au bout = la scène passe en direct */
+async function tbSend(position,release){
+  tbWant={position,release};if(tbBusy)return;tbBusy=true;
+  try{while(tbWant){const w=tbWant;tbWant=null;try{await req('SetTBarPosition',w)}catch(e){setErr(e.message);break}}}finally{tbBusy=false}
+}
+tbar.addEventListener('pointerdown',()=>{tbDown=true;setErr('');if(noPreview())setErr('Mettez d\'abord une autre scène en Aperçu (touchez une scène plus bas).')});
+window.addEventListener('pointerup',()=>{tbDown=false});
+tbar.addEventListener('input',()=>{if(state==='on'&&!noPreview())tbSend(+tbar.value/1000,false)});
+tbar.addEventListener('change',()=>{
+  if(state!=='on')return;tbDown=false;
+  if(noPreview()){tbar.value=0;return}
+  const v=+tbar.value/1000;
+  if(v>=.985){tbar.value=1000;tbSend(1,true);setTimeout(()=>{resetTbar();refresh()},600)}   /* au bout : la scène passe en direct, la barre revient au début */
+  else if(v<=.015){tbar.value=0;tbSend(0,true)}                                /* revenu au début : rien ne change */
+  else tbSend(v,true);                                                           /* au milieu : la barre reste où on l'a laissée, comme dans OBS */
+});
+
 stStream.onclick=async()=>{
   setErr('');stStream.disabled=true;
   try{await req(streaming?'StopStream':'StartStream')}catch(e){setErr(e.message)}
@@ -206,7 +325,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state==='
 /* en entrant dans l'onglet Studio : on relit l'état d'OBS tout de suite */
 document.querySelector('.tabs').addEventListener('click',e=>{
   const b=e.target.closest('button');
-  if(b)setTimeout(()=>{if(state!=='on')return;if(shown()){refresh();shots()}vcamSync()},0);
+  if(b)setTimeout(()=>{if(shown())ptzMap.clear();syncPtz();if(state!=='on')return;if(shown()){refresh();shots()}vcamSync()},0);
 });
 
 /* ── Vidéo fluide : le Programme en vraie vidéo grâce à la « caméra virtuelle » d'OBS ──
@@ -251,6 +370,61 @@ async function vcamSync(){
   attachVideo();
 }
 vcamBtn.onclick=()=>{vcamWant=!vcamWant;store.set('tpr-obs-vcam',vcamWant?'1':'0');paintConn();vcamSync()};
+
+/* ── Caméra PTZ : la scène d'une caméra PTZ ouvre son panneau de contrôle (manette, zoom, STOP, positions) sous l'Aperçu ──
+   La scène est reconnue par ce qu'elle contient : une Source Navigateur « dome.html?cam=… », ou une Source média sur l'adresse (IP) de la caméra ;
+   à défaut, par le nom de la scène ou de sa source (nom de la caméra, « PTZ », « dôme »). Le panneau est celui de l'onglet Caméras PTZ (ptz.js),
+   déplacé ici : mêmes réglages, même verrou « Mode direct » (automatique quand la caméra est à l'antenne). Il suit l'Aperçu ; si l'Aperçu n'est pas
+   une scène PTZ mais que le Programme l'est, il reste là aussi, du côté studio. */
+const norm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+const hasHost=(txt,h)=>!!h&&new RegExp('(?<![0-9.])'+String(h).replace(/[^0-9a-z-]/gi,'\\$&')+'(?![0-9])').test(txt);
+const nameHit=(ns,c)=>{const n=norm(c.name);return n.length>=3&&ns.includes(n)};
+const ptzMap=new Map(),ptzHome=new Map();   /* scène → {cam, t} (relu au bout de 30 s) ; emplacements d'origine des panneaux déplacés */
+let ptzSeq=0;
+async function sceneCam(name,depth=0){
+  const hit=ptzMap.get(name);if(hit&&Date.now()-hit.t<30000)return hit.cam;
+  const cams=await window.tprPtz.cams();let cam=null;
+  if(cams.length){
+    let items=[];try{items=(await req('GetSceneItemList',{sceneName:name})).sceneItems||[]}catch{}
+    for(const it of items){
+      if(cam)break;
+      const sn=it.sourceName||'';
+      if(it.sourceType==='OBS_SOURCE_TYPE_SCENE'){if(depth<2)cam=await sceneCam(sn,depth+1);continue}   /* scène placée dans la scène */
+      let txt='';
+      if(/^(browser_source|ffmpeg_source)$/.test(it.inputKind||'')){
+        try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{}}
+      const m=/[?&]cam=([a-f0-9]+)/i.exec(txt);
+      cam=(m&&cams.find(c=>c.id===m[1]))||cams.find(c=>hasHost(txt,c.host))||cams.find(c=>nameHit(norm(sn),c))||null;
+    }
+    if(!cam){const ns=norm(name);cam=cams.find(c=>nameHit(ns,c))||(/\b(ptz|dome)\b/.test(ns)&&cams.length===1?cams[0]:null)}
+  }
+  ptzMap.set(name,{cam,t:Date.now()});return cam;
+}
+function undockPtz(){
+  if(window.tprPtz)window.tprPtz.detach();
+  for(const[id,ph]of ptzHome){const n=$(id);if(n&&ph.parentNode)ph.parentNode.insertBefore(n,ph);ph.remove()}
+  ptzHome.clear();$('st-ptz').hidden=true;$('st-main').classList.remove('ptz');
+}
+function dockPtz(cam,side){
+  if(!window.tprPtz.attach(cam.id)){undockPtz();return}
+  const body=$('st-ptz-body');
+  for(const id of['cm-ptz','cm-pre']){const n=$(id);if(!n||n.parentNode===body)continue;const ph=document.createComment(id);n.parentNode.insertBefore(ph,n);ptzHome.set(id,ph);body.append(n)}
+  $('st-ptz-name').textContent=cam.name;
+  const sd=$('st-ptz-side');sd.textContent=side==='prog'?'EN DIRECT':'APERÇU';sd.className='st-ptzside '+side;
+  $('st-ptz-msg').textContent=$('cm-info').textContent;
+  $('st-ptz').hidden=false;$('st-main').classList.add('ptz');
+}
+async function syncPtz(){
+  const seq=++ptzSeq;
+  if(DOCK||!window.tprPtz)return;
+  if(state!=='on'||!shown()){undockPtz();return}
+  let cam=null,side='';
+  try{for(const[nm,sd]of[[preview,'prev'],[program,'prog']]){if(!nm)continue;const c=await sceneCam(nm);if(seq!==ptzSeq)return;if(c){cam=c;side=sd;break}}}catch{}
+  if(seq!==ptzSeq)return;
+  if(cam)dockPtz(cam,side);else undockPtz();
+}
+/* les messages de la caméra (modèle, « commande refusée »…) s'affichent aussi sous le panneau */
+new MutationObserver(()=>{if(!$('st-ptz').hidden)$('st-ptz-msg').textContent=$('cm-info').textContent}).observe($('cm-info'),{childList:true,characterData:true,subtree:true});
 
 /* ── Reconnexion automatique : si l'opérateur était connecté, on se reconnecte au démarrage de TPR Live ── */
 paintConn();
