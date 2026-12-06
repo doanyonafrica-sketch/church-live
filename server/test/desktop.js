@@ -16,6 +16,7 @@ const app=Object.assign(new EE(),{commandLine:{appendSwitch(k){g.switches.push(k
 class BW extends EE{constructor(o){super();if(g.win){g.fwin=this;g.fwinOpts=o}else{g.win=this;g.winOpts=o};this.webContents=Object.assign(new EE(),{reload(){g.reloads++}})}loadURL(u){if(this===g.win)g.url=u;else g.furl=u}close(){this.emit('closed')}show(){g.fshow=(g.fshow||0)+1}setAlwaysOnTop(a,l){this.top=[a,l]}setMenuBarVisibility(){}isDestroyed(){return false}focus(){g.focus++}isMinimized(){return false}}
 module.exports={app,BrowserWindow:BW,Menu:{setApplicationMenu(){}},powerSaveBlocker:{start(t){g.psb++;g.psbType=t}},
  dialog:{showMessageBoxSync(w,o){g.dialogs.push(o);return g.answer},showMessageBox:async()=>({response:1}),showErrorBox(){}},
+ session:{defaultSession:{setPermissionCheckHandler(f){g.permCheck=f},setPermissionRequestHandler(f){g.permReq=f}}},
  safeStorage:{isEncryptionAvailable:()=>true,encryptString:t=>Buffer.from('CHIFFRE:'+t),decryptString:b=>b.toString().replace('CHIFFRE:','')}};`);
 fs.writeFileSync(path.join(app_,'node_modules/electron-updater/index.js'),`
 const EE=require('events');const g=global.__T;
@@ -77,6 +78,12 @@ module.exports={autoUpdater:u};`);
   for(let i=0;i<8;i++)T.win.webContents.emit('render-process-gone',{},{reason:'oom'});await wait(700);assert.strictEqual(T.reloads,5,'pas de boucle de rechargement (5 par minute au plus)');
   T.win.emit('unresponsive');T.win.emit('responsive');await wait(50);
   const lg=fs.readFileSync(path.join(data,'tpr-live.log'),'utf8');assert(/Fenêtre de contrôle arrêtée \(crashed\)/.test(lg)&&/rechargée/.test(lg)&&/trop de plantages/.test(lg)&&/ne répond plus/.test(lg),'plantages et blocages notés dans le journal');
+  /* Studio : la caméra virtuelle d'OBS n'est lisible que par les pages de cette machine ; le reste garde le comportement par défaut */
+  assert.strictEqual(T.permCheck(null,'media','http://localhost:'+port),true,'caméra : autorisée pour localhost');
+  assert.strictEqual(T.permCheck(null,'media','https://exemple.org'),false,'caméra : refusée pour un site extérieur');
+  assert.strictEqual(T.permCheck(null,'notifications','https://exemple.org'),true,'autres permissions : comportement par défaut');
+  let pr1,pr2;T.permReq({getURL:()=>'http://localhost:'+port+'/control.html'},'media',v=>pr1=v);T.permReq({getURL:()=>'https://exemple.org/'},'media',v=>pr2=v);
+  assert.deepStrictEqual([pr1,pr2],[true,false],'demande de caméra : localhost seulement');
   /* fenêtre flottante du panneau PTZ : toujours au-dessus, déplaçable, fermable par la croix ou par le bouton */
   let fl=await get(port,'/api/float');assert.deepStrictEqual([fl.available,fl.on],[true,false],'proposée dans l\'application installée');
   fl=await post(port,'/api/float',{on:true});assert.strictEqual(fl.on,true);

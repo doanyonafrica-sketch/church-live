@@ -203,7 +203,14 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
 {
   const st=fs.readFileSync(path.join(__dirname,'../public/studio.js'),'utf8');
   assert(st.includes('const SUB=1|4|64'),'abonnements OBS : General + Scenes (4) + Outputs, sinon les changements de scène faits dans OBS ne sont pas vus');
-  assert(st.includes("document.hidden||state!=='on'||!shown()"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
+  assert(st.includes("while(state==='on'&&shown()&&!document.hidden)"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
+  assert(st.includes('(performance.now()-t0)*2')&&st.includes('MIN[kind]'),'aperçu en retrait si OBS répond lentement : il ne ralentit jamais le direct');
+  const gum=st.match(/getUserMedia\(/g)||[];
+  assert(gum.length===1&&st.includes("getUserMedia({audio:false,video:{deviceId:{exact:dev.deviceId}"),"Studio : une seule ouverture de caméra, et seulement par identifiant précis (jamais une autre caméra que « OBS Virtual Camera »)");
+  assert(st.includes('const VCAM_RE=')&&st.includes("d.kind==='videoinput'&&VCAM_RE.test(d.label||'')"),'Studio : la caméra virtuelle est reconnue par son nom');
+  assert(st.includes('vcamOurs')&&st.includes("requestType:'StopVirtualCam'"),"Studio : on ne coupe que la caméra virtuelle qu'on a lancée");
+  assert(html.includes('id="st-prog-vid"')&&html.includes('id="st-vcam"'),'Studio : vidéo fluide du Programme et son bouton');
+  assert(html.includes('body:has(#studio:not([hidden]))')&&html.includes('id="st-scenes"')&&html.includes('class="st-tg"')===false,'Studio pleine largeur, scènes en tuiles');
   assert(st.includes('ev.code===4009')&&st.includes('mot de passe manquant ou incorrect'),'mot de passe refusé : message clair et pas de boucle');
   assert(st.includes('retry=setTimeout(connect,RETRY_MS)')&&st.includes("store.get('tpr-obs-auto')==='1'"),'reconnexion automatique (au démarrage et après un redémarrage d\'OBS)');
   assert(st.includes('if(!DOCK&&'),'la fenêtre PTZ flottante ne se connecte jamais à OBS');

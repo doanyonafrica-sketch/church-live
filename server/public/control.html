@@ -341,25 +341,55 @@ html.dock .cm-side{display:block;position:static}
 html.dock .cm-top{margin:0 0 8px}
 html.dock #cm-ptz{margin:0}
 #floatbtn[hidden]{display:none}
-/* ── Onglet Studio : Mode Studio OBS dans TPR Live ── */
-#studio{padding:0}
-.st-monitors{display:flex;gap:16px;padding:16px;align-items:flex-start}
-.st-mon{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px}
-.st-mlabel{font-size:12px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.06em;display:flex;align-items:center;gap:8px}
-.st-screen{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:16/9;border:2px solid var(--surf2)}
-.st-screen img{width:100%;height:100%;object-fit:contain;display:block}
-.st-sname{position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,.65);font-size:12px;padding:4px 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.st-livediv{border-color:var(--live)}
-.st-mid{width:148px;flex-shrink:0;display:flex;flex-direction:column;gap:8px;padding-top:28px}
-.st-mw{width:100%;text-align:center;justify-content:center}
-.st-spacer{flex:1}
-.st-slist{display:flex;flex-direction:column;gap:6px}
-.st-slist button{background:var(--surf);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;text-align:left;font-size:13px;transition:border-color .15s}
-.st-slist button:hover{border-color:var(--mute)}
-.st-slist button.on{border-color:var(--live);color:var(--live);font-weight:600}
-.st-onair{background:var(--live);color:#fff;font-size:10px;border-radius:4px;padding:1px 5px}
-.btn.streaming{background:var(--live);color:#fff}
-@media(max-width:620px){.st-monitors{flex-direction:column}.st-mid{width:100%;flex-direction:row;flex-wrap:wrap;padding-top:0}.st-mw{flex:1}}
+/* ── Onglet Studio : mode Studio d'OBS dans TPR Live ── */
+body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio prend toute la largeur : aperçus plus grands */
+#studio{display:flex;flex-direction:column;gap:14px}
+#studio[hidden]{display:none}
+.st-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+.st-dot{width:11px;height:11px;border-radius:50%;background:var(--mute);flex:none}
+.st-dot.ok{background:var(--ok);box-shadow:0 0 10px var(--ok)}
+.st-dot.bad2{background:var(--live)}
+.st-dot.wait{background:var(--warn)}
+.st-status{flex:1 1 240px;min-width:0;font-size:14px;color:var(--text)}
+.st-status.bad2{color:var(--warn)}
+.st-cfg{margin:0}
+.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 150px minmax(0,1fr);gap:16px;align-items:start}
+.st-mon{display:flex;flex-direction:column;gap:8px;min-width:0}
+.st-mlabel{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.st-mlabel.prev{color:var(--ok)}
+.st-mlabel.prog{color:var(--live)}
+.st-screen{position:relative;overflow:hidden;aspect-ratio:16/9;border-radius:14px;border:3px solid var(--line);background:linear-gradient(135deg,#06242a,#030f12);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.st-screen.prev{border-color:var(--ok)}
+.st-screen.prog{border-color:var(--live);box-shadow:0 0 0 1px var(--live),0 10px 34px rgba(255,90,78,.2)}
+.st-screen img{display:block;width:100%;height:100%;object-fit:contain}
+.st-screen video{position:absolute;inset:0;display:none;width:100%;height:100%;object-fit:contain;background:#000}
+.st-screen.vid video{display:block}
+.st-pmode{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
+.st-pmode.ok{color:var(--ok)}
+.st-sname{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);padding:4px 12px;border-radius:8px;background:rgba(0,0,0,.7);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-mid{display:flex;flex-direction:column;gap:12px;padding-top:30px}
+.st-big{height:72px;border-radius:14px;border:1px solid var(--line);background:var(--surf2);color:var(--text);font-size:15px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.st-big small{font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
+.st-big.cut{background:var(--live);border-color:transparent;color:#1a0604}
+.st-big.cut small{color:#4a1812}
+.st-big:hover{filter:brightness(1.12)}
+.st-onair{background:var(--live);color:#1a0604;font-size:11px;font-weight:800;border-radius:6px;padding:2px 8px;letter-spacing:.06em}
+.st-scenes-h{margin-top:12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
+.st-scenes-h small{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
+.st-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.st-tile{display:flex;overflow:hidden;border:2px solid var(--line);border-radius:12px;background:var(--surf)}
+.st-tile.prev{border-color:var(--ok);background:rgba(111,220,154,.08)}
+.st-tile.prog{border-color:var(--live);background:rgba(255,90,78,.1)}
+.st-tn{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-height:68px;padding:12px 14px;border-radius:0;background:none;color:var(--text);font-size:15px;font-weight:700;text-align:left}
+.st-tn span.n{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-tags{display:flex;gap:6px;min-height:17px}
+.st-tag{flex:none;font-size:10px;font-weight:800;letter-spacing:.06em;border-radius:5px;padding:2px 6px}
+.st-tag.prev{background:var(--ok);color:#06210f}
+.st-tag.prog{background:var(--live);color:#1a0604}
+.st-tg{flex:none;width:78px;border-radius:0;border-left:1px solid var(--line);background:rgba(255,90,78,.14);color:var(--live);font-size:12px;font-weight:800}
+.st-tg:hover{background:var(--live);color:#1a0604}
+.btn.streaming{background:var(--live);color:#1a0604}
+@media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{flex-direction:row;padding-top:0}.st-big{flex:1}}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -473,38 +503,37 @@ html.dock #cm-ptz{margin:0}
 </div>
 
 <div id="studio" hidden>
-<div class="card" style="margin:16px"><h2>Connexion à OBS</h2><p class="hint">Dans OBS : menu <b>Outils</b> → <b>Paramètres du serveur WebSocket</b> → Activer.</p>
+<div class="st-bar">
+  <span class="st-dot" id="st-dot"></span><span class="st-status" id="st-status"></span>
+  <button class="btn sec2" id="st-vcam" type="button" hidden title="Le Programme passe en vraie vidéo grâce à la caméra virtuelle d'OBS">🎥 Vidéo fluide</button>
+  <button class="btn sec2" id="st-cfgbtn" type="button" hidden>⚙ Réglages OBS</button>
+  <button class="btn" id="st-conn" type="button">Se connecter</button>
+  <button class="btn" id="st-stream" type="button" hidden>▶ Commencer le streaming</button>
+</div>
+<div class="card st-cfg" id="st-cfg"><h2>Connexion à OBS</h2><p class="hint">Dans OBS : menu <b>Outils</b> → <b>Paramètres du serveur WebSocket</b> → Activer.</p>
   <div class="fld2" style="margin-top:12px">
-    <div class="fld"><label for="st-port">Port</label><input type="number" id="st-port" min="1" max="65535" style="width:88px" value="4455"></div>
+    <div class="fld"><label for="st-port">Port</label><input type="number" id="st-port" min="1" max="65535" style="width:96px" value="4455"></div>
     <div class="fld"><label for="st-pass">Mot de passe</label><input type="password" id="st-pass" autocomplete="off" placeholder="(aucun si vide)"></div>
-  </div>
-  <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
-    <button class="btn" id="st-conn" type="button">Se connecter</button>
-    <span id="st-status" class="hint"></span>
   </div>
 </div>
 <div id="st-main" hidden>
   <div class="st-monitors">
     <div class="st-mon">
-      <div class="st-mlabel">Aperçu</div>
-      <div class="st-screen" id="st-prev-box"><img id="st-prev-img" alt=""><span id="st-prev-name" class="st-sname"></span></div>
-      <p class="hint" style="margin:0;font-size:12px">Cliquer une scène → prépare l'Aperçu</p>
-      <div class="st-slist" id="st-prev-scenes"></div>
+      <div class="st-mlabel prev">Aperçu <span style="font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute)">— la prochaine scène</span></div>
+      <div class="st-screen prev" id="st-prev-box"><img id="st-prev-img" alt=""><span id="st-prev-name" class="st-sname"></span></div>
     </div>
     <div class="st-mid">
-      <button class="btn sec2 st-mw" id="st-cut" type="button">✂ Coupure</button>
-      <button class="btn sec2 st-mw" id="st-fade" type="button">⇌ Fondu</button>
-      <div class="st-spacer"></div>
-      <button class="btn st-mw" id="st-stream" type="button">▶ Commencer le streaming</button>
-      <p id="st-err" class="hint bad2" hidden style="text-align:center;margin:0"></p>
+      <button class="st-big cut" id="st-cut" type="button">Coupure<small>passage immédiat</small></button>
+      <button class="st-big" id="st-fade" type="button">Fondu<small>transition douce</small></button>
     </div>
     <div class="st-mon">
-      <div class="st-mlabel">Programme <span id="st-onair" class="st-onair" hidden>EN DIRECT</span></div>
-      <div class="st-screen st-livediv" id="st-prog-box"><img id="st-prog-img" alt=""><span id="st-prog-name" class="st-sname"></span></div>
-      <p class="hint" style="margin:0;font-size:12px">Cliquer une scène → envoie directement en direct</p>
-      <div class="st-slist" id="st-prog-scenes"></div>
+      <div class="st-mlabel prog">Programme <span id="st-onair" class="st-onair" hidden>EN DIRECT</span><span id="st-pmode" class="st-pmode"></span></div>
+      <div class="st-screen prog" id="st-prog-box"><img id="st-prog-img" alt=""><video id="st-prog-vid" muted playsinline autoplay></video><span id="st-prog-name" class="st-sname"></span></div>
     </div>
   </div>
+  <p id="st-err" class="hint bad2" hidden style="margin:0"></p>
+  <div class="st-scenes-h">Scènes <small>Toucher une scène = la mettre en Aperçu · « ▶ Direct » = l'envoyer en direct tout de suite</small></div>
+  <div class="st-tiles" id="st-scenes"></div>
 </div>
 </div>
 

@@ -1,4 +1,4 @@
-const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage}=require('electron');
+const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage,session}=require('electron');
 const fs=require('fs'),path=require('path'),{execFile}=require('child_process');
 const {createServer,loadPin}=require('./server/server');
 let srv,win=null,fwin=null,forceQuit=false;
@@ -124,7 +124,19 @@ function floatSet(on){
   w.on('closed',()=>{if(fwin===w)fwin=null});
 }
 
+/* Onglet Studio : la page lit la « caméra virtuelle » d'OBS pour afficher le Programme en vraie vidéo.
+   La permission caméra n'est accordée qu'aux pages de cette machine (localhost) ; tout le reste garde le comportement par défaut. */
+function allowLocalMedia(){
+  try{
+    const s=session&&session.defaultSession;if(!s)return;
+    const local=u=>{try{const h=new URL(u).hostname;return h==='localhost'||h==='127.0.0.1'}catch{return false}};
+    s.setPermissionCheckHandler((wc,perm,origin)=>perm==='media'?local(origin):true);
+    s.setPermissionRequestHandler((wc,perm,cb)=>cb(perm==='media'?local(wc&&wc.getURL?wc.getURL():''):true));
+  }catch(e){log('Permission caméra : '+e.message)}
+}
+
 function start(){
+  allowLocalMedia();
   /* Empêche Windows de se mettre en veille pendant que TPR Live tourne */
   try{powerSaveBlocker.start('prevent-app-suspension')}catch(e){log('Anti-veille indisponible : '+e.message)}
   srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),floatWin:{get:floatOn,set:floatSet},pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
