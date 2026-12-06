@@ -15,6 +15,7 @@ function saveCfg(){cfg.port=+$('st-port').value||4455;cfg.pass=$('st-pass').valu
 $('st-port').value=cfg.port;$('st-pass').value=cfg.pass;
 
 /* ── État ── */
+const thumbs=new Map();   /* scène → dernière miniature (image JPEG en data:) */
 let ws=null,state='off',want=false,retry=null,opened=false,scenes=[],preview='',program='',streaming=false,imgPoll=null;
 const stMain=$('st-main'),stConn=$('st-conn'),stStatus=$('st-status');
 const prevImg=$('st-prev-img'),progImg=$('st-prog-img');
@@ -137,14 +138,18 @@ function paintScenes(){
   for(const name of scenes){
     const t=document.createElement('div');t.className='st-tile'+(name===preview?' prev':'')+(name===program?' prog':'');
     const b=document.createElement('button');b.type='button';b.className='st-tn';b.onclick=()=>setPreview(name);
+    const th=document.createElement('span');th.className='st-thw';
+    const im=document.createElement('img');im.className='st-th';im.alt='';im.dataset.n=name;if(thumbs.has(name))im.src=thumbs.get(name);th.append(im);
     const n=document.createElement('span');n.className='n';n.textContent=name;
     const tg=document.createElement('span');tg.className='st-tags';
     if(name===preview){const g=document.createElement('span');g.className='st-tag prev';g.textContent='APERÇU';tg.append(g)}
     if(name===program){const g=document.createElement('span');g.className='st-tag prog';g.textContent='EN DIRECT';tg.append(g)}
-    b.append(n,tg);
-    const g=document.createElement('button');g.type='button';g.className='st-tg';g.textContent='▶ Direct';g.title='Envoyer cette scène en direct tout de suite';g.onclick=()=>setProgram(name);
+    const tx=document.createElement('span');tx.className='st-tx';tx.append(n,tg);
+    b.append(th,tx);
+    const g=document.createElement('button');g.type='button';g.className='st-tg';g.textContent='▶ Direct';g.title='Envoyer cette scène en direct tout de suite, sans effet';g.onclick=()=>setProgram(name);
     t.append(b,g);tiles.append(t);
   }
+  paintTake();
   syncPtz();
 }
 function paintStream(){
@@ -189,7 +194,7 @@ async function readTrans(){
   try{const c=await req('GetCurrentSceneTransition');trCur=c.transitionName||trCur;if(c.transitionDuration!=null)trDur=c.transitionDuration}catch{}
   paintTrig();
 }
-function paintTrig(){$('st-trig').title='Transition choisie : '+(trCur||'—')+((trs.find(t=>t.name===trCur)||{}).fixed?'':' ('+trDur+' ms)')+' — fait passer l\'Aperçu en Programme'}
+function paintTrig(){paintTake()}
 function resetTbar(){if(!tbDown)tbar.value=0}
 
 /* Menus (⋮, +, ▾) : un seul ouvert à la fois ; se ferment au clic ailleurs et avec Échap */
@@ -207,40 +212,52 @@ function durField(label,val,onSet){
   n.onchange=()=>onSet(Math.max(50,Math.min(20000,Math.round(+n.value||300))));l.append(n);return l;
 }
 
-async function setTrans(name){try{await req('SetCurrentSceneTransition',{transitionName:name});trCur=name;await readTrans()}catch(e){setErr(e.message)}}
+/* Effet choisi : celui que le gros bouton « Passer en direct » utilise (retenu entre deux lancements ; « Fondu » au départ, jamais une coupure sèche) */
+let fx=store.get('tpr-obs-fx')||'Fondu',lastTake=0;
+const selQ=()=>quick.find(q=>q.n===fx)||quick.find(q=>q.k==='fade_transition')||quick[0]||null;
+function paintTake(){
+  const b=$('st-trig'),sub=$('st-tk2'),q=selQ();
+  if(noPreview()){b.disabled=true;sub.textContent=preview&&preview===program?'Choisissez une autre scène':'Choisissez une scène';b.title='Touchez d\'abord une scène dans la liste : elle passe en Aperçu';return}
+  b.disabled=false;
+  const fixed=q?isFixed(q,findTr(q)):false;
+  sub.textContent=preview+' · '+(q?q.n+(fixed||!q.d?'':' '+q.d+' ms'):'effet d\'OBS');
+  b.title='Faire passer « '+preview+' » en direct';
+}
 $('st-tmenu').onclick=e=>{e.stopPropagation();openPop($('st-tmenu'),p=>{
-  p.append(mk('div','st-ph','Transition choisie'));
-  if(!trs.length){p.append(mk('div','st-ph','Aucune transition lue dans OBS.'));return}
-  for(const t of trs){
-    const b=mk('button','st-pitem'+(t.name===trCur?' on':''),(t.name===trCur?'✓ ':'')+t.name);b.type='button';
-    b.onclick=()=>{closePop();setTrans(t.name)};p.append(b)}
-  const cur=trs.find(t=>t.name===trCur);
-  if(cur&&!cur.fixed)p.append(durField('Durée (ms)',trDur,async d=>{try{await req('SetCurrentSceneTransitionDuration',{transitionDuration:d});trDur=d;paintTrig()}catch(er){setErr(er.message)}}));
+  const q=selQ();
+  if(!q){p.append(mk('div','st-ph','Aucun effet choisi : touchez + pour en ajouter un.'));return}
+  p.append(mk('div','st-ph','Effet choisi : '+q.n));
+  if(!isFixed(q,findTr(q)))p.append(durField('Durée (ms)',q.d||300,d=>{q.d=d;saveQuick();closePop();paintQuick()}));
+  const rm=mk('button','st-pitem','Retirer cet effet de la liste');rm.type='button';
+  rm.onclick=()=>{quick.splice(quick.indexOf(q),1);saveQuick();closePop();paintQuick()};p.append(rm);
 })};
 
 function paintQuick(){
-  const box=$('st-quick');box.textContent='';
-  quick.forEach((q,i)=>{
-    const fixed=isFixed(q,findTr(q)),row=mk('div','st-q');
-    const go=mk('button','st-qgo',q.n+(fixed||!q.d?'':' ('+q.d+'ms)'));go.type='button';go.title='Faire passer l\'Aperçu en Programme avec « '+q.n+' »';go.onclick=()=>runQuick(q);
-    const ar=mk('button','st-qar');ar.type='button';ar.setAttribute('aria-label','Options de « '+q.n+' »');ar.setAttribute('aria-haspopup','true');ar.setAttribute('aria-expanded','false');
-    ar.onclick=e=>{e.stopPropagation();openPop(ar,p=>{
-      if(!fixed)p.append(durField('Durée (ms)',q.d||300,d=>{q.d=d;saveQuick();closePop();paintQuick()}));
-      const rm=mk('button','st-pitem','Retirer de la liste');rm.type='button';rm.onclick=()=>{quick.splice(i,1);saveQuick();closePop();paintQuick()};p.append(rm);
-    })};
-    row.append(go,ar);box.append(row);
+  const box=$('st-quick');box.textContent='';const sel=selQ();
+  quick.forEach(q=>{
+    const fixed=isFixed(q,findTr(q)),b=mk('button','st-fx');b.type='button';
+    b.setAttribute('role','radio');b.setAttribute('aria-checked',String(q===sel));b.title='Utiliser « '+q.n+' » pour passer en direct';
+    b.append(mk('span','n',q.n),mk('small',null,fixed||!q.d?'instantané':q.d+' ms'));
+    b.onclick=()=>{fx=q.n;store.set('tpr-obs-fx',fx);paintQuick()};
+    box.append(b);
   });
+  if(!quick.length)box.append(mk('div','st-ph','Aucun effet dans la liste : touchez + pour en ajouter.'));
+  paintTake();
 }
 $('st-qadd').onclick=e=>{e.stopPropagation();openPop($('st-qadd'),p=>{
-  p.append(mk('div','st-ph','Ajouter une transition rapide'));
-  if(!trs.length){p.append(mk('div','st-ph','Aucune transition lue dans OBS.'));return}
+  p.append(mk('div','st-ph','Ajouter un effet d\'OBS à la liste'));
+  if(!trs.length){p.append(mk('div','st-ph','Aucune transition lue dans OBS.'))}
   for(const t of trs){const b=mk('button','st-pitem',t.name);b.type='button';
-    b.onclick=()=>{if(quick.length<12){quick.push({n:t.name,k:t.kind,d:t.fixed?0:300});saveQuick()}closePop();paintQuick()};p.append(b)}
+    b.onclick=()=>{if(quick.length<12){quick.push({n:t.name,k:t.kind,d:t.fixed?0:300});fx=t.name;store.set('tpr-obs-fx',fx);saveQuick()}closePop();paintQuick()};p.append(b)}
+  const rs=mk('button','st-pitem','Rétablir Coupure, Fondu et Fondu au noir');rs.type='button';
+  rs.onclick=()=>{quick=QDEF.map(q=>({...q}));saveQuick();fx='Fondu';store.set('tpr-obs-fx',fx);closePop();paintQuick()};p.append(rs);
 })};
 
-/* « Transition » : celle qui est choisie dans OBS (et dans ⋮) */
+/* « Passer en direct » : l'Aperçu passe en Programme avec l'effet choisi dans la liste (sinon, celui d'OBS) */
 $('st-trig').onclick=async()=>{
   setErr('');if(noPreview()){setErr('Mettez d\'abord une autre scène en Aperçu (touchez une scène plus bas).');return}
+  if(Date.now()-lastTake<700)return;lastTake=Date.now();   /* un double clic ne relance pas le passage */
+  const q=selQ();if(q){runQuick(q);return}
   try{await req('TriggerStudioModeTransition');setTimeout(()=>refresh(),Math.max(350,trDur+300))}catch(e){setErr(e.message)}
 };
 /* Transition rapide : on choisit la transition (et sa durée), on la lance, puis on remet celles qu'OBS avait */
@@ -295,7 +312,7 @@ stStream.onclick=async()=>{
    Programme ≈ 9 images/s, Aperçu ≈ 4 images/s. La pause entre deux images grandit si OBS répond lentement
    (2 × le temps de réponse) : l'aperçu ne ralentit jamais le direct. Taille adaptée à l'écran (jusqu'à 960 px). */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const running={prog:false,prev:false},MIN={prog:110,prev:240};
+const running={prog:false,prev:false,th:false},MIN={prog:110,prev:240};
 function shotW(box,max){return Math.min(max,Math.max(480,Math.ceil((box.clientWidth||480)*(window.devicePixelRatio||1)/160)*160))}
 async function frame(name,img,w){
   const j=await req('GetSourceScreenshot',{sourceName:name,imageFormat:'jpeg',imageWidth:w,imageCompressionQuality:60});
@@ -318,7 +335,21 @@ async function loop(kind){
     }
   }finally{running[kind]=false}
 }
-function shots(){loop('prog');loop('prev')}
+/* Miniatures des scènes : une scène à la fois, toutes les 1,5 s au plus, très petites (240 px) ; la pause grandit si OBS répond lentement */
+function paintThumb(name){for(const im of tiles.querySelectorAll('.st-th'))if(im.dataset.n===name)im.src=thumbs.get(name)}
+async function thumbLoop(){
+  if(running.th)return;running.th=true;let i=0;
+  try{
+    while(state==='on'&&shown()&&!document.hidden){
+      if(!scenes.length){await sleep(1000);continue}
+      const name=scenes[i++%scenes.length],t0=performance.now();let ok=true;
+      try{const j=await req('GetSourceScreenshot',{sourceName:name,imageFormat:'jpeg',imageWidth:240,imageCompressionQuality:45});
+        if(j.imageData){thumbs.set(name,j.imageData);paintThumb(name)}}catch{ok=false}
+      await sleep(ok?Math.max(1500,(performance.now()-t0)*6):4000);
+    }
+  }finally{running.th=false}
+}
+function shots(){loop('prog');loop('prev');thumbLoop()}
 function startPoll(){stopPoll();imgPoll=setInterval(shots,700);shots()}   /* le minuteur relance les boucles quand on revient sur l'onglet */
 function stopPoll(){clearInterval(imgPoll);imgPoll=null}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state==='on'){refresh();shots()}});

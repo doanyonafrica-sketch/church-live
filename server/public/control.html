@@ -343,7 +343,14 @@ html.dock #cm-ptz{margin:0}
 #floatbtn[hidden]{display:none}
 /* ── Onglet Studio : mode Studio d'OBS dans TPR Live ── */
 body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio prend toute la largeur : aperçus plus grands */
-#studio{display:flex;flex-direction:column;gap:14px}
+body:has(#studio:not([hidden])){padding:14px 28px 20px}
+body:has(#studio:not([hidden])) header{margin-bottom:10px}
+body:has(#studio:not([hidden])) header img{height:46px}
+body:has(#studio:not([hidden])) h1{font-size:24px}
+body:has(#studio:not([hidden])) #banner{padding:8px 16px;margin:0 0 0 auto}
+body:has(#studio:not([hidden])) #banner .big{font-size:17px}
+body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
+#studio{display:flex;flex-direction:column;gap:12px}
 #studio[hidden]{display:none}
 .st-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
 .st-dot{width:11px;height:11px;border-radius:50%;background:var(--mute);flex:none}
@@ -353,12 +360,14 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-status{flex:1 1 240px;min-width:0;font-size:14px;color:var(--text)}
 .st-status.bad2{color:var(--warn)}
 .st-cfg{margin:0}
-.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 236px minmax(0,1fr);gap:16px;align-items:start}
-.st-mon{display:flex;flex-direction:column;gap:8px;min-width:0}
-.st-mlabel{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
+.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 290px minmax(0,1fr);gap:16px;align-items:start}
+.st-mon{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.st-mlabel{width:min(100%,calc(var(--stH)*16/9));display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .st-mlabel.prev{color:var(--ok)}
 .st-mlabel.prog{color:var(--live)}
 .st-screen{position:relative;overflow:hidden;aspect-ratio:16/9;border-radius:14px;border:3px solid var(--line);background:linear-gradient(135deg,#06242a,#030f12);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+#st-main{--stH:clamp(190px,calc(100vh - 735px),440px)}   /* hauteur des aperçus : ce qui reste de la fenêtre une fois les scènes et la caméra affichées */
+.st-screen{width:min(100%,calc(var(--stH)*16/9))}
 .st-screen.prev{border-color:var(--ok)}
 .st-screen.prog{border-color:var(--live);box-shadow:0 0 0 1px var(--live),0 10px 34px rgba(255,90,78,.2)}
 .st-screen img{display:block;width:100%;height:100%;object-fit:contain}
@@ -367,37 +376,42 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-pmode{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
 .st-pmode.ok{color:var(--ok)}
 .st-sname{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);padding:4px 12px;border-radius:8px;background:rgba(0,0,0,.7);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.st-mid{display:flex;flex-direction:column;gap:12px;padding-top:30px}
 /* Panneau de transitions : le même que celui du Mode Studio d'OBS (Transition, Transitions rapides, barre de transition) */
-.st-tpanel{position:relative;display:flex;flex-direction:column;gap:10px;padding:10px;border-radius:12px;background:#262a33;border:1px solid rgba(255,255,255,.07);box-shadow:0 10px 30px rgba(0,0,0,.3)}
-.st-trow{display:flex;gap:10px;align-items:center}
-.st-tbtn{height:34px;border-radius:6px;background:#3d424f;color:#f2f3f5;font-size:14px;font-weight:500;padding:0 14px;border:1px solid rgba(255,255,255,.05)}
-.st-tbtn:hover{background:#4b5161}.st-tbtn:active{background:#575e70}
-#st-trig{flex:1;min-width:0}
-.st-kebab{flex:none;width:46px;padding:0;font-size:21px;line-height:1}
-.st-qhead{justify-content:space-between;gap:8px}
-.st-qlabel{font-size:14px;color:#f2f3f5;white-space:nowrap}
-.st-plus{flex:none;width:64px;padding:0;font-size:22px;line-height:1}
-.st-quick{display:flex;flex-direction:column;gap:10px}
-.st-q{display:flex;height:34px;border-radius:6px;background:#3d424f;overflow:hidden;border:1px solid rgba(255,255,255,.05)}
-.st-q:hover{background:#4b5161}
-.st-qgo{flex:1;min-width:0;background:none;color:#f2f3f5;font-size:14px;font-weight:500;padding:0 2px 0 8px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:0}
-.st-qar{flex:none;position:relative;width:30px;background:none;border-radius:0}
-.st-qar::before{content:"";position:absolute;left:50%;top:50%;margin:-2px 0 0 -5px;border:5px solid transparent;border-top-color:#f2f3f5;border-bottom:0}
-.st-q button:focus-visible,.st-tbtn:focus-visible{outline-offset:-2px}
-.st-tbar{-webkit-appearance:none;appearance:none;display:block;width:100%;height:26px;margin:2px 0 0;padding:0;background:transparent;cursor:pointer;touch-action:none}
-.st-tbar::-webkit-slider-runnable-track{height:24px;border-radius:5px;background:#343845}
-.st-tbar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:14px;height:24px;border-radius:3px;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
-.st-tbar::-moz-range-track{height:24px;border-radius:5px;background:#343845}
-.st-tbar::-moz-range-thumb{width:14px;height:24px;border-radius:3px;background:#fff;border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
-.st-tbar:focus-visible{outline:2px solid var(--warn);outline-offset:2px;border-radius:5px}
-.st-pop{position:absolute;left:10px;right:10px;z-index:20;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto;padding:6px;border-radius:10px;background:#1d2027;border:1px solid rgba(255,255,255,.16);box-shadow:0 14px 34px rgba(0,0,0,.55)}
-.st-ph{padding:6px 8px;font-size:12px;color:var(--mute)}
-.st-pitem{text-align:left;background:none;color:var(--text);padding:8px 10px;border-radius:7px;font-size:14px}
-.st-pitem:hover{background:#3d424f}.st-pitem.on{color:var(--warn)}
+.st-tpanel{position:relative;display:flex;flex-direction:column;gap:10px;padding:12px 14px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(232,196,122,.07),transparent 55%),var(--surf);box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.st-take{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;min-height:64px;padding:8px 14px;border-radius:14px;background:var(--live);color:#1a0604;text-align:center;box-shadow:0 4px 18px rgba(255,90,78,.3)}
+.st-take:hover:not(:disabled){filter:brightness(1.1)}.st-take:active:not(:disabled){transform:translateY(1px)}
+.st-take:disabled{background:var(--surf2);color:var(--mute);box-shadow:none;cursor:default}
+.st-tk1{font:700 20px var(--serif)}
+.st-tk2{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12.5px var(--sans);opacity:.85}
+.st-trow{display:flex;gap:8px;align-items:center}
+.st-qhead{justify-content:space-between}
+.st-qlabel{font:600 15px var(--serif)}
+.st-fxbtns{display:flex;gap:6px}
+.st-tbtn{height:32px;min-width:32px;padding:0 10px;border-radius:9px;background:var(--surf2);color:var(--text);border:1px solid var(--line);font-size:17px;font-weight:600;line-height:1}
+.st-tbtn:hover{border-color:var(--mute)}
+.st-quick{display:flex;flex-direction:column;gap:5px}
+.st-fx{display:flex;align-items:center;gap:10px;width:100%;min-height:38px;padding:6px 12px;border-radius:10px;background:var(--surf2);color:var(--text);border:1px solid var(--line);text-align:left;font-size:14.5px;font-weight:600}
+.st-fx:hover{border-color:var(--mute)}
+.st-fx::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--mute)}
+.st-fx[aria-checked=true]{border-color:var(--gold);background:rgba(232,196,122,.12)}
+.st-fx[aria-checked=true]::before{border-color:var(--gold);background:radial-gradient(circle,var(--gold) 0 42%,transparent 48%)}
+.st-fx .n{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-fx small{flex:none;color:var(--mute);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+.st-fx:focus-visible,.st-tbtn:focus-visible,.st-take:focus-visible{outline-offset:2px}
+.st-tbwrap small{display:block;margin-top:4px;color:var(--mute);font-size:12px;line-height:1.35}
+.st-tbar{-webkit-appearance:none;appearance:none;display:block;width:100%;height:24px;margin:0;padding:0;background:transparent;cursor:pointer;touch-action:none}
+.st-tbar::-webkit-slider-runnable-track{height:22px;border-radius:8px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.st-tbar::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:22px;border-radius:5px;background:var(--text);border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.st-tbar::-moz-range-track{height:22px;border-radius:8px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.st-tbar::-moz-range-thumb{width:16px;height:22px;border-radius:5px;background:var(--text);border:0;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.st-tbar:focus-visible{outline:2px solid var(--warn);outline-offset:2px;border-radius:8px}
+.st-pop{position:absolute;left:10px;right:10px;z-index:20;display:flex;flex-direction:column;gap:2px;max-height:320px;overflow:auto;padding:6px;border-radius:12px;background:var(--surf2);border:1px solid var(--line);box-shadow:0 14px 34px rgba(0,0,0,.55)}
+.st-ph{padding:6px 8px;font-size:12.5px;color:var(--mute)}
+.st-pitem{text-align:left;background:none;color:var(--text);padding:8px 10px;border-radius:8px;font-size:14px}
+.st-pitem:hover{background:var(--surf)}.st-pitem.on{color:var(--warn)}
 .st-plab{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;font-size:13px;color:var(--mute)}
 .st-plab input{width:88px}
-/* Caméra PTZ : sa scène ouvre le panneau de contrôle sous l'Aperçu */
+.st-mid{display:flex;flex-direction:column;gap:12px;padding-top:30px}
 .st-ptz{padding:12px 14px 14px;border-radius:16px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(232,196,122,.08),transparent 55%),var(--surf);box-shadow:0 10px 30px rgba(0,0,0,.3)}
 .st-ptz:not([hidden]){animation:stptzin .28s ease-out}
 @keyframes stptzin{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
@@ -408,21 +422,30 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-ptzhead small{color:var(--mute);font-size:12.5px;white-space:nowrap}
 .st-ptzside{margin-left:auto;flex:none;padding:3px 9px;border-radius:6px;background:var(--ok);color:#06210f;font:800 11px var(--sans);letter-spacing:.07em}
 .st-ptzside.prog{background:var(--live);color:#1a0604}
-.st-ptzbody{display:grid;grid-template-columns:minmax(270px,330px) minmax(0,1fr);gap:12px;align-items:start}
+.st-ptzbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start}
+.st-ptzbody #cm-ptz{display:grid;grid-template-columns:auto minmax(190px,1fr);column-gap:16px;align-content:start}
+.st-ptzbody #cm-ptz>*{grid-column:2}
+.st-ptzbody #cm-ptz>.phead,.st-ptzbody #cm-ptz>.lockbar{grid-column:1/-1}
+.st-ptzbody #cm-ptz>.ctl{grid-column:1;grid-row:span 4;margin:0}
+.st-ptzbody .joy{flex:none;width:150px;max-width:none}
+.st-ptzbody .ctl .zoom.zv{width:62px}
 .st-ptzbody .pre{grid-template-columns:repeat(auto-fill,minmax(118px,1fr))}
 .st-ptzbody .panel{margin-bottom:0;background:rgba(2,16,19,.5)}
 .st-ptzbody #cm-pre>.hint{display:none}
-#st-ptz-msg{margin:8px 2px 0;min-height:1em}
-@media(max-width:820px){.st-ptzbody{grid-template-columns:1fr}}
+#st-ptz-msg{margin:6px 2px 0;min-height:0}
+@media(max-width:820px){.st-ptzbody{grid-template-columns:1fr}.st-ptzbody #cm-ptz{display:block}}
 .st-onair{background:var(--live);color:#1a0604;font-size:11px;font-weight:800;border-radius:6px;padding:2px 8px;letter-spacing:.06em}
 .st-scenes-h{margin-top:12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
 .st-scenes-h small{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
-.st-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.st-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,360px));gap:10px}
 .st-tile{display:flex;overflow:hidden;border:2px solid var(--line);border-radius:12px;background:var(--surf)}
 .st-tile.prev{border-color:var(--ok);background:rgba(111,220,154,.08)}
 .st-tile.prog{border-color:var(--live);background:rgba(255,90,78,.1)}
-.st-tn{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-height:68px;padding:12px 14px;border-radius:0;background:none;color:var(--text);font-size:15px;font-weight:700;text-align:left}
-.st-tn span.n{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-tn{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:72px;padding:8px 12px 8px 8px;border-radius:0;background:none;color:var(--text);text-align:left}
+.st-thw{position:relative;flex:none;width:106px;aspect-ratio:16/9;overflow:hidden;border-radius:7px;background:linear-gradient(135deg,#06242a,#030f12);box-shadow:inset 0 0 0 1px var(--line)}
+.st-th{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.st-th:not([src]){display:none}
+.st-tx{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:15px;font-weight:700}
+.st-tx span.n{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-tags{display:flex;gap:6px;min-height:17px}
 .st-tag{flex:none;font-size:10px;font-weight:800;letter-spacing:.06em;border-radius:5px;padding:2px 6px}
 .st-tag.prev{background:var(--ok);color:#06210f}
@@ -430,7 +453,7 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
 .st-tg{flex:none;width:78px;border-radius:0;border-left:1px solid var(--line);background:rgba(255,90,78,.14);color:var(--live);font-size:12px;font-weight:800}
 .st-tg:hover{background:var(--live);color:#1a0604}
 .btn.streaming{background:var(--live);color:#1a0604}
-@media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{padding-top:0}.st-tpanel{width:100%;max-width:380px;margin:0 auto}}
+@media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{padding-top:0}.st-tpanel{width:100%;max-width:380px;margin:0 auto}.st-screen,.st-mlabel{width:100%}}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -565,16 +588,16 @@ body:has(#studio:not([hidden])){max-width:min(1760px,97vw)}   /* l'onglet Studio
     </div>
     <div class="st-mid">
       <div class="st-tpanel" id="st-trans">
-        <div class="st-trow">
-          <button class="st-tbtn" id="st-trig" type="button" title="Faire passer l'Aperçu en Programme avec la transition choisie">Transition</button>
-          <button class="st-tbtn st-kebab" id="st-tmenu" type="button" aria-label="Options de la transition" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">⋮</span></button>
-        </div>
+        <button class="st-take" id="st-trig" type="button" disabled><span class="st-tk1">Passer en direct</span><span class="st-tk2" id="st-tk2">Choisissez une scène</span></button>
         <div class="st-trow st-qhead">
-          <span class="st-qlabel">Transitions rapides</span>
-          <button class="st-tbtn st-plus" id="st-qadd" type="button" aria-label="Ajouter une transition rapide" aria-haspopup="true" aria-expanded="false">+</button>
+          <span class="st-qlabel" id="st-fxl">Effet de passage</span>
+          <span class="st-fxbtns">
+            <button class="st-tbtn st-kebab" id="st-tmenu" type="button" aria-label="Régler l'effet choisi" title="Durée de l'effet, retirer de la liste" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">⋮</span></button>
+            <button class="st-tbtn st-plus" id="st-qadd" type="button" aria-label="Ajouter un effet" title="Ajouter un effet d'OBS à la liste" aria-haspopup="true" aria-expanded="false">+</button>
+          </span>
         </div>
-        <div class="st-quick" id="st-quick"></div>
-        <input class="st-tbar" id="st-tbar" type="range" min="0" max="1000" step="1" value="0" aria-label="Barre de transition">
+        <div class="st-quick" id="st-quick" role="radiogroup" aria-labelledby="st-fxl"></div>
+        <div class="st-tbwrap"><input class="st-tbar" id="st-tbar" type="range" min="0" max="1000" step="1" value="0" aria-label="Barre de transition"><small>Ou glissez pour passer à la main</small></div>
         <div class="st-pop" id="st-pop" role="menu" hidden></div>
       </div>
     </div>

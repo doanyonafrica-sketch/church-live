@@ -217,7 +217,12 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(st.includes('if(ws!==sock)return'),'une ancienne connexion qui se ferme ne coupe pas la nouvelle');
   /* Panneau de transitions (comme OBS) au milieu des aperçus */
   assert(['st-trig','st-tmenu','st-qadd','st-quick','st-tbar'].every(i=>html.includes('id="'+i+'"'))&&!html.includes('id="st-cut"')&&!html.includes('id="st-fade"'),'Studio : panneau Transition / ⋮ / Transitions rapides / + / barre de transition à la place de Coupure et Fondu');
-  assert(html.includes('Transitions rapides')&&html.includes('>Transition</button>'),'Studio : les libellés du panneau d\'OBS');
+  assert(html.includes('Effet de passage')&&html.includes('Passer en direct'),'Studio : un gros bouton « Passer en direct » et la liste « Effet de passage » (plus les libellés techniques d\'OBS)');
+  assert(!/#262a33|#3d424f|#4b5161|#343845/.test(html),'Studio : le panneau de transitions n\'a plus la palette grise d\'OBS (couleurs de l\'application seulement)');
+  assert(st.includes('const selQ=')&&st.includes("store.set('tpr-obs-fx'")&&st.includes("setAttribute('role','radio')"),'Studio : l\'effet est choisi dans la liste (retenu), le bouton ne fait que passer en direct');
+  assert(st.includes('function paintTake()')&&st.includes('lastTake'),'Studio : le gros bouton dit ce qu\'il va faire et ignore un double clic');
+  assert(st.includes('async function thumbLoop()')&&st.includes('imageWidth:240')&&st.includes('running.th'),'Studio : miniatures des scènes, une à la fois, très petites, jamais en concurrence avec le direct');
+  assert(html.includes('--stH:clamp(')&&html.includes('.st-ptzbody #cm-ptz{display:grid'),'Studio : aperçus calés sur la hauteur de la fenêtre et caméra PTZ en bande horizontale (tout tient sans défiler)');
   for(const rq of['GetSceneTransitionList','GetCurrentSceneTransition','SetCurrentSceneTransition','SetCurrentSceneTransitionDuration','TriggerStudioModeTransition','SetTBarPosition'])assert(st.includes("'"+rq+"'"),'Studio : requête OBS '+rq);
   assert(st.includes("'CurrentSceneTransitionChanged'")&&st.includes("'SceneTransitionEnded'"),'Studio : le panneau suit les changements faits dans OBS');
   assert(st.includes('QDEF=[{n:\'Coupure\'')&&st.includes('Fondu au noir')&&st.includes('findTr=q=>trs.find(t=>t.name===q.n)||trs.find(t=>t.kind===q.k)'),'Studio : Coupure, Fondu (300ms), Fondu au noir (300ms) par défaut, retrouvés par leur nom ou leur type');
