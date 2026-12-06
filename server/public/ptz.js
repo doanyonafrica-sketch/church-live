@@ -12,7 +12,7 @@ const el=(t,p,txt)=>{const e=document.createElement(t);if(p)Object.assign(e,p);i
 const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||'')};
 
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre flottante : le panneau Orientation seul, sans image (pas de second flux vers la caméra) */
-let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false;
+let cams=[],cur=null,speed=+(store.get('ptz-speed')||.5),ptzOk=true,tab='live',active=false,retryN=0,retryT=0;
 /* Mode direct (verrou, retenu même après un redémarrage), vitesse adaptée au zoom, dernière position envoyée */
 let ST=false;   /* Studio : le panneau d'orientation est déplacé sous l'Aperçu quand la scène est celle d'une caméra PTZ (voir studio.js) */
 const live=()=>tab==='cam'||(tab==='studio'&&ST);
@@ -52,7 +52,7 @@ function start(){
   const img=$('cm-img'),msg=$('cm-msg');
   msg.hidden=false;msg.className='msg';msg.textContent='Connexion à la caméra…';badge('Connexion…','warn');
   active=true;const id=cur.id;
-  img.onload=()=>{if(cur&&cur.id===id){msg.hidden=true;badge('En direct','ok')}};
+  img.onload=()=>{retryN=0;if(cur&&cur.id===id){msg.hidden=true;badge('En direct','ok')}};
   img.onerror=async()=>{
     if(!active||!cur||cur.id!==id)return;
     active=false;badge('Pas d\'image','bad');msg.hidden=false;msg.className='msg err';
@@ -61,17 +61,50 @@ function start(){
       const e=await api('GET',A+'/'+id+'/stream-error');
       why='La caméra répond, mais l\'image vidéo n\'arrive pas.'+(e.error?' ('+e.error.split('\n').pop()+')':'')+' Essayez d\'indiquer l\'adresse RTSP dans les Réglages.'}
     catch(e){why=e.message}
-    msg.textContent=why};
+    const wait=Math.min(30,5*++retryN);   /* nouvelle tentative toute seule, de plus en plus espacée (5, 10, 15… 30 s) jusqu'au retour de l'image */
+    msg.textContent=why+' Touchez « Recherche de panne » pour trouver la cause. Nouvelle tentative automatique dans '+wait+' s.';
+    clearTimeout(retryT);retryT=setTimeout(()=>{if(tab==='cam'&&cur&&cur.id===id&&!active)start()},wait*1000)};
   img.src=A+'/'+id+'/stream.mjpg?'+Date.now();
 }
-function stopImg(){active=false;const i=$('cm-img');i.onload=i.onerror=null;i.removeAttribute('src')}
+function stopImg(){active=false;clearTimeout(retryT);const i=$('cm-img');i.onload=i.onerror=null;i.removeAttribute('src')}
 $('cm-reload').onclick=()=>{stopImg();start()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){halt();stopImg()}else if(tab==='cam'){start()}});
+
+
+/* ── Recherche de panne (câble, réseau, alimentation, adresse vidéo) : environ 30 s, voir panne.js ── */
+async function panne(){
+  if(!cur)return;const id=cur.id,b=$('cm-pn-b'),re=$('cm-pn-re');
+  $('cm-pn').hidden=false;b.disabled=re.disabled=true;re.hidden=true;
+  $('cm-pn-t').textContent='Recherche de panne en cours…';$('cm-pn-h').textContent='Environ 30 secondes. Ne débranchez rien pendant le test.';$('cm-pn-ev').textContent='';$('cm-pn-st').textContent='';
+  try{const d=await api('POST',A+'/'+id+'/panne');if(!cur||cur.id!==id)return;
+    $('cm-pn-t').textContent=d.title;$('cm-pn-h').textContent=d.text+(d.fix?' Correction faite : l\'adresse vidéo trouvée est enregistrée dans les Réglages de la caméra.':'');
+    const ev=$('cm-pn-ev');for(const x of d.evidence)ev.append(el('div',{className:'res '+(x.s==='ok'?'ok':'bad')},x.k+' : '+x.v));
+    const st=$('cm-pn-st');for(const x of d.steps){const li=el('li',{style:'margin:0 0 8px'});li.append(el('b',0,x.title+' ('+x.min+' min)'),el('div',{className:'hint'},'Vérification : '+x.verify));st.append(li)}
+    re.hidden=false;
+    if(d.fix&&tab==='cam'){stopImg();start()}}
+  catch(e){if(cur&&cur.id===id){$('cm-pn-t').textContent='Recherche impossible';$('cm-pn-h').textContent=e.message}}
+  b.disabled=re.disabled=false}
+$('cm-pn-b').onclick=panne;$('cm-pn-re').onclick=panne;$('cm-pn-x').onclick=()=>{$('cm-pn').hidden=true};
+
+
+/* ── Veille de connexion : caméra coupée → reconnexion automatique (serveur : camwatch.js) → image relancée et notification au retour ── */
+const LINK={};
+const fmtD=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'')};
+async function linkPoll(){
+  let l;try{l=await api('GET',A+'/status')}catch{return}
+  for(const x of l){
+    const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
+    if(x.rec&&x.rec.at>o.rec){o.rec=x.rec.at;
+      if(typeof notify==='function')notify('TPR Live : '+x.name+' est de nouveau connectée','Elle était coupée depuis '+fmtD(x.rec.ms)+'. L\'image est relancée automatiquement.','camrec'+x.id);
+      if(tab==='cam'&&cur&&cur.id===x.id){retryN=0;stopImg();start();loadInfo()}}
+    else if(x.state==='down'&&tab==='cam'&&cur&&cur.id===x.id){
+      badge('Déconnectée','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='Caméra déconnectée depuis '+fmtD(x.now-x.downAt)+' : reconnexion automatique…'}}}
+if(!DOCK){setInterval(linkPoll,5000);linkPoll()}   /* fenêtre principale seulement : une seule notification */
 
 /* ── Informations, adresse OBS ── */
 async function loadInfo(){
   const id=cur.id,obs=$('cm-obs');obs.textContent='';$('cm-info').textContent='';$('cm-quick').hidden=true;$('cm-quick-a').textContent='';
-  ptzOk=true;posFail=0;pos=null;lastGoto=null;$('cm-pos').hidden=true;$('cm-imgp').hidden=true;setPtz(true);
+  $('cm-pn').hidden=true;ptzOk=true;posFail=0;pos=null;lastGoto=null;$('cm-pos').hidden=true;$('cm-imgp').hidden=true;setPtz(true);
   try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;
     const i=d.info||{};$('cm-info').textContent=[i.manufacturer,i.model,d.resolution&&d.resolution!=='0×0'?d.resolution:''].filter(Boolean).join(' · ');
     ptzOk=!!d.ptz;setPtz(ptzOk);if(d.imaging)loadImage();

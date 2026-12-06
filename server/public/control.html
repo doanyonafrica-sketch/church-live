@@ -625,7 +625,10 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
     <div class="cm-grid">
       <div class="cm-left">
         <div class="frame"><video id="cm-wait" class="waitv" muted loop playsinline autoplay preload="auto"><source src="attente.webm" type="video/webm"><source src="attente.mp4" type="video/mp4"></video><img id="cm-img" alt="Image de la caméra"><span class="airbadge" id="cm-airbadge" hidden>● À L'ANTENNE</span><span class="lockbadge" id="cm-lockbadge" hidden><svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg> MODE DIRECT</span><div class="msg" id="cm-msg">Connexion à la caméra…</div></div>
-        <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Recharger l'image</button><button class="btn sec2" id="cm-edit"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button></div>
+        <div class="cm-bar"><span class="badge" id="cm-st">—</span><span class="sp"></span><button class="btn sec2" id="cm-reload"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg>Recharger l'image</button><button class="btn sec2" id="cm-pn-b" type="button"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>Recherche de panne</button><button class="btn sec2" id="cm-edit"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg>Réglages</button></div>
+        <div class="panel" id="cm-pn" hidden><div class="phead"><h3 id="cm-pn-t">Recherche de panne</h3><button class="btn sec2 sm" id="cm-pn-x" type="button">Fermer</button></div>
+          <p class="hint" id="cm-pn-h" role="status"></p><div id="cm-pn-ev"></div><ol id="cm-pn-st" style="margin:10px 0 0;padding-left:20px"></ol>
+          <div class="cm-save"><button class="btn" id="cm-pn-re" type="button" hidden>Relancer la recherche de panne</button></div></div>
         <p class="hint" id="cm-info"></p>
         <div id="cm-quick" hidden><h3 style="margin:10px 0 6px">Adresse pour OBS (copier-coller)</h3><div id="cm-quick-a"></div><p class="hint" id="cm-quick-h"></p></div>
       

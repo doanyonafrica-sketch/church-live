@@ -5,6 +5,8 @@
 const {localRequestOk}=require('./security');
 const {discover}=require('./discover');
 const {find:findRtsp}=require('./rtspfind');
+const {diagnose,tcpTime}=require('./panne');
+const {createWatch}=require('./camwatch');
 const http=require('http'),net=require('net'),crypto=require('crypto'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
 
 /* ───────────── Sécurité ───────────── */
@@ -285,6 +287,25 @@ function mount(app,express,opts={}){
     if(!scanning)scanning=Promise.resolve().then(()=>(opts.discover||discover)({known:db.list().map(c=>c.host)})).finally(()=>{scanning=null});
     const d=await scanning;
     ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
+  /* Veille de connexion (voir camwatch.js) : une caméra vue connectée puis muette est relancée toute seule à son retour (sessions, flux et dômes WebRTC repartent de zéro),
+     et la fenêtre du PC envoie une notification (GET /api/cameras/status). Test d'ouverture de port toutes les 5 s, sans flux vidéo. */
+  const watch=createWatch({list:()=>db.list(),
+    alive:async c=>(await Promise.all([...new Set([c.port,...rtspPorts(c)])].map(p=>tcpTime(c.host,p,1500)))).some(t=>t!=null),
+    onBack:id=>{sessions.delete(id);autos.delete(id);streams.kill(id);changed()}});
+  const watchMs=opts.watchMs===undefined?5000:opts.watchMs,watchT=watchMs>0?setInterval(()=>watch.tick().catch(()=>{}),watchMs):null;
+  if(watchT&&watchT.unref)watchT.unref();
+  app.get(A+'/status',(q,r)=>r.json(watch.status()));
+  /* Recherche de panne (câble, réseau, alimentation, adresse vidéo) : voir panne.js. Une seule à la fois par caméra (environ 30 s). Seule l'adresse vidéo trouvée est enregistrée,
+     et seulement quand le réseau est sain ; elle n'est jamais gardée si elle contient le mot de passe (la recherche automatique la retrouve à chaque fois). */
+  const pannes=new Map();
+  app.post(A+'/:id/panne',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;
+    let p=pannes.get(c.id);
+    if(!p){p=Promise.resolve((opts.panne||diagnose)({host:c.host,port:c.port,user:c.user,pass:c.pass,rtsp:c.rtsp,ports:rtspPorts(c)})).finally(()=>pannes.delete(c.id));pannes.set(c.id,p)}
+    const d={...await p};
+    if(d.fix&&!c.rtsp&&!(c.pass&&d.fix.rtsp.includes(encodeURIComponent(c.pass)))){
+      c.rtsp=d.fix.rtsp;db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();d.fix={rtsp:c.rtsp}}
+    else d.fix=null;
+    ok(r,d)}));
   app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const f=await feed(c,true),s=f.onvif;
     ok(r,{info:s?s.info:{},ptz:!!s&&s.canPtz,imaging:!!s&&s.canImaging,enc:f.enc,resolution:s?s.main.w+'×'+s.main.h:'0×0',rtspMain:withAuth(f.main,c.user,c.pass),rtspSub:withAuth((s&&s.rtspSub)||f.sub,c.user,c.pass),auto:!s})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{
@@ -419,6 +440,6 @@ function mount(app,express,opts={}){
         if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
       }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
       return o}))}
-  return{close(){streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
+  return{close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
 }
 module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings};
