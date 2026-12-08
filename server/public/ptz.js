@@ -85,6 +85,18 @@ async function panne(){
   catch(e){if(cur&&cur.id===id){$('cm-pn-t').textContent='Recherche impossible';$('cm-pn-h').textContent=e.message}}
   b.disabled=re.disabled=false}
 $('cm-pn-b').onclick=panne;$('cm-pn-re').onclick=panne;$('cm-pn-x').onclick=()=>{$('cm-pn').hidden=true};
+/* ── Boîte noire : historique des coupures de la caméra et cause probable (blackbox.js) ── */
+let cpText='';
+async function coupures(){
+  const box=$('cm-cp'),l=$('cm-cp-l');box.hidden=false;l.textContent='Lecture…';
+  try{const d=await api('GET',A+'/coupures');cpText=d.text||'';l.textContent='';
+    if(!d.items.length){l.textContent='Aucune coupure enregistrée pour l\'instant.';return}
+    for(const x of d.items){const r=document.createElement('div');r.style.cssText='padding:8px 0;border-top:1px solid rgba(255,255,255,.14)';
+      const h=document.createElement('b');h.textContent=new Date(x.t).toLocaleString('fr-FR')+' · '+x.name+' · coupée '+fmtD(x.ms);
+      const p=document.createElement('div');p.style.cssText='font-size:13px;opacity:.85;margin-top:2px';p.textContent=x.v?x.v.text:'';r.append(h,p);l.append(r)}}
+  catch(e){l.textContent=e.message}}
+if($('cm-cp-b')){$('cm-cp-b').onclick=coupures;$('cm-cp-x').onclick=()=>{$('cm-cp').hidden=true};
+  $('cm-cp-c').onclick=()=>{const b=$('cm-cp-c');navigator.clipboard.writeText(cpText).then(()=>{b.textContent='Copié ✔'}).catch(()=>{b.textContent='Copie impossible'});setTimeout(()=>{b.textContent='Copier le rapport'},2500)}}
 
 
 /* ── Veille de connexion : caméra coupée → reconnexion automatique (serveur : camwatch.js) → image relancée et notification au retour ── */
@@ -95,10 +107,10 @@ async function linkPoll(){
   for(const x of l){
     const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
     if(x.rec&&x.rec.at>o.rec){o.rec=x.rec.at;
-      if(typeof notify==='function')notify('TPR Live : '+x.name+' est de nouveau connectée','Elle était coupée depuis '+fmtD(x.rec.ms)+'. L\'image est relancée automatiquement.','camrec'+x.id);
+      if(typeof notify==='function')notify('TPR Live : '+x.name+' est de nouveau connectée','Elle était coupée depuis '+fmtD(x.rec.ms)+(x.rec.v?' ('+x.rec.v.short+')':'')+'. L\'image est relancée automatiquement.','camrec'+x.id);
       if(tab==='cam'&&cur&&cur.id===x.id){retryN=0;stopImg();start();loadInfo()}}
     else if(x.state==='down'&&tab==='cam'&&cur&&cur.id===x.id){
-      badge('Déconnectée','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='Caméra déconnectée depuis '+fmtD(x.now-x.downAt)+' : reconnexion automatique…'}}}
+      badge('Déconnectée','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='Caméra déconnectée depuis '+fmtD(x.now-x.downAt)+' : reconnexion automatique…'+(x.conflict?' Un autre appareil (MAC '+x.conflict+') répond à l\'adresse de la caméra.':x.back?' Elle répond de nouveau : vérification de sa stabilité…':'')}}}
 if(!DOCK){setInterval(linkPoll,5000);linkPoll()}   /* fenêtre principale seulement : une seule notification */
 
 /* ── Informations, adresse OBS ── */

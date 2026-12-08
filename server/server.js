@@ -71,8 +71,8 @@ function createServer(opts={}){
   /* Le téléphone (origine http://localhost dans l'APK) doit pouvoir lire la version de l'APK proposée par le PC */
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
-  let domeKick=()=>{};   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
-  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,panne:opts.panneCamera,log:jlog,onChange:()=>domeKick()});
+  let domeKick=()=>{},localFeed=()=>null;   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
+  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,panne:opts.panneCamera,log:jlog,localFeed:id=>localFeed(id),onChange:()=>domeKick()});
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
@@ -208,11 +208,13 @@ function createServer(opts={}){
       if(!natOn&&!domeOn){domeList=[];await NAT.stop()}
       else{
         if(domeOn){try{domeList=await domeSources()}catch{domeList=[]}}else domeList=[];
-        await NAT.start(PIN,{srt:natOn,web:domeOn,sources:domeOn?domeList.filter(x=>x.url).map(x=>({name:x.path,url:x.url})):[]});
+        await NAT.start(PIN,{srt:natOn,web:domeOn,sources:domeOn?domeList.filter(x=>x.url).map(x=>x.sub?{name:x.path,url:x.url,sub:x.sub}:{name:x.path,url:x.url}):[]});
       }
     }while(natAgain)}finally{domeBusy=false}
     if(natOn&&opts.firewallNative&&!natFw)Promise.resolve().then(()=>opts.firewallNative(NAT.ports().srt)).then(x=>{natFw=typeof x==='string'?x:'ok'},()=>{natFw='error'})}
   domeKick=()=>{if(NAT&&domeOn)natGo().catch(()=>{})};
+  /* Flux local de MediaMTX pour l'aperçu et les vignettes : la caméra n'a alors qu'un seul lecteur (MediaMTX). null = lire la caméra directement */
+  localFeed=id=>{try{if(!NAT||!domeOn)return null;const s=NAT.status();if(s.state!=='running'||s.degraded)return null;const d=domeList.find(x=>x.id===id&&x.url);return d?'rtsp://127.0.0.1:'+s.ports.rtsp+'/'+d.path+(d.sub?'-sub':''):null}catch{return null}};
   if(NAT&&(natOn||domeOn))natGo().catch(()=>{});
   const domeT=setInterval(()=>{if(NAT&&domeOn)natGo().catch(()=>{})},10000);domeT.unref();
   const tally=new Map();   /* identifiant de caméra → {live, ts} : dernier signal « à l'antenne » envoyé par /dome.html */

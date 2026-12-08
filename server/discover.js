@@ -58,7 +58,8 @@ function parseProbeMatch(xml,from){
   if(!ip)return null;
   if(port<1||port>65535)port=80;
   const sv=k=>{const re=new RegExp('/'+k+'/','i'),r=sc.find(s=>re.test(s));if(!r)return'';try{return decodeURIComponent(r.split(re)[1]||'').replace(/[<>&"'`\r\n]/g,'').slice(0,60)}catch{return''}};
-  return{ip,port,name:sv('name'),hardware:sv('hardware')}}
+  const ua=/uuid:([0-9a-f-]{36})/i.exec(tag(xml,'EndpointReference')||'');
+  const r={ip,port,name:sv('name'),hardware:sv('hardware')};if(ua)r.uuid=ua[1].toLowerCase();return r}
 
 function wsDiscover({ifaces=[],timeout=2500,dgram:dg=dgram}={}){
   return new Promise(resolve=>{

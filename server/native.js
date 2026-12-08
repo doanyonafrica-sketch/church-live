@@ -17,7 +17,7 @@ const q=s=>"'"+String(s).replace(/'/g,"''")+"'";   /* texte YAML entre apostroph
 
 /* Caméras IP (dômes) lues par MediaMTX puis données à OBS en WebRTC : seuls des noms simples et des adresses rtsp:// sont acceptés. */
 const NAME=/^[a-z0-9][a-z0-9-]{0,40}$/;
-const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.url))).map(x=>({name:String(x.name),url:String(x.url)}));
+const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.url))).map(x=>{const o={name:String(x.name),url:String(x.url)};if(/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.sub||'')))o.sub=String(x.sub);return o});
 
 /* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie, WebRTC local pour les dômes).
    level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même).
@@ -40,7 +40,7 @@ function buildConfig({pin,ports,level=0,sources,web=false,srt=true,logLevel='inf
   L.push('- user: any','  pass:',"  ips: ['127.0.0.1', '::1']",'  permissions:','  - action: read');       /* lecture (OBS) : seulement depuis ce PC */
   if(full)L.push('  - action: api');
   L.push('paths:');
-  for(const x of src){L.push('  '+x.name+':','    source: '+q(x.url));if(full)L.push('    sourceOnDemand: no','    rtspTransport: tcp')}
+  for(const x of src){L.push('  '+x.name+':','    source: '+q(x.url));if(full)L.push('    sourceOnDemand: no','    rtspTransport: tcp');if(full&&x.sub)L.push('  '+x.name+'-sub:','    source: '+q(x.sub),'    sourceOnDemand: yes','    rtspTransport: tcp')}
   L.push('  all_others:');
   return L.join('\n')+'\n';
 }

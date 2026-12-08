@@ -1,28 +1,68 @@
-/* Veille de connexion des caméras IP : repère une caméra qui était connectée puis ne répond plus, et la relance toute seule dès son retour.
-   - Toutes les quelques secondes, chaque caméra est testée par une simple ouverture de port (aucun flux vidéo, aucune charge pour la caméra).
-   - « Coupée » après `need` échecs de suite (évite de s'alarmer pour un raté isolé) ; seulement si elle avait été vue connectée avant :
-     une caméra qui n'a jamais répondu depuis le lancement n'est pas une « coupure ».
-   - Au retour : `onBack(id, ms)` est appelé (le serveur oublie les anciennes sessions, arrête les anciens flux et relit la liste des dômes) et le retour est
-     gardé dans `status()` (champ `rec`), pour que la fenêtre du PC envoie une notification. Sans dépendance. */
+/* Veille de connexion des caméras IP + boîte noire (voir blackbox.js).
+   - Au quotidien : UNE seule connexion légère par caméra à chaque passage (aucun flux vidéo, aucune charge pour la caméra).
+   - Dès le premier raté : mesures détaillées (ping, ports, adresse MAC vue, réseau du PC) à chaque passage, jusqu'au retour.
+   - « Coupée » après `need` échecs de suite, seulement si la caméra avait été vue connectée (jamais vue = pas une coupure). Un raté isolé est compté à part (`blips`), sans alerte.
+   - Identité : une adresse qui répond n'est pas forcément la caméra. Sa MAC (table ARP) est apprise puis revérifiée ; une MAC différente = un autre appareil a pris l'adresse : la caméra reste « coupée ».
+   - Adresse changée : coupée depuis `findAfter` ms, la caméra est cherchée (`find`) ; trouvée ailleurs, `onMoved` met son adresse à jour.
+   - Reprise douce : le retour n'est confirmé qu'après `calm` ms de réponses continues ; alors `onBack(id, ms, enregistrement)` relance tout (sessions, flux, dômes)
+     et le retour est gardé dans `status()` (champ `rec`) pour que la fenêtre du PC envoie une notification.
+   Sans dépendance. */
 'use strict';
-function createWatch({list,alive,onBack=()=>{},need=2,now=Date.now}){
-  const m=new Map();   /* id → {up: true | false | null (jamais vue), fails, failAt, downAt, rec} */
+const {verdict}=require('./blackbox');
+const sa=async(f,d=null)=>{try{return await f()}catch{return d}};
+function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},context=()=>null,sig=()=>'',
+  onDown=()=>{},onBack=()=>{},onMoved=()=>{},onBlip=()=>{},need=2,calm=0,findAfter=12000,findEvery=20000,keep=40,now=Date.now}){
+  const m=new Map();   /* id → {up: true | false | null (jamais vue), fails, failAt, downAt, back (1er signe de retour), rec, moved, conflict, S (mesures), pc, …} */
   let busy=null;
+  const fresh=()=>({up:null,fails:0,failAt:0,downAt:0,back:0,rec:null,moved:null,conflict:null,S:[],pc:false,sig:'',ctx:null,host:'',k:0,learn:0,lastFind:0,blips:0});
+  const sample=(s,p)=>{s.S.push({t:now()-s.failAt,ping:p.ping==null?null:!!p.ping,tcp:!!p.tcp,mac:p.mac||null});if(s.S.length>keep)s.S.splice(10,1)};
+  function confirm(c,s,idn,sg){
+    const ms=s.back-s.downAt,mac0=c.mac||null,mac1=idn&&idn.mac||null;
+    const v=verdict({ms,samples:s.S,mac0,mac1,moved:s.moved,pc:s.pc});
+    const rec={t:s.downAt,ms,id:c.id,name:c.name,host:c.host,v,moved:s.moved,pc:s.pc,mac0,mac1,n:s.S.length,
+      s:s.S.map(x=>[Math.round(x.t/1000),x.ping==null?'-':x.ping?1:0,x.tcp?1:0,x.mac||'']),ctx:s.ctx};
+    s.rec={at:now(),ms,v,moved:s.moved};
+    s.up=true;s.fails=0;s.back=0;s.S=[];s.moved=null;s.conflict=null;s.sig=sg;
+    try{onBack(c.id,ms,rec)}catch{}}
+  async function one(c){
+    const s=m.get(c.id)||fresh();m.set(c.id,s);s.k++;
+    if(s.host!==c.host){s.host=c.host;s.learn=0}
+    const sg=String(await sa(()=>sig(c),''));
+    let up=!!await sa(()=>alive(c),false),idn=null,imp=null;
+    /* Identité : à la première vue, au retour, tant qu'elle est inconnue (4 essais), puis environ une fois par minute */
+    if(up&&ident){
+      const unknown=!c.mac||!c.uuid;
+      if(s.up!==true||!!s.conflict||(unknown&&s.learn<4)||s.k%12===0){
+        const full=unknown&&s.learn<4;if(full)s.learn++;
+        idn=await sa(()=>ident(c,full));
+        if(idn&&idn.mac&&c.mac&&idn.mac!==c.mac){up=false;imp=idn.mac;s.conflict=imp}
+        else{s.conflict=null;if(idn&&(idn.mac||idn.uuid))await sa(()=>learn(c,idn))}}}
+    if(up){
+      if(s.up===false){   /* de retour : on attend `calm` ms de calme avant de tout relancer */
+        if(!s.back)s.back=now();
+        if(now()-s.back>=calm)confirm(c,s,idn,sg)}
+      else{
+        if(s.up===true&&s.fails>0){s.blips++;try{onBlip(c.id,{n:s.fails,ctx:s.ctx})}catch{}}   /* raté isolé : pas une coupure */
+        s.up=true;s.fails=0;s.S=[];s.sig=sg}
+      return}
+    s.back=0;
+    if(++s.fails===1){s.failAt=now();s.S=[];s.pc=false;s.ctx=await sa(()=>context(c),null)}
+    if(sg&&s.sig&&sg!==s.sig)s.pc=true;   /* la carte réseau du PC qui dessert la caméra a changé ou disparu */
+    if(s.up!==null){
+      if(imp)sample(s,{ping:null,tcp:true,mac:imp});
+      else if(probe){const p=await sa(()=>probe(c),null);if(p)sample(s,p)}}
+    if(s.fails>=need&&s.up===true){s.up=false;s.downAt=s.failAt;s.lastFind=0;try{onDown(c.id,{at:s.downAt,ctx:s.ctx})}catch{}}
+    if(s.up===false&&find&&now()-s.downAt>=findAfter&&now()-s.lastFind>=findEvery){
+      s.lastFind=now();const r=await sa(()=>find(c));
+      if(r&&r.host&&r.host!==c.host){s.moved={at:now(),from:c.host,to:r.host};try{onMoved(c.id,s.moved)}catch{}}}}
   async function run(){
     const cs=list();for(const id of [...m.keys()])if(!cs.some(c=>c.id===id))m.delete(id);
-    await Promise.all(cs.map(async c=>{
-      const s=m.get(c.id)||{up:null,fails:0,failAt:0,downAt:0,rec:null};m.set(c.id,s);
-      let up=false;try{up=!!await alive(c)}catch{}
-      if(up){
-        const was=s.up;s.fails=0;s.up=true;
-        if(was===false){const ms=now()-s.downAt;s.rec={at:now(),ms};try{onBack(c.id,ms)}catch{}}}
-      else{
-        if(++s.fails===1)s.failAt=now();
-        if(s.fails>=need&&s.up===true){s.up=false;s.downAt=s.failAt}}}))}
+    await Promise.all(cs.map(c=>one(c).catch(()=>{})))}
   /* Un seul passage à la fois : si le précédent dure encore (caméra très lente), on le réutilise */
   const tick=()=>busy||(busy=run().finally(()=>{busy=null}));
   const status=()=>list().map(c=>{const s=m.get(c.id)||{};
-    return{id:c.id,name:c.name,state:s.up===true?'up':s.up===false?'down':'unknown',downAt:s.up===false?s.downAt:0,rec:s.rec||null,now:now()}});
+    return{id:c.id,name:c.name,state:s.up===true?'up':s.up===false?'down':'unknown',downAt:s.up===false?s.downAt:0,rec:s.rec||null,
+      conflict:s.up===false?s.conflict||null:null,back:s.up===false?s.back||0:0,blips:s.blips||0,now:now()}});
   return{tick,status};
 }
 module.exports={createWatch};
