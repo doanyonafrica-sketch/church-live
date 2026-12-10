@@ -266,6 +266,8 @@ function createServer(opts={}){
     try{opts.onFlash&&opts.onFlash()}catch{}
     r.json({ok:true})});
   const autoStep=opts.autoStepMs||2000,autoN=opts.autoN||30;   /* contrôle automatique à la connexion : une mesure toutes les 2 s pendant 1 minute */
+  /* « Qui es-tu ? » : réponse minimale, lisible depuis une autre adresse (CORS) : le téléphone s'en sert pour vérifier qu'une adresse connue est bien celle de ce PC */
+  app.get('/hello',(q,r)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});r.json({app:'tpr-live',name:os.hostname().replace(/[^\w .-]/g,'').slice(0,40)||'PC'})});
   app.get('/info',(q,r)=>{
     /* Un appareil du réseau ne voit que ce qu'il faut pour retrouver le PC (la recherche automatique du téléphone) */
     if(!isLocalAddr(q.socket.remoteAddress)||!hostOk(q.headers.host)||!originOk(q.headers.origin,q.headers.host,true))return r.json({app:'tpr-live',name:os.hostname().replace(/[^\w .-]/g,'').slice(0,40)||'PC',pin:!!PIN});
@@ -279,6 +281,14 @@ function createServer(opts={}){
         wifi:x.stats?{band:typeof x.stats.freq==='number'&&x.stats.freq>0?(x.stats.freq<3000?'2,4':'5'):null,ssid:x.stats.ssid||null,link:x.stats.link==null?null:x.stats.link,trouble:!!x.w24,guess:!!x.w24guess,since:x.w24at||null,noticed:x.noticeAt||null}:null,
         test:x.test?{running:!x.test.result,elapsed:Math.min(Date.now()-x.test.t0,x.test.dur),dur:x.test.dur,drops:x.test.drops,result:x.test.result}:null,auto:x.auto?{running:!x.auto.result,elapsed:Math.min(x.auto.samples.length*autoStep,autoStep*autoN),dur:autoStep*autoN,drops:x.auto.drops,done:x.auto.done||null,result:x.auto.result}:null}))});});
   const send=(w,m)=>live(w)&&w.send(JSON.stringify(m));
+  /* Adresses du PC annoncées aux téléphones (réseau local : pas aux téléphones venus d'Internet ; tunnel : adresse actuelle) */
+  const addrsFor=w=>{const lan=[];let port=0;try{port=srv.address().port}catch{}
+    if(!(w&&w._hub)&&port)for(const l of Object.values(os.networkInterfaces()))for(const i of l||[])if(i.family==='IPv4'&&!i.internal&&!/^169\.254\./.test(i.address))lan.push(i.address+':'+port);
+    const t=TUN.status();
+    return{type:'addrs',pc:os.hostname().replace(/[^\w .-]/g,'').slice(0,40)||'PC',lan:lan.slice(0,6),tun:t.state==='up'?t.host:''}};
+  /* Le tunnel gratuit change d'adresse à chaque redémarrage : les téléphones encore reliés (Wi-Fi) reçoivent la nouvelle tout de suite */
+  let lastTun='';const tunT=setInterval(()=>{const t=TUN.status(),h=t.state==='up'?t.host:'';if(h===lastTun)return;lastTun=h;if(!h)return;
+    for(const x of rooms.values())if(live(x.publisher))send(x.publisher,addrsFor(x.publisher))},opts.tunWatchMs||3000);tunT.unref();
   /* Réglages envoyés par la fenêtre du PC à un téléphone. Réservé au PC lui-même (même protection que les caméras IP). */
   app.post('/api/phone/:room/set',express.json({limit:'2kb'}),(q,r)=>{
     if(!localRequestOk(q))return r.status(403).json({ok:false,error:'Réservé au PC qui exécute TPR Live.'});
@@ -386,7 +396,12 @@ function createServer(opts={}){
     const st=x.stats;if(!st||Date.now()-st.t>5000)continue;
     A.samples.push({t:Date.now(),fps:st.fps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,freq:st.freq,link:st.link,rssi:st.rssi});
     if(A.samples.length>=autoN)finishAuto(k,x)}},autoStep);autoT.unref();
-  const snapT=setInterval(()=>{for(const [k,x] of rooms){const pub=live(x.publisher),view=live(x.viewer);
+  /* Caméras PTZ : comme les téléphones, une ligne toutes les 10 s par caméra tant qu'elle sert (page dôme ouverte dans OBS, commande récente ou téléphone relié) */
+  const camSnap=()=>{if(!J||!cams)return;
+    const phones=[...rooms.values()].some(x=>live(x.publisher)||live(x.viewer)),web=!!NAT&&domeOn,by=new Map((web?NAT.status().paths:[]).map(p=>[p.name,p]));
+    for(const c of cams.status()){const t=tally.get(c.id),page=!!t&&Date.now()-t.ts<=6000,p=by.get('dome-'+c.id);
+      if(phones||page||c.act)jlog('cam-snap',{cam:c.name,id:c.id,etat:c.state,image:web?!!(p&&p.ready):undefined,page,antenne:page&&t.live===true})}};
+  const snapT=setInterval(()=>{camSnap();for(const [k,x] of rooms){const pub=live(x.publisher),view=live(x.viewer);
     /* Mesures plus vieilles que 15 s (téléphone figé ou en arrière-plan) : on ne les répète plus comme si elles étaient récentes (journal du 29/11 : 17 min de chiffres identiques),
        la ligne est marquée « stale ». */
     const fresh=o=>!!(o&&Date.now()-o.t<=15000),st=fresh(x.stats)?x.stats:{},vs=fresh(x.vstats)?x.vstats:{},row={room:k,pub,view,onair:view&&!!x.onair,stale:(pub&&x.stats&&!fresh(x.stats))||undefined,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz,avail:st.avail,tgt:st.tgt,qp:st.qp};
@@ -398,7 +413,7 @@ function createServer(opts={}){
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
   const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();let stopped=false;   /* l'application Windows appelle l'arrêt 4 fois (avant de quitter, à la fermeture, à la sortie…) et Node émet « close » à chaque appel : journal du 09/12, 4 lignes « server-stop » à la même milliseconde */
-  srv.on('close',()=>{if(stopped)return;stopped=true;HUB.stop();stopOwn();if(NAT)NAT.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  srv.on('close',()=>{if(stopped)return;stopped=true;HUB.stop();stopOwn();if(NAT)NAT.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(tunT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
@@ -442,7 +457,8 @@ function createServer(opts={}){
         if(role==='publisher'&&!(r.test&&!r.test.result)&&(how==='new'||!r.auto||r.auto.id!==cid.slice(0,6)))r.auto={t0:Date.now(),samples:[],drops:0,result:null,done:null,id:cid.slice(0,6),ip};
         if(role==='viewer'){r.iceSig=null;r.active=m.active===true;r.onair=m.onair===true;send(r.publisher,{type:'viewer-joined',keep:r.active});send(r.publisher,{type:'onair',value:r.onair})}
         else{if(ws._hub&&HUB.ice.length)send(ws,{type:'ice',iceServers:HUB.ice});   /* serveurs STUN/TURN pour la vidéo, avant toute négociation */
-          if(r.viewer)send(ws,{type:'viewer-joined',keep:!!r.active});send(ws,{type:'onair',value:live(r.viewer)&&!!r.onair})}  /* le téléphone connaît tout de suite son statut */
+          if(r.viewer)send(ws,{type:'viewer-joined',keep:!!r.active});send(ws,{type:'onair',value:live(r.viewer)&&!!r.onair});   /* le téléphone connaît tout de suite son statut */
+          send(ws,addrsFor(ws))}   /* et les adresses du PC, pour le retrouver s'il en change */
         return;
       }
       /* Battement de coeur applicatif : le client sait ainsi que la liaison vit (un Wi-Fi coupé sans fermeture propre ne se voit pas autrement) */

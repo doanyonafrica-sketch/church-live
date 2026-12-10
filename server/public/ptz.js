@@ -99,18 +99,31 @@ if($('cm-cp-b')){$('cm-cp-b').onclick=coupures;$('cm-cp-x').onclick=()=>{$('cm-c
   $('cm-cp-c').onclick=()=>{const b=$('cm-cp-c');navigator.clipboard.writeText(cpText).then(()=>{b.textContent='Copié ✔'}).catch(()=>{b.textContent='Copie impossible'});setTimeout(()=>{b.textContent='Copier le rapport'},2500)}}
 
 
+/* ── Adresses fixes : tableau « appareil → adresse → MAC » à recopier dans la box (réservation d'adresse) ── */
+let fxText='';
+async function fixes(){
+  const box=$('cm-fx'),l=$('cm-fx-l');box.hidden=false;l.textContent='Lecture…';
+  try{const d=await api('GET',A+'/adresses');fxText=d.text||'';l.textContent=fxText}catch(e){l.textContent=e.message}}
+if($('cm-fx-b')){$('cm-fx-b').onclick=fixes;$('cm-fx-x').onclick=()=>{$('cm-fx').hidden=true};
+  $('cm-fx-c').onclick=()=>{const b=$('cm-fx-c');navigator.clipboard.writeText(fxText).then(()=>{b.textContent='Copié ✔'}).catch(()=>{b.textContent='Copie impossible'});setTimeout(()=>{b.textContent='Copier le tableau'},2500)}}
+
 /* ── Veille de connexion : caméra coupée → reconnexion automatique (serveur : camwatch.js) → image relancée et notification au retour ── */
 const LINK={};
 const fmtD=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'')};
 async function linkPoll(){
   let l;try{l=await api('GET',A+'/status')}catch{return}
   for(const x of l){
-    const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
+    const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0,addr:x.addr?x.addr.at:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
+    /* adresse changée et reprise toute seule : une notification, avec le conseil de la réserver dans la box */
+    if(x.addr&&x.addr.at>(o.addr||0)){o.addr=x.addr.at;
+      if(typeof notify==='function')notify('TPR Live : '+x.name+' a changé d\'adresse','Nouvelle adresse reprise automatiquement ('+x.addr.from+' → '+x.addr.to+'). Pour que cela n\'arrive plus : « Adresses fixes » sous l\'image.','camaddr'+x.id)}
     if(x.rec&&x.rec.at>o.rec){o.rec=x.rec.at;
       if(typeof notify==='function')notify('TPR Live : '+x.name+' est de nouveau connectée','Elle était coupée depuis '+fmtD(x.rec.ms)+(x.rec.v?' ('+x.rec.v.short+')':'')+'. L\'image est relancée automatiquement.','camrec'+x.id);
       if(tab==='cam'&&cur&&cur.id===x.id){retryN=0;stopImg();start();loadInfo()}}
+    else if(x.state==='unknown'&&x.absent&&tab==='cam'&&cur&&cur.id===x.id){   /* jamais vue depuis le lancement : adresse changée pendant que TPR Live était fermé ? */
+      badge('Introuvable','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='La caméra ne répond pas à son adresse'+(x.searching?' : recherche de sa nouvelle adresse sur le réseau…':' : TPR Live la cherche sur le réseau (elle a peut-être changé d\'adresse). Vérifiez aussi qu\'elle est allumée et branchée.')}
     else if(x.state==='down'&&tab==='cam'&&cur&&cur.id===x.id){
-      badge('Déconnectée','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='Caméra déconnectée depuis '+fmtD(x.now-x.downAt)+' : reconnexion automatique…'+(x.conflict?' Un autre appareil (MAC '+x.conflict+') répond à l\'adresse de la caméra.':x.back?' Elle répond de nouveau : vérification de sa stabilité…':'')}}}
+      badge('Déconnectée','bad');const m=$('cm-msg');m.hidden=false;m.className='msg err';m.textContent='Caméra déconnectée depuis '+fmtD(x.now-x.downAt)+' : reconnexion automatique…'+(x.searching?' Recherche d\'une nouvelle adresse…':'')+(x.conflict?' Un autre appareil (MAC '+x.conflict+') répond à l\'adresse de la caméra.':x.back?' Elle répond de nouveau : vérification de sa stabilité…':'')}}}
 if(!DOCK){setInterval(linkPoll,5000);linkPoll()}   /* fenêtre principale seulement : une seule notification */
 
 /* ── Informations, adresse OBS ── */

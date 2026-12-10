@@ -88,6 +88,14 @@ function create(opts={}){
     return 'Le serveur vidéo s\'est arrêté au démarrage'+(last?' : '+last:'.');
   }
 
+  /* Image des dômes vers OBS : chaque perte et chaque retour sont notés, avec la dernière erreur de MediaMTX (sans adresse ni mot de passe) */
+  let flux=new Set();
+  const lastErr=k=>(lines.filter(x=>x.includes('[path '+k+']')&&/ (ERR|WAR) /.test(x)).pop()||'').replace(/^.*?\[path [^\]]+\] */,'').replace(/\w+:\/\/\S+/g,'(adresse)').replace(/\b\d{1,3}(\.\d{1,3}){3}(:\d+)?/g,'(adresse)').slice(0,160);
+  function noteFlux(list,cause){
+    const up=new Set(list.filter(p=>p.ready&&/^dome-[a-f0-9]+$/.test(p.name)).map(p=>p.name));
+    for(const k of flux)if(!up.has(k))log('dome-flux',{path:k,ready:false,why:cause||lastErr(k)||'la caméra n\'envoie plus d\'image'});
+    for(const k of up)if(!flux.has(k))log('dome-flux',{path:k,ready:true});
+    flux=up}
   function poll(my){
     if(level!==0)return;
     const tick=()=>{
@@ -96,7 +104,7 @@ function create(opts={}){
       const next=ok=>{if(done)return;done=true;if(!ok)paths=[];if(my===gen&&st==='running')tPoll=setTimeout(tick,pollMs),tPoll.unref&&tPoll.unref()};
       const rq=http.get({host:'127.0.0.1',port:ports.api,path:'/v3/paths/list',timeout:1500},res=>{
         let b='';res.on('data',d=>{b+=d;if(b.length>1e6)res.destroy()});
-        res.on('end',()=>{try{const j=JSON.parse(b);paths=(Array.isArray(j.items)?j.items:[]).map(x=>({name:String(x&&x.name),ready:!!(x&&x.ready),readers:Array.isArray(x&&x.readers)?x.readers.length:0}));next(true)}catch{next(false)}});
+        res.on('end',()=>{try{const j=JSON.parse(b);paths=(Array.isArray(j.items)?j.items:[]).map(x=>({name:String(x&&x.name),ready:!!(x&&x.ready),readers:Array.isArray(x&&x.readers)?x.readers.length:0}));if(my===gen&&!stopping&&st==='running')noteFlux(paths);next(true)}catch{next(false)}});
         res.on('error',()=>next(false))});
       rq.on('error',()=>next(false));rq.on('timeout',()=>rq.destroy());
     };
@@ -136,6 +144,7 @@ function create(opts={}){
       if(my!==gen)return;
       child=null;clearT();
       if(stopping){st='off';return}
+      noteFlux([],'le serveur vidéo s\'est arrêté tout seul');
       const ran=Date.now()-startedAt;
       log('native-exit',{ran,level:lv,last:lines.slice(-2).join(' | ').slice(0,300)});
       if(ran<quickMs){
@@ -159,7 +168,7 @@ function create(opts={}){
     return stop().then(()=>{crashes=0;curSig=sig;launch(o,0)});
   };
   const stop=()=>new Promise(res=>{
-    clearT();
+    clearT();noteFlux([],'serveur vidéo redémarré ou arrêté par TPR Live');
     const c=child;
     if(!c){if(st!=='off'){st='off';err=''}return res()}
     stopping=true;

@@ -304,6 +304,34 @@ function summarizeSession(ev,L){
         +(fr.length?' en '+(fr.filter(x=>x<3000).length/fr.length>=0.5?'2,4':'5')+' GHz':'')+' | alerte '+Math.round(a.filter(s=>s.level==='bad').length/a.length*100)+' % | batterie '+N(bt[0])+' → '+N(bt[bt.length-1])+' %'+model+(ch?' | adresse IP changée '+ch+' fois':'')+(()=>{const c={};for(const s of a)if(s.ssid)c[s.ssid]=(c[s.ssid]||0)+1;const t=Object.entries(c).sort((x,y)=>y[1]-x[1])[0];return t?' | réseau « '+t[0]+' »':''})()+(a.length>=21?' | verdict : '+evaluateDevice(a,{}).title:''))}}
   return Object.keys(rooms);
 }
+/* Caméras PTZ : leur histoire dans la session (connexion, coupures, reprises, causes, image vers OBS, antenne). Ces lignes n'ont pas de « room » : sans cette partie, le rapport les ignorait. */
+function cameraReport(ev,L,names){
+  const C=new Map(),get=id=>{let c=C.get(id);if(!c)C.set(id,c={h:[],snaps:[],cuts:0,air:0,seen:false});return c};
+  for(const e of ev){
+    if(!/^(cam-|dome-flux$|tally$)/.test(e.ev))continue;
+    const id=e.ev==='tally'?e.cam:e.ev==='dome-flux'?String(e.path).slice(5):e.id||[...names].find(x=>x[1]===e.cam)?.[0]||e.cam;
+    const c=get(id),add=(t,x)=>c.h.push([t,x]);if(e.ev.startsWith('cam-'))c.name=e.cam;
+    if(e.ev==='cam-up'){c.seen=true;add(e.t,'connectée')}
+    else if(e.ev==='cam-absente')add(e.t,'INJOIGNABLE depuis le lancement de TPR Live : '+e.why);
+    else if(e.ev==='cam-down'){c.cuts++;add(e.since||e.t,'DÉCONNECTÉE'+(e.why?' : '+e.why:''))}
+    else if(e.ev==='cam-coupure')add(e.since?e.since+e.ms:e.t,'RECONNECTÉE après '+fmtDur(e.ms/1000)+' ; cause probable : '+(e.why||e.cause||'inconnue'));
+    else if(e.ev==='cam-blip')add(e.t,'raté bref, sans coupure');
+    else if(e.ev==='cam-adresse')add(e.t,'adresse changée : '+e.de+' → '+e.vers);
+    else if(e.ev==='cam-video')add(e.t,e.erreur?'adresse vidéo indisponible : '+e.erreur:'adresse vidéo de nouveau disponible');
+    else if(e.ev==='cam-erreur')add(e.t,'commande « '+e.action+' » en échec : '+e.erreur);
+    else if(e.ev==='dome-flux')add(e.t,e.ready?'image reçue par le PC pour OBS':'image PERDUE pour OBS : '+e.why);
+    else if(e.ev==='tally'){if(e.live===true)c.air=c.air||e.t;else if(c.air){add(c.air,'à l\'antenne jusqu\'à '+clock(e.t));c.air=0}}
+    else if(e.ev==='cam-snap')c.snaps.push(e)}
+  L.push('','--- Caméras PTZ ---');
+  if(!C.size){L.push('   Aucune information dans ce journal : on ne peut pas dire si une caméra PTZ était connectée ni si elle a été coupée.');return}
+  for(const [id,c] of C){
+    L.push('   '+(c.name||names.get(id)||'dôme '+id));
+    if(c.air)c.h.push([c.air,'à l\'antenne (fin non notée)']);
+    for(const [t,x] of c.h.sort((a,b)=>a[0]-b[0]))L.push('      '+clock(t)+'  '+x);
+    const s=c.snaps;
+    if(s.length)L.push('      Relevés toutes les 10 s de '+clock(s[0].t)+' à '+clock(s[s.length-1].t)+' : connectée '+s.filter(x=>x.etat==='up').length+' sur '+s.length+' ; coupures notées : '+c.cuts+'.');
+    else if(!c.seen&&!c.cuts)L.push('      Heure de connexion NON notée : on ne sait pas de quand à quand elle a été connectée, ni si elle a été coupée.')}
+}
 /* Résumé lisible, découpé par session (une session = une période d'activité, séparée de la suivante par plus de 15 minutes de silence) */
 function summarize(ev){
   if(!ev.length)return{text:'Aucun événement enregistré pour la période demandée.',rooms:[],sessions:0};
@@ -311,10 +339,11 @@ function summarize(ev){
   L.push('JOURNAL TPR LIVE — '+ev.length+' événements, '+S.length+' session(s) du '+dm(ev[0].t)+' au '+dm(ev[ev.length-1].t));
   L.push('Sessions :');
   S.forEach((x,i)=>L.push('   '+(i+1)+') '+longDate(x.start)+', '+clock(x.start)+' → '+(longDate(x.end)!==longDate(x.start)?dm(x.end):clock(x.end))+' ('+fmtDur((x.end-x.start)/1000)+')'));
-  const all=new Set();
+  const all=new Set(),names=new Map(ev.filter(e=>e.id&&e.cam&&String(e.ev).startsWith('cam-')).map(e=>[e.id,e.cam]));
   S.forEach((x,i)=>{
     L.push('','==================== SESSION '+(i+1)+' — '+longDate(x.start)+', '+clock(x.start)+' → '+(longDate(x.end)!==longDate(x.start)?dm(x.end):clock(x.end))+' ====================');
-    for(const k of summarizeSession(x.ev,L))all.add(k)});
+    for(const k of summarizeSession(x.ev,L))all.add(k);
+    cameraReport(x.ev,L,names)});
   /* Preuve par comparaison : le même téléphone testé sur le 2,4 GHz puis sur le 5 GHz */
   const TR=ev.filter(e=>e.ev==='test-result'&&e.id),byTel={};for(const e of TR)(byTel[e.id]=byTel[e.id]||[]).push(e);
   const rank={apte:3,conditions:2,non:1,insuffisant:0};

@@ -4,6 +4,8 @@
    - « Coupée » après `need` échecs de suite, seulement si la caméra avait été vue connectée (jamais vue = pas une coupure). Un raté isolé est compté à part (`blips`), sans alerte.
    - Identité : une adresse qui répond n'est pas forcément la caméra. Sa MAC (table ARP) est apprise puis revérifiée ; une MAC différente = un autre appareil a pris l'adresse : la caméra reste « coupée ».
    - Adresse changée : coupée depuis `findAfter` ms, la caméra est cherchée (`find`) ; trouvée ailleurs, `onMoved` met son adresse à jour.
+     Même chose pour une caméra qui n'a JAMAIS répondu depuis le lancement (adresse changée pendant que TPR Live était fermé, PC redémarré…) : elle reste « inconnue »
+     (ce n'est pas une coupure) mais est cherchée aussi, moins souvent (`absentEvery`), tant que son identité (MAC ou identifiant ONVIF) est connue.
    - Reprise douce : le retour n'est confirmé qu'après `calm` ms de réponses continues ; alors `onBack(id, ms, enregistrement)` relance tout (sessions, flux, dômes)
      et le retour est gardé dans `status()` (champ `rec`) pour que la fenêtre du PC envoie une notification.
    Sans dépendance. */
@@ -11,7 +13,7 @@
 const {verdict}=require('./blackbox');
 const sa=async(f,d=null)=>{try{return await f()}catch{return d}};
 function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},context=()=>null,sig=()=>'',
-  onDown=()=>{},onBack=()=>{},onMoved=()=>{},onBlip=()=>{},need=2,calm=0,findAfter=12000,findEvery=20000,keep=40,now=Date.now}){
+  onDown=()=>{},onBack=()=>{},onMoved=()=>{},onBlip=()=>{},onUp=()=>{},onAbsent=()=>{},need=2,calm=0,findAfter=12000,findEvery=20000,absentEvery=60000,keep=40,now=Date.now}){
   const m=new Map();   /* id → {up: true | false | null (jamais vue), fails, failAt, downAt, back (1er signe de retour), rec, moved, conflict, S (mesures), pc, …} */
   let busy=null;
   const fresh=()=>({up:null,fails:0,failAt:0,downAt:0,back:0,rec:null,moved:null,conflict:null,S:[],pc:false,sig:'',ctx:null,host:'',k:0,learn:0,lastFind:0,blips:0});
@@ -24,6 +26,9 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
     s.rec={at:now(),ms,v,moved:s.moved};
     s.up=true;s.fails=0;s.back=0;s.S=[];s.moved=null;s.conflict=null;s.sig=sg;
     try{onBack(c.id,ms,rec)}catch{}}
+  /* Cause visible dès la coupure (le verdict complet n'arrive qu'au retour, qui peut ne jamais venir) */
+  const hint=s=>{if(s.conflict)return'un autre appareil répond à son adresse';if(s.pc)return'le PC a perdu son réseau';const p=s.S.filter(x=>x.ping!=null);
+    return!p.length?'ne répond plus':p.some(x=>x.ping)?'répond au ping mais plus ses services (caméra figée, saturée ou en redémarrage)':'ne répond plus du tout, même au ping (alimentation, câble, switch ou Wi-Fi)'};
   async function one(c){
     const s=m.get(c.id)||fresh();m.set(c.id,s);s.k++;
     if(s.host!==c.host){s.host=c.host;s.learn=0}
@@ -43,6 +48,7 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
         if(now()-s.back>=calm)confirm(c,s,idn,sg)}
       else{
         if(s.up===true&&s.fails>0){s.blips++;try{onBlip(c.id,{n:s.fails,ctx:s.ctx})}catch{}}   /* raté isolé : pas une coupure */
+        if(s.up===null){const mv=s.moved;s.moved=null;try{onUp(c.id,{moved:mv})}catch{}}
         s.up=true;s.fails=0;s.S=[];s.sig=sg}
       return}
     s.back=0;
@@ -51,9 +57,12 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
     if(s.up!==null){
       if(imp)sample(s,{ping:null,tcp:true,mac:imp});
       else if(probe){const p=await sa(()=>probe(c),null);if(p)sample(s,p)}}
-    if(s.fails>=need&&s.up===true){s.up=false;s.downAt=s.failAt;s.lastFind=0;try{onDown(c.id,{at:s.downAt,ctx:s.ctx})}catch{}}
-    if(s.up===false&&find&&now()-s.downAt>=findAfter&&now()-s.lastFind>=findEvery){
-      s.lastFind=now();const r=await sa(()=>find(c));
+    if(s.fails>=need&&s.up===true){s.up=false;s.downAt=s.failAt;s.lastFind=0;try{onDown(c.id,{at:s.downAt,ctx:s.ctx,why:hint(s)})}catch{}}
+    else if(s.fails===need&&s.up===null)try{onAbsent(c.id,{why:imp?'un autre appareil répond à son adresse':'aucune réponse'})}catch{}
+    /* Recherche d'une nouvelle adresse : caméra coupée (toutes les `findEvery`) ou jamais vue depuis le lancement (toutes les `absentEvery`) */
+    const lost=s.up===false?s.downAt:(s.up===null&&s.fails>=need?s.failAt:0);
+    if(lost&&find&&now()-lost>=findAfter&&now()-s.lastFind>=(s.up===false?findEvery:absentEvery)){
+      s.lastFind=now();s.searching=true;const r=await sa(()=>find(c));s.searching=false;
       if(r&&r.host&&r.host!==c.host){s.moved={at:now(),from:c.host,to:r.host};try{onMoved(c.id,s.moved)}catch{}}}}
   async function run(){
     const cs=list();for(const id of [...m.keys()])if(!cs.some(c=>c.id===id))m.delete(id);
@@ -62,6 +71,7 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
   const tick=()=>busy||(busy=run().finally(()=>{busy=null}));
   const status=()=>list().map(c=>{const s=m.get(c.id)||{};
     return{id:c.id,name:c.name,state:s.up===true?'up':s.up===false?'down':'unknown',downAt:s.up===false?s.downAt:0,rec:s.rec||null,
+      absent:s.up===null&&s.fails>=need,searching:!!s.searching,moved:s.up===true?null:s.moved||null,
       conflict:s.up===false?s.conflict||null:null,back:s.up===false?s.back||0:0,blips:s.blips||0,now:now()}});
   return{tick,status};
 }

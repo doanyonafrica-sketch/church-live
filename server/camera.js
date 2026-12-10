@@ -240,7 +240,11 @@ function mount(app,express,opts={}){
     const k=c.host+c.port+c.user+c.pass;let o=opening.get(c.id);   /* une seule ouverture ONVIF à la fois par caméra : les appels simultanés (retour de la caméra) partagent la première */
     if(!o||o.k!==k){const e={k,p:open(c).then(v=>{sessions.set(c.id,{key:k,t:Date.now(),v});return v}).finally(()=>{if(opening.get(c.id)===e)opening.delete(c.id)})};opening.set(c.id,e);o=e}
     return o.p};
-  const wrap=h=>async(q,r)=>{try{await h(q,r)}catch(e){const c=q.params&&q.params.id;if(c)sessions.delete(c);bad(r,e.auth?401:502,e.message||'Erreur')}};
+  const wrap=h=>async(q,r)=>{try{await h(q,r)}catch(e){const c=q.params&&q.params.id;if(c){sessions.delete(c);failed(c,q,e)}bad(r,e.auth?401:502,e.message||'Erreur')}};
+  const failAt=new Map(),videoErr=new Map(),clean=v=>String(v||'').replace(/\w+:\/\/\S+/g,'(adresse)').slice(0,160);
+  /* Commande refusée ou sans réponse : notée avec sa cause (la même au plus toutes les 30 s) */
+  const failed=(id,q,e)=>{const x=db.get(id);if(!x)return;const action=String(q.body&&q.body.action||String(q.path||'').split('/').pop()).slice(0,20),erreur=clean(e.message||'Erreur'),k=id+action+erreur;
+    if(Date.now()-(failAt.get(k)||0)<30000)return;failAt.set(k,Date.now());log('cam-erreur',{cam:x.name,id,action,erreur})};
   /* Où est la vidéo ? 1) l'adresse saisie à la main  2) ONVIF  3) recherche automatique parmi les adresses RTSP des marques courantes (rtspfind.js),
      pour les caméras sans ONVIF : l'image marche sans connaître la marque. La recherche est gardée 10 min (un échec : 30 s) : le WebRTC relit la liste toutes les 10 s.
      Renvoie aussi la session ONVIF (null si la caméra n'en a pas) : elle donne l'encodage, la rotation PTZ et le réglage de l'image. */
@@ -305,7 +309,7 @@ function mount(app,express,opts={}){
     ok(r,{found:(d.found||[]).map(c=>({...c,known:db.list().some(x=>x.host===c.ip)})),ifaces:d.ifaces||[],ms:d.ms||0})}));
   /* Veille de connexion (voir camwatch.js) : une caméra vue connectée puis muette est relancée toute seule à son retour (sessions, flux et dômes WebRTC repartent de zéro),
      et la fenêtre du PC envoie une notification (GET /api/cameras/status). Test d'ouverture de port toutes les 5 s, sans flux vidéo. */
-  const bb=createBlackbox({dir:dataDir}),lastAct=new Map(),lastOk=new Map(),noLocal=new Map(),opening=new Map();
+  const bb=createBlackbox({dir:dataDir}),lastAct=new Map(),lastOk=new Map(),noLocal=new Map(),opening=new Map(),lastMoved=new Map();   /* lastMoved : dernière adresse reprise toute seule, pour la notification et le conseil « adresse fixe » */
   const log=(k,o)=>{try{opts.log&&opts.log(k,o)}catch{}};
   const wsd=opts.wsd||(()=>DSC.wsDiscover({ifaces:DSC.lanInterfaces(),timeout:1800}));
   /* Flux local de MediaMTX (un seul lecteur sur la caméra) : l'aperçu et les vignettes le préfèrent à la caméra ; pause de 60 s si MediaMTX n'a pas donné d'image */
@@ -322,21 +326,44 @@ function mount(app,express,opts={}){
     if(full&&!c.uuid){try{const d=((await wsd())||[]).find(x=>x.ip===c.host);uuid=d&&d.uuid||null}catch{}}
     return{mac,uuid}};
   /* Adresse changée : la caméra est cherchée par son identifiant ONVIF, sinon par sa MAC parmi les appareils qui répondent à la découverte */
+  /* Balayage du réseau du PC + lecture de la table ARP : un seul à la fois, partagé entre les caméras perdues en même temps (résultat gardé 15 s) */
+  let sweepP=null,sweepAt=0;
+  const sweep=()=>{if(sweepP&&Date.now()-sweepAt<15000)return sweepP;sweepAt=Date.now();
+    sweepP=Promise.resolve().then(()=>(opts.sweep||NI.sweepArp)()).catch(()=>new Map());return sweepP};
   const find=async c=>{if(!c.uuid&&!c.mac)return null;const l=(await wsd())||[];
     for(const d of l)if(c.uuid&&d.uuid===c.uuid&&d.ip!==c.host&&isLan(d.ip))return{host:d.ip};
     if(c.mac)for(const d of l){if(d.ip===c.host||!isLan(d.ip))continue;const m=await NI.arpMac(d.ip);if(m&&m===c.mac)return{host:d.ip}}
+    /* Secours (caméra sans ONVIF, ou qui ne répond pas à la découverte) : toute adresse du réseau qui porte la MAC de la caméra ET dont un port de la caméra répond */
+    if(c.mac){const t=await sweep();
+      for(const ip of (t&&t.get&&t.get(c.mac))||[]){if(ip===c.host||!isLan(ip))continue;if(await aliveOne({...c,host:ip}))return{host:ip}}}
     return null};
   const learn=(c,o)=>{let ch=false;if(o.mac&&!c.mac){c.mac=o.mac;ch=true}if(o.uuid&&!c.uuid){c.uuid=o.uuid;ch=true}if(ch)db.save()};
   const context=c=>{const a=lastAct.get(c.id);return{ptz:a?a.a:null,ptzAgo:a?Math.round((Date.now()-a.t)/1000):null,apercu:streams.m.has(c.id),mtx:!!localOk(c.id)}};
-  const watch=createWatch({list:()=>db.list(),alive:aliveOne,probe,ident,find,learn,context,sig:c=>NI.linkSig(c.host),calm:opts.calm===undefined?15000:opts.calm,
-    onDown:(id,i)=>{const c=db.get(id);log('cam-down',{cam:c&&c.name,host:c&&c.host,ctx:i.ctx})},
-    onBlip:(id,i)=>{const c=db.get(id);log('cam-blip',{cam:c&&c.name,n:i.n,ctx:i.ctx})},
+  const watch=createWatch({list:()=>db.list(),alive:aliveOne,probe,ident,find,learn,context,sig:c=>NI.linkSig(c.host),findAfter:opts.findAfter,findEvery:opts.findEvery,absentEvery:opts.absentEvery,calm:opts.calm===undefined?15000:opts.calm,
+    onUp:(id,i)=>{const c=db.get(id);log('cam-up',{cam:c&&c.name,id,host:c&&c.host,retrouvee:!!(i&&i.moved)})},
+    onAbsent:(id,i)=>{const c=db.get(id);log('cam-absente',{cam:c&&c.name,id,host:c&&c.host,why:i.why})},
+    onDown:(id,i)=>{const c=db.get(id);log('cam-down',{cam:c&&c.name,id,host:c&&c.host,since:i.at,why:i.why,ctx:i.ctx})},
+    onBlip:(id,i)=>{const c=db.get(id);log('cam-blip',{cam:c&&c.name,id,n:i.n,ctx:i.ctx})},
     onMoved:(id,mv)=>{const c=db.get(id);if(!c||!isLan(mv.to))return;
-      if(c.rtsp)c.rtsp=c.rtsp.split(mv.from).join(mv.to);c.host=mv.to;db.save();sessions.delete(id);autos.delete(id);lastOk.delete(id);streams.kill(id);changed();log('cam-adresse',{cam:c.name,de:mv.from,vers:mv.to})},
-    onBack:(id,ms,rec)=>{sessions.delete(id);autos.delete(id);streams.kill(id);bb.add(rec);if(pendStop.has(id)){const c=db.get(id);if(c)sess(c).then(s=>sendStop(c,s)).catch(()=>{})}log('cam-coupure',{cam:rec.name,ms,cause:rec.v&&rec.v.code,pc:rec.pc,n:rec.n,ctx:rec.ctx});changed()}});
+      lastMoved.set(id,{at:Date.now(),from:mv.from,to:mv.to});
+      if(c.rtsp)c.rtsp=c.rtsp.split(mv.from).join(mv.to);c.host=mv.to;db.save();sessions.delete(id);autos.delete(id);lastOk.delete(id);streams.kill(id);changed();log('cam-adresse',{cam:c.name,id,de:mv.from,vers:mv.to})},
+    onBack:(id,ms,rec)=>{sessions.delete(id);autos.delete(id);streams.kill(id);bb.add(rec);if(pendStop.has(id)){const c=db.get(id);if(c)sess(c).then(s=>sendStop(c,s)).catch(()=>{})}log('cam-coupure',{cam:rec.name,id,since:rec.t,ms,cause:rec.v&&rec.v.code,why:rec.v&&rec.v.short,pc:rec.pc,n:rec.n,ctx:rec.ctx});changed()}});
   const watchMs=opts.watchMs===undefined?5000:opts.watchMs,watchT=watchMs>0?setInterval(()=>watch.tick().catch(()=>{}),watchMs):null;
   if(watchT&&watchT.unref)watchT.unref();
-  app.get(A+'/status',(q,r)=>r.json(watch.status()));
+  app.get(A+'/status',(q,r)=>r.json(watch.status().map(x=>({...x,addr:lastMoved.get(x.id)||null}))));
+  /* Adresses fixes : TPR Live ne peut pas changer la box, mais il donne le tableau à y recopier (réservation d'adresse, « bail DHCP statique ») :
+     pour chaque caméra son adresse actuelle et sa MAC, pour le PC ses cartes réseau. Une adresse réservée ne change plus jamais. */
+  app.get(A+'/adresses',guard,(q,r)=>{
+    const st=new Map(watch.status().map(x=>[x.id,x])),ni=(opts.interfaces||os.networkInterfaces)();
+    const pcs=DSC.lanInterfaces(ni).filter(i=>!/^169\.254\./.test(i.address)).map(i=>{const m=(ni[i.name]||[]).find(a=>a.address===i.address);
+      return{name:i.name,ip:i.address,mask:i.netmask,mac:m&&m.mac&&m.mac!=='00:00:00:00:00:00'?m.mac.toLowerCase():''}});
+    const cams=db.list().map(c=>({id:c.id,name:c.name,host:c.host,mac:c.mac||'',moved:lastMoved.has(c.id),state:(st.get(c.id)||{}).state||'unknown'}));
+    const pcName=String(os.hostname()||'PC').replace(/[^\w .-]/g,'').slice(0,40)||'PC';
+    const L=['Adresses à réserver dans la box (réservation d\'adresse DHCP / « bail statique ») :',''];
+    for(const p of pcs)L.push('PC « '+pcName+' » ('+p.name+') : '+p.ip+(p.mac?'  —  MAC '+p.mac:''));
+    for(const c of cams)L.push(c.name+' : '+c.host+(c.mac?'  —  MAC '+c.mac:'  —  MAC pas encore connue (elle s\'apprend dès que la caméra répond)'));
+    if(!pcs.length&&!cams.length)L.push('Aucune carte réseau ni caméra à lister.');
+    ok(r,{pc:{name:pcName,nets:pcs},cameras:cams,text:L.join('\n')})});
   app.get(A+'/coupures',(q,r)=>r.json({items:bb.list(50),text:bb.text(20)}));
   /* Recherche de panne (câble, réseau, alimentation, adresse vidéo) : voir panne.js. Une seule à la fois par caméra (environ 30 s). Seule l'adresse vidéo trouvée est enregistrée,
      et seulement quand le réseau est sain ; elle n'est jamais gardée si elle contient le mot de passe (la recherche automatique la retrouve à chaque fois). */
@@ -486,7 +513,10 @@ function mount(app,express,opts={}){
         const f=await feed(c);o.url=f.main?withAuth(f.main,c.user,c.pass):null;o.enc=f.enc||'';if(f.sub&&f.sub!==f.main)o.sub=withAuth(f.sub,c.user,c.pass);
         if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
       }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
+      if((videoErr.get(c.id)||'')!==o.error){videoErr.set(c.id,o.error);log('cam-video',{cam:c.name,id:c.id,erreur:clean(o.error)})}
       return o}))}
-  return{close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
+  /* act : une commande PTZ dans les 10 dernières minutes (la caméra sert) */
+  const status=()=>watch.status().map(x=>({...x,act:Date.now()-((lastAct.get(x.id)||{}).t||0)<600000}));
+  return{close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
 }
 module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};

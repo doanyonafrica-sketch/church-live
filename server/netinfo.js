@@ -20,4 +20,28 @@ function arpMac(host,{run=cp.execFile,list=nets(),win=process.platform==='win32'
       const out=String(so||'');let m,mac=null;MAC.lastIndex=0;
       while((m=MAC.exec(out))){const x=m[1].toLowerCase().replace(/-/g,':');if(x!=='ff:ff:ff:ff:ff:ff'&&x!=='00:00:00:00:00:00'){mac=x;break}}
       res(mac)})}catch{res(null)}})}
-module.exports={nets,sameNet,linkSig,arpMac,ip2n};
+/* Table ARP complète du PC : Map « MAC → [adresses IP] » (minuscules, « : »), limitée aux adresses du réseau du PC.
+   Sert à retrouver une caméra par sa MAC quand elle a changé d'adresse, même si elle ne parle pas ONVIF. */
+function arpTable({run=cp.execFile,list=nets(),win=process.platform==='win32'}={}){
+  return new Promise(res=>{
+    try{run('arp',win?['-a']:['-n'],{timeout:4000,windowsHide:true},(e,so)=>{
+      const out=new Map(),re=/\b(\d{1,3}(?:\.\d{1,3}){3})\b[^\n]*?\b([0-9a-f]{2}(?:[-:][0-9a-f]{2}){5})\b/ig;let m;
+      const text=String(so||'');
+      while((m=re.exec(text))){
+        const ip=m[1],mac=m[2].toLowerCase().replace(/-/g,':');
+        if(mac==='ff:ff:ff:ff:ff:ff'||mac==='00:00:00:00:00:00'||ip2n(ip)==null||!sameNet(ip,list))continue;
+        if(/^(22[4-9]|23\d)\./.test(ip)||/\.255$/.test(ip))continue;   /* multicast et diffusion : pas des appareils */
+        if(!out.has(mac))out.set(mac,[]);if(!out.get(mac).includes(ip))out.get(mac).push(ip)}
+      res(out)})}catch{res(new Map())}})}
+/* Fait « parler » tout le réseau du PC (une tentative de connexion vers chaque adresse remplit la table ARP, même si le port est fermé), puis lit la table.
+   Seuls les réseaux du PC sont parcourus, au plus 512 adresses par carte. */
+async function sweepArp({list=nets(),probe=null,run,win,ms=400,conc=96,cap=512}={}){
+  const hosts=[];
+  for(const a of list){const i=ip2n(a.ip),m=ip2n(a.mask);if(i==null||m==null)continue;
+    const base=(i&m)>>>0;let size=((~m)>>>0)+1;let b=base;if(size-2>cap){b=(i&0xFFFFFF00)>>>0;size=256}
+    for(let k=1;k<size-1;k++){const h=b+k;if(h!==i)hosts.push([(h>>>24)&255,(h>>>16)&255,(h>>>8)&255,h&255].join('.'))}}
+  const touch=probe||(h=>new Promise(r=>{const s=new (require('net').Socket)();let d=false;const f=()=>{if(!d){d=true;try{s.destroy()}catch{}r()}};
+    s.setTimeout(ms);s.once('connect',f);s.once('timeout',f);s.once('error',f);try{s.connect(554,h)}catch{f()}}));
+  let k=0;await Promise.all(Array.from({length:Math.min(conc,hosts.length)},async()=>{while(k<hosts.length){const h=hosts[k++];await touch(h)}}));
+  return arpTable({run,list,win})}
+module.exports={nets,sameNet,linkSig,arpMac,arpTable,sweepArp,ip2n};

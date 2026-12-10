@@ -415,5 +415,36 @@ const rep=(n,v)=>Array(n).fill(v);
    o.qpSum=1000+30*30;o.framesEncoded=130;b.clock+=1000;await b.statsFn();await tick(2)}
   {const st=b.lastStats();assert.strictEqual(st.avail,6500,'débit estimé disponible (kb/s)');assert.strictEqual(st.tgt,4000,'débit visé (kb/s)');assert.strictEqual(st.qp,30,'QP moyen sur l\'intervalle')}
 
-  console.log('OK page téléphone complète (départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
+  /* 33) suivre le PC quand son adresse change : adresses annoncées par le PC, essai des adresses connues après 3 échecs, bascule locale ↔ Internet */
+  {const drops=async(bb,n)=>{bb.sock().drop(1006);for(let i=0;i<n;i++){const t=bb.timers.filter(x=>x.ms===1000).pop();await t.f();bb.sock().drop(1006)}await tick(12)};   /* une connexion ouverte puis n tentatives sans réponse */
+   const known=(o)=>JSON.stringify({pc:'PC-EGLISE',t:1,lan:[],tun:'',...o});
+   const hello=ok=>async u=>{if(ok.some(x=>u===x))return{ok:true,json:async()=>({app:'tpr-live',name:/autre/.test(u)?'PC-AUTRE':'PC-EGLISE'})};throw new Error('injoignable')};
+   /* a) le PC annonce ses adresses : gardées, valeurs douteuses écartées */
+   b=load();s=await b.start();s.say({type:'addrs',pc:'PC-EGLISE',lan:['192.168.1.10:3000','192.168.1.11:3000','x/../y','a b'],tun:'abc.lhr.life'});await tick();
+   let kn=JSON.parse(b.ctx.localStorage.known);assert.deepStrictEqual(kn.lan,['192.168.1.10:3000','192.168.1.11:3000'],'adresses du réseau gardées, texte douteux écarté');assert.strictEqual(kn.tun,'abc.lhr.life');assert.strictEqual(b.ctx.localStorage.pcname,'PC-EGLISE');
+   s.say({type:'addrs',pc:'PC-EGLISE',lan:[],tun:''});await tick();kn=JSON.parse(b.ctx.localStorage.known);assert.deepStrictEqual(kn.lan,['192.168.1.10:3000','192.168.1.11:3000'],'un message sans adresses locales (téléphone venu d\'Internet) n\'efface pas les anciennes');assert.strictEqual(kn.tun,'','tunnel arrêté : oublié');
+   /* b) le PC a pris une autre adresse sur le Wi-Fi : après 3 échecs, l'adresse connue qui répond est reprise */
+   b=load({ls:{addr:'192.168.1.10:3000',pcname:'PC-EGLISE',known:known({lan:['192.168.1.10:3000','192.168.1.11:3000']})},extra:{fetch:hello(['http://192.168.1.11:3000/hello'])}});
+   await b.start(null);await drops(b,3);
+   assert.strictEqual(b.$('addr').value,'192.168.1.11:3000','nouvelle adresse reprise toute seule');assert.strictEqual(b.ctx.localStorage.addr,'192.168.1.11:3000');
+   assert.strictEqual(b.ev("LB.filter(x=>x.ev==='follow').length"),1,'noté dans le journal');
+   {const t=b.timers.filter(x=>x.ms===1000).pop();await t.f();assert.strictEqual(b.sock().url,'ws://192.168.1.11:3000/ws','la tentative suivante vise la nouvelle adresse')}
+   /* c) pas avant 3 échecs, et jamais vers un autre PC TPR Live (autre église) */
+   b=load({ls:{addr:'192.168.1.10:3000',pcname:'PC-EGLISE',known:known({lan:['192.168.1.10:3000','192.168.1.77:3000']})},extra:{fetch:hello(['http://192.168.1.77:3000/hello'])}});
+   await b.start(null);await drops(b,1);assert.strictEqual(b.$('addr').value,'192.168.1.10:3000','2 échecs : on attend encore');
+   b=load({ls:{addr:'192.168.1.10:3000',pcname:'PC-EGLISE',known:known({lan:['192.168.1.10:3000','192.168.1.88:3000']})},extra:{fetch:async u=>({ok:true,json:async()=>({app:'tpr-live',name:'PC-AUTRE'})})}});
+   await b.start(null);await drops(b,3);assert.strictEqual(b.$('addr').value,'192.168.1.10:3000','un PC TPR Live d\'un autre nom n\'est pas le bon');assert.strictEqual(b.ev("LB.filter(x=>x.ev==='follow').length"),0);
+   /* d) réglé sur Internet, tunnel disparu, mais le téléphone est revenu au Wi-Fi de l'église : il repasse en local */
+   b=load({ls:{net:'internet',haddr:'old.lhr.life',hcode:'999999',code:'123456',pcname:'PC-EGLISE',known:known({lan:['192.168.1.10:3000'],tun:'old.lhr.life'})},extra:{fetch:hello(['http://192.168.1.10:3000/hello'])}});
+   await b.start(null);await drops(b,3);assert.strictEqual(b.$('net').value,'local');assert.strictEqual(b.ctx.localStorage.net,'local');assert.strictEqual(b.$('addr').value,'192.168.1.10:3000');
+   assert.strictEqual(b.$('haddr').value,'old.lhr.life','l\'adresse Internet réglée reste notée');
+   /* e) en Wi-Fi local, PC introuvable, mais son tunnel répond (téléphone parti en 4G) : il passe en Internet */
+   b=load({ls:{addr:'192.168.1.10:3000',pcname:'PC-EGLISE',code:'123456',hcode:'999999',known:known({lan:['192.168.1.10:3000'],tun:'new.lhr.life'})},extra:{fetch:hello([])}});
+   await b.start(null);{const bb=b;bb.sock().drop(1006);for(let i=0;i<3;i++){const t=bb.timers.filter(x=>x.ms===1000).pop();await t.f();bb.sock().drop(1006)}}
+   {const p=b.sockets.find(x=>x.url==='wss://new.lhr.life/ws');assert(p,'la porte du tunnel est essayée : '+b.sockets.map(x=>x.url));p.open();await tick(12)}
+   assert.strictEqual(b.$('net').value,'internet');assert.strictEqual(b.$('haddr').value,'new.lhr.life');assert.strictEqual(b.ctx.localStorage.haddr,'new.lhr.life');
+   /* f) rien de connu, ou déjà sur la bonne adresse : rien ne bouge */
+   b=load({ls:{addr:'192.168.1.10:3000',extra:undefined},extra:{fetch:hello(['http://192.168.1.10:3000/hello'])}});await b.start(null);await drops(b,3);assert.strictEqual(b.$('addr').value,'192.168.1.10:3000');assert.strictEqual(b.ev("LB.filter(x=>x.ev==='follow').length"),0)}
+
+  console.log('OK page téléphone complète (suivi du PC si son adresse change, départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
 })().catch(e=>{console.error(e);process.exit(1)});
