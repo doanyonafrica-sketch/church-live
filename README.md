@@ -56,7 +56,7 @@ Onglet **Caméras PTZ** dans la fenêtre du PC : image en direct, rotation (haut
 - **Qualité automatique** et **mode économique** : l'application s'adapte seule au réseau et au téléphone (réglage « Automatique » par défaut). Un téléphone n'est plus déclaré « non apte » à cause de sa seule mémoire ou de sa version d'Android : c'est la mesure réelle qui décide.
 - **Mode Internet (relais)**, optionnel : pour un Wi-Fi d'église saturé, la vidéo passe par un petit serveur. Installation une fois : `relay/GUIDE-INTERNET.md`. Cadre « Internet (relais) » dans la fenêtre du PC (onglet Connexion).
 - Le relais est **intégré à TPR Live pour Windows** : bouton « Activer le relais sur ce PC » (cadre Internet de la fenêtre du PC), gratuit, sans rien installer ; case « Ouvrir TPR Live quand Windows démarre ». Il faut seulement que la box redirige un port (section 7 du guide). Les scripts `relay/windows/` restent pour un relais sans TPR Live.
-- Analyse du dernier journal et décisions : `docs/ANALYSE-JOURNAL.md`.
+- Analyse des derniers journaux et décisions : `docs/ANALYSE-JOURNAL-2026-12-09.md` (la plus récente), `docs/ANALYSE-JOURNAL-2026-11-29.md`, `docs/ANALYSE-JOURNAL.md`.
 
 ## Développement
 `cd server && npm install && npm test` ; `npm start` pour lancer le serveur seul.

@@ -8,6 +8,9 @@ const {find:findRtsp}=require('./rtspfind');
 const {diagnose,tcpTime,ping:sysPing}=require('./panne');
 const {createWatch}=require('./camwatch');
 const {createBlackbox}=require('./blackbox'),NI=require('./netinfo'),DSC=require('./discover');
+/* Une adresse proposée ne doit JAMAIS contenir le mot de passe, quelle que soit la façon dont il est encodé : tel quel, encodeURIComponent, ou « % » partout (« ! » devient %21, que encodeURIComponent laisse passer) */
+const hasPass=(url,pw)=>{if(!pw)return false;const u=String(url);let d=u;try{d=decodeURIComponent(u)}catch{}
+  return u.includes(pw)||d.includes(pw)||u.toLowerCase().includes(encodeURIComponent(pw).toLowerCase())};
 const http=require('http'),net=require('net'),crypto=require('crypto'),fs=require('fs'),os=require('os'),path=require('path'),{spawn}=require('child_process');
 
 /* ───────────── Sécurité ───────────── */
@@ -342,7 +345,7 @@ function mount(app,express,opts={}){
     let p=pannes.get(c.id);
     if(!p){p=Promise.resolve((opts.panne||diagnose)({host:c.host,port:c.port,user:c.user,pass:c.pass,rtsp:c.rtsp,ports:rtspPorts(c)})).finally(()=>pannes.delete(c.id));pannes.set(c.id,p)}
     const d={...await p};
-    if(d.fix&&!c.rtsp&&!(c.pass&&d.fix.rtsp.includes(encodeURIComponent(c.pass)))){
+    if(d.fix&&!c.rtsp&&!hasPass(d.fix.rtsp,c.pass)){
       c.rtsp=d.fix.rtsp;db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();d.fix={rtsp:c.rtsp}}
     else d.fix=null;
     ok(r,d)}));
@@ -486,4 +489,4 @@ function mount(app,express,opts={}){
       return o}))}
   return{close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources};
 }
-module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings};
+module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};

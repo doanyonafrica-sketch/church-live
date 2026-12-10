@@ -238,7 +238,7 @@ let ws,pc,stream,facing='environment',running=false,wl,t0,last,ac,an,mt,rt,bad=0
 let outS,gn,cmp,hp,dst,lvl=0,okSince=0,lastAdapt=0,netBad=0,uiT,upWait=15000,lastUp=0;
 /* Adaptation et économie : goodKbps = dernier débit qui passait bien (départ d'une nouvelle liaison) ; rttMin = meilleure latence vue (référence pour juger un retard) ;
    lite = mode économique actif ; ICE = serveurs STUN/TURN donnés par le serveur (vide en Wi-Fi local : aucune recherche externe) */
-let goodKbps=0,rttMin=0,encPrev=null,lowFps=0,fluidTried=false,fluidAuto=false,cpuSec=0,liteAuto=false,lite=false,ICE=[],pendingOffer=false,dimmed=false,fluidWait=0,waitLoaded=true,wasShown=null,obsHere=false;   /* obsHere : le PC dit qu'une page OBS est connectée */
+let goodKbps=0,rttMin=0,encPrev=null,lowFps=0,fluidTried=false,fluidAuto=false,cpuSec=0,liteAuto=false,lite=false,ICE=[],pendingOffer=false,dimmed=false,fluidWait=0,fluidBefore=null,waitLoaded=true,wasShown=null,obsHere=false;   /* obsHere : le PC dit qu'une page OBS est connectée */
 /* air : true = l'image de CETTE caméra est à l'antenne dans OBS ; false = pas à l'antenne ; null = inconnu (connexion en cours ou perdue) */
 const AIR={on:['À L\'ANTENNE','Votre image est diffusée en direct'],off:['PAS À L\'ANTENNE','Votre image n\'est pas diffusée'],unk:['STATUT INCONNU','En attente de la réponse du PC…']};
 const livePill=()=>pill(air===true?'À L\'ANTENNE':air===false?'Connecté · pas à l\'antenne':'Connecté');
@@ -353,7 +353,8 @@ async function lowLight(vt,c){
   if(m==='off'){info.textContent='';return}
   const a=[{frameRate:30}],ok=['30 images/s'];
   if(c.exposureMode&&c.exposureMode.includes('continuous'))a.push({exposureMode:'continuous'});
-  if(m==='on'&&c.exposureCompensation&&c.exposureCompensation.max>0){a.push({exposureCompensation:c.exposureCompensation.max});ok.push('luminosité augmentée')}
+  /* Pas de luminosité augmentée en activation AUTOMATIQUE : elle allonge le temps de pose, donc fait baisser les images/s, juste le contraire de ce qu'on cherche (journal du 09/12). Choix explicite de la personne : inchangé. */
+  if(m==='on'&&!auto&&c.exposureCompensation&&c.exposureCompensation.max>0){a.push({exposureCompensation:c.exposureCompensation.max});ok.push('luminosité augmentée')}
   if(m==='max'&&c.exposureTime&&c.exposureMode&&c.exposureMode.includes('manual')){
     const t=Math.min(c.exposureTime.max,Math.max(c.exposureTime.min,333));
     a.push({exposureMode:'manual'},{exposureTime:t});ok.push('exposition limitée à 1/30 s');
@@ -579,7 +580,7 @@ async function offer(){
   if(!p.encodings||!p.encodings.length)p.encodings=[{}];
   /* Le palier de qualité atteint est conservé d'une liaison à l'autre : une liaison neuve ne repart pas à pleine puissance sur un réseau qui vient de montrer ses limites. */
   lvl=Math.min(lvl,lvMax());const e0=p.encodings[0];
-  e0.maxBitrate=Math.round(BR[$('q').value]*LV[lvl].b);e0.maxFramerate=fpsCap();e0.scaleResolutionDownBy=LV[lvl].f;e0.priority='high';e0.networkPriority='high';
+  e0.maxBitrate=Math.round(BR[$('q').value]*LV[lvl].b);e0.maxFramerate=fpsCap();e0.scaleResolutionDownBy=scaleFor(LV[lvl].f);e0.priority='high';e0.networkPriority='high';
   const dg=PRIO_DEG[$('prio').value];if(dg)p.degradationPreference=dg;else delete p.degradationPreference;   /* netteté : on laisse sauter des images plutôt que de baisser la définition ; auto : le navigateur choisit */
   okSince=0;netBad=0;lastAdapt=Date.now();
   await s.setParameters(p).catch(()=>{});
@@ -590,12 +591,13 @@ async function offer(){
     tr.setCodecPreferences([...all.filter(c=>w.test(c.mimeType)),...all.filter(c=>!w.test(c.mimeType))])}catch{}}
   const o=await pc.createOffer();await pc.setLocalDescription(o);sj({type:'offer',sdp:o.sdp});
 }
-function diagnose(fps,lim,loss,h,rttBad,black){
+function diagnose(fps,lim,loss,h,rttBad,black,cap){
   if(black>=6)return 'Plus aucune image depuis '+black+' s : l\'application est peut-être passée en arrière-plan ou la caméra est prise par une autre application. Rouvrez TPR Live sur le téléphone.';
   if(lim==='cpu')return 'Le téléphone est surchargé. Choisissez 480p ou la compression H.264 dans les réglages, et laissez-le refroidir.';
   if((lim==='bandwidth'||loss>.03||rttBad)&&dev&&dev.freq>0&&dev.freq<3000)return 'Vous êtes sur le Wi-Fi 2,4 GHz, trop encombré pour la vidéo : passez ce téléphone sur le réseau 5 GHz (Réglages Android, Wi-Fi). Cela règle la plupart des coupures.';
   if(lim==='bandwidth'||loss>.03||rttBad)return NETMODE()==='internet'?'La connexion Internet est instable. Passez sur un Wi-Fi 5 GHz ou changez de place (4G).':'Le réseau est instable. Rapprochez-vous du routeur (Wi-Fi 5 GHz) ou utilisez le partage de connexion USB.';
-  if(fps&&fps<24)return 'La caméra ne fournit que '+Math.round(fps)+' images par seconde : la lumière est insuffisante. Éclairez la scène ou activez « Image fluide de nuit » dans les Réglages.';
+  /* Seuil relatif au plafond que l'application s'impose elle-même (paliers 3 et 4 : 24 puis 20 images/s). Journal du 09/12 : à 20 images/s voulues, l'alerte « lumière insuffisante » restait allumée. */
+  if(fps&&fps<Math.min(24,(cap||30)*.8))return 'La caméra ne fournit que '+Math.round(fps)+' images par seconde : la lumière est insuffisante. Éclairez la scène ou activez « Image fluide de nuit » dans les Réglages.';
   if(h&&peakH&&h<peakH/LV[lvl].f*.75)return 'Qualité réduite à '+h+'p (au départ : '+peakH+'p) : le réseau ou le processeur du téléphone est limité.';
   return '';
 }
@@ -603,6 +605,21 @@ function diagnose(fps,lim,loss,h,rttBad,black){
    f = réduction de la définition, b = part du débit maximal, r = images/s (appliqué seulement en mode « Automatique »).
    Les paliers 3 et 4 sont un dernier recours (une image un peu floue vaut mieux qu'une image figée) : ils ne servent qu'après plusieurs paliers de trop sur un réseau ou un processeur qui ne suit vraiment pas. */
 const LV=[{f:1,b:1,r:30},{f:1.33,b:.75,r:30},{f:1.5,b:.55,r:30},{f:1.5,b:.35,r:24},{f:2,b:.2,r:20}];
+/* Définition PAIRE obligatoire. Journal du 09/12 : 853×480, 962×541 et 427×240 (dimension impaire) ont fait passer le téléphone de l'encodeur matériel (puce vidéo)
+   à l'encodeur logiciel OpenH264 : 48 mesures sur 48, contre 0 sur 708 pour les définitions paires (1280×720, 960×540, 640×360…). Résultat : processeur saturé,
+   14 images/s, un palier descendu puis remonté en boucle pendant 10 minutes. On cherche donc, près du facteur voulu, un facteur dont les deux dimensions sont paires.
+   Le facteur est calculé d'après la taille réelle de la caméra ; sans taille connue, il reste tel quel. */
+function scaleFor(f){
+  let w=0,h=0;
+  try{const t=stream&&stream.getVideoTracks()[0],s=t&&t.getSettings&&t.getSettings();w=s&&s.width||0;h=s&&s.height||0}catch{}
+  if(!(f>1)||!(w>0&&h>0))return f;
+  const even=(a,b)=>Math.floor(a)%2===0&&Math.floor(b)%2===0&&a-Math.floor(a)>=.1&&a-Math.floor(a)<=.9&&b-Math.floor(b)>=.1&&b-Math.floor(b)<=.9;   /* la marge protège contre les arrondis du navigateur */
+  if(Number.isInteger(f)&&w%f===0&&h%f===0&&(w/f)%2===0&&(h/f)%2===0)return f;   /* 2 : 1280×720 → 640×360, exact */
+  const want=w/f;let best=null;
+  for(let W=2*Math.round(want/2)-24;W<=want+24;W+=2){
+    if(W<64)continue;const g=w/(W+.4);if(g<1)continue;
+    if(even(W+.4,h/g)&&(!best||Math.abs(W-want)<Math.abs(best.W-want)))best={W,g}}
+  return best?+best.g.toFixed(4):f}
 const lvMax=()=>$('prio').value==='sharp'?0:LV.length-1;   /* netteté : aucun palier */
 const fpsCap=()=>$('prio').value==='auto'?LV[lvl].r:30;   /* fluidité : jamais moins de 30 images/s ; netteté : c'est le navigateur qui saute des images */
 async function setLevel(n){
@@ -610,7 +627,7 @@ async function setLevel(n){
   if(n>o&&goodKbps)goodKbps=Math.round(goodKbps*.75);   /* la prochaine liaison ne repart pas du débit qui vient de poser problème */
   const sd=pc.getSenders().find(x=>x.track&&x.track.kind==='video');if(!sd)return;
   const p=sd.getParameters();if(!p.encodings||!p.encodings.length)return;
-  p.encodings[0].maxBitrate=Math.round(BR[$('q').value]*LV[n].b);p.encodings[0].scaleResolutionDownBy=LV[n].f;p.encodings[0].maxFramerate=fpsCap();
+  p.encodings[0].maxBitrate=Math.round(BR[$('q').value]*LV[n].b);p.encodings[0].scaleResolutionDownBy=scaleFor(LV[n].f);p.encodings[0].maxFramerate=fpsCap();
   await sd.setParameters(p).catch(()=>{});
 }
 /* net = vrai problème de réseau ou de processeur (pas la lumière faible, pas une simple estimation prudente de débit) ; severe = pertes ou retard très forts (compte double).
@@ -634,7 +651,9 @@ async function statsTick(){
   const fps=o.framesPerSecond||0,cd=codecs[o.codecId];
   /* temps moyen d'encodage d'une image (ms) : sur un encodeur logiciel, au-delà de ~26 ms pour 30 images/s le processeur ne suit plus (avec l'encodeur matériel, ce temps mesure surtout un délai, pas une charge) */
   let encms=null;if(encPrev&&typeof o.totalEncodeTime==='number'&&o.framesEncoded>encPrev.n)encms=Math.round((o.totalEncodeTime-encPrev.t)*1000/(o.framesEncoded-encPrev.n));
-  encPrev={n:o.framesEncoded||0,t:o.totalEncodeTime||0};
+  /* QP moyen de l'encodeur sur l'intervalle (quantification : plus il est haut, plus l'image est dégradée) : sépare « le réseau limite » de « l'encodeur baisse la définition tout seul » (journal du 09/12 : 70 % de l'antenne en 540p sans aucune perte) */
+  let qp=null;if(encPrev&&typeof o.qpSum==='number'&&typeof encPrev.q==='number'&&o.framesEncoded>encPrev.n)qp=Math.round((o.qpSum-encPrev.q)/(o.framesEncoded-encPrev.n));
+  encPrev={n:o.framesEncoded||0,t:o.totalEncodeTime||0,q:typeof o.qpSum==='number'?o.qpSum:null};
   const lc=cp&&cands[cp.localCandidateId],rc=cp&&cands[cp.remoteCandidateId],route=lc?((lc.candidateType==='relay'||(rc&&rc.candidateType==='relay'))?'relay':String(lc.candidateType||'')):'';   /* chemin réel : direct (host), à travers le routeur (srflx) ou par un relais (relay) */
   $('c2').textContent=(o.frameWidth||'?')+'×'+(o.frameHeight||'?')+' à '+Math.round(fps)+' i/s';
   $('c3').textContent=(kbps/1000).toFixed(1)+' Mb/s';
@@ -654,13 +673,18 @@ async function statsTick(){
     severe=!warm&&(lossF>.08||rttMs>Math.max(600,rttMin*8));
   netBad=net?netBad+(severe?2:1):0;
   blackSec=(!warm&&fps===0)?blackSec+1:0;   /* secondes de suite sans aucune image : jusqu'ici le niveau restait « ok » (culte du 29/11 : 17 min d'image noire sans alerte) */
-  const d=warm?'':diagnose(fps,cpu?'cpu':lim,lossF,hh,rttBad,blackSec);
+  /* « bandwidth » seul n'est pas une panne de réseau : sans latence haute ni perte, c'est le navigateur qui choisit une définition plus basse (journal du 09/12 : 38 % du direct
+     en alerte rouge « réseau instable » avec 30 images/s, 0 % de perte et 14 ms, et 77 % des 19 minutes à l'antenne). Même condition que pour la baisse de palier (net). */
+  const limShown=lim==='bandwidth'&&!(rttHigh||lossF>.01)?'none':lim;
+  const cf=msrc&&msrc.framesPerSecond?msrc.framesPerSecond:null,lowCut=Math.min(20,fpsCap()*.8);   /* seuil relatif au plafond que l'application s'impose (palier 4 : 20 images/s) */
+  const d=warm?'':diagnose(fps,cpu?'cpu':limShown,lossF,hh,rttBad,blackSec,fpsCap());
   if(bad>=2&&d&&/2,4 GHz/.test(d)){if(!w24ask){w24ask=true;plog('wifi24-ask');try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch{}}}else if(!d)w24ask=false;   /* le téléphone demande lui-même le 5 GHz, une fois par épisode (personne n'avait touché « Prévenir le téléphone ») */
   /* Caméra < 20 images/s (pénombre : elle allonge son temps de pose) : « Image fluide de nuit » s'active toute seule, une fois, puis on note si cela a servi */
-  const cf=msrc&&msrc.framesPerSecond?msrc.framesPerSecond:null;
-  lowFps=(!warm&&cf!==null&&cf<20&&!cpu)?lowFps+1:0;
-  if(lowFps>=8&&!fluidTried&&$('fluid').value==='off'&&stream){fluidTried=fluidAuto=true;lowFps=0;fluidWait=now;plog('fluid-auto',{cfps:Math.round(cf)});const vt=stream.getVideoTracks()[0];if(vt)lowLight(vt,capsCur).catch(()=>{})}
-  if(fluidWait&&now-fluidWait>20000){plog('fluid-auto-result',{cfps:cf===null?null:Math.round(cf)});fluidWait=0}
+  lowFps=(!warm&&cf!==null&&cf<lowCut&&!cpu)?lowFps+1:0;   /* journal du 09/12 : au palier 4 (20 images/s voulues) la caméra mesurait 19-20 : l'image de nuit s'est déclenchée à tort */
+  if(lowFps>=8&&!fluidTried&&$('fluid').value==='off'&&stream){fluidTried=fluidAuto=true;lowFps=0;fluidWait=now;fluidBefore=cf;plog('fluid-auto',{cfps:Math.round(cf)});const vt=stream.getVideoTracks()[0];if(vt)lowLight(vt,capsCur).catch(()=>{})}
+  if(fluidWait&&now-fluidWait>20000){plog('fluid-auto-result',{cfps:cf===null?null:Math.round(cf)});fluidWait=0;
+    /* Si le réglage automatique a fait BAISSER la cadence de la caméra (journal du 09/12 : 19-20 → 14-15 images/s pendant 2 minutes), on le retire : la caméra est rouverte sans lui */
+    if(fluidAuto&&fluidBefore!==null&&cf!==null&&cf<fluidBefore-3&&$('fluid').value==='off'){plog('fluid-auto-undo',{from:Math.round(fluidBefore),to:Math.round(cf)});fluidAuto=false;scheduleRecover(0)}}
   /* Processeur surchargé 8 s de suite : mode économique automatique (interface sans flou ni animation, aperçu en pause) */
   cpuSec=cpu?cpuSec+1:0;
   if(cpuSec>=8&&!liteAuto&&$('lite').value==='auto'){liteAuto=true;applyLite()}
@@ -678,7 +702,8 @@ async function statsTick(){
     rtt:rtt?Math.round(rtt*1000):null,limit:o.qualityLimitationReason||'none',loss:+(lossF*100).toFixed(1),level:d?(bad>=3?'bad':'warn'):hw?'warn':'ok',diag:d||hw,thermal:dev.thermal,sec:s,muted:muted,q:+$('q').value,
     cfps:cf===null?null:Math.round(cf),rssi:dev.rssi,link:dev.link,freq:dev.freq,ssid:dev.ssid,battery:dev.battery,charging:dev.charging,
     lv:lvl,enc:String(o.encoderImplementation||'').slice(0,40),pe:typeof o.powerEfficientEncoder==='boolean'?o.powerEfficientEncoder:undefined,encms:encms===null?undefined:encms,
-    nack:o.nackCount||0,pli:o.pliCount||0,lite:lite,route:route||undefined,net:NETMODE()});
+    nack:o.nackCount||0,pli:o.pliCount||0,lite:lite,route:route||undefined,net:NETMODE(),
+    avail:cp&&cp.availableOutgoingBitrate>0?Math.round(cp.availableOutgoingBitrate/1000):undefined,tgt:o.targetBitrate>0?Math.round(o.targetBitrate/1000):undefined,qp:qp===null?undefined:qp});   /* débit que le navigateur estime disponible, débit visé, QP : pour juger la prochaine fois si la limite « bandwidth » vient du réseau ou de l'encodeur */
 }
 setInterval(async()=>{
   if(!pc||pc.connectionState!=='connected'||statsBusy)return;
@@ -688,7 +713,7 @@ setInterval(async()=>{
 const keepAlive=on=>{try{window.TPRNative&&TPRNative.keepAlive&&TPRNative.keepAlive(on)}catch{}};
 $('go').onclick=async()=>{
   if(running){keepAlive(false);running=false;clearTimeout(rt);clearInterval(mt);ws&&ws.close();pc&&pc.close();pc=null;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;wl&&wl.release();an=null;gn=null;outS=null;t0=last=null;bad=0;busy=0;peakH=0;lvl=0;netBad=0;ac&&ac.close();ac=null;document.body.classList.remove('nocam','ui');
-    goodKbps=rttMin=lowFps=cpuSec=fluidWait=offFail=tConn=okSince=lastUp=blackSec=0;w24ask=false;upWait=15000;encPrev=null;fluidTried=fluidAuto=liteAuto=pendingOffer=false;clearTimeout(uiT);
+    goodKbps=rttMin=lowFps=cpuSec=fluidWait=offFail=tConn=okSince=lastUp=blackSec=0;w24ask=false;upWait=15000;encPrev=null;fluidTried=fluidAuto=liteAuto=pendingOffer=false;fluidBefore=null;clearTimeout(uiT);
     document.body.classList.remove('live','run','cam','wait','onair');setAir(null);$('v').srcObject=null;$('go').style.setProperty('--lv',0);$('go').setAttribute('aria-label','Démarrer le direct');$('gol').textContent='Démarrer';pill('Hors ligne');alertBox('');msg('Direct terminé.');$('clock').textContent='00:00:00';
     $('c2').textContent=$('c3').textContent=$('c4').textContent=$('c5').textContent='';applyLite();applyDim();return}
   if(!ADDR()){msg(NETMODE()==='internet'?'Saisissez l\'adresse du serveur Internet dans les réglages.':'Saisissez l\'adresse du PC dans les réglages.');openSet();if(NETMODE()==='local')discover();return}

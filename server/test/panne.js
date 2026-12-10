@@ -81,6 +81,13 @@ const base=(c,o={})=>({host:'127.0.0.1',port:c.port,ports:[c.port],ping:good,...
   fl.srv.close();
   console.log('OK réseau sain + caméra qui décroche → « camera » (lecteurs en trop, PoE), pas « cable »');
 
+  /* Mot de passe dans une adresse proposée : détecté sous toutes ses écritures (« ! » devient %21 : encodeURIComponent le laisse tel quel) */
+  {const {hasPass}=require('../camera');
+   assert(hasPass('rtsp://127.0.0.1:554/user=admin_password=s3cret%21_channel=1','s3cret!'),'%21');
+   assert(hasPass('rtsp://admin:s3cret!@127.0.0.1:554/s','s3cret!'),'tel quel');
+   assert(hasPass('rtsp://127.0.0.1:554/p=a%2Fb%40c','a/b@c'),'autres caractères encodés');
+   assert(!hasPass('rtsp://127.0.0.1:554/stream1','s3cret!')&&!hasPass('rtsp://127.0.0.1:554/stream1',''),'adresse propre : gardée');
+   console.log('OK mot de passe dans l\'adresse proposée : détecté même encodé (%21)')}
   /* ── Branchement dans l'API ── */
   if(!createServer){console.log('SAUTÉ : partie API (express non installé : lancez npm ci dans server/)');c.srv.close();console.log('TESTS DE LA RECHERCHE DE PANNE (diagnostic) PASSENT');process.exit(0)}
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'tpr-panne-'));let calls=0,resp;

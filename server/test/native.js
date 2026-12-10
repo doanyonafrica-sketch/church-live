@@ -6,6 +6,18 @@
 const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path'),net=require('net'),http=require('http'),dgram=require('dgram'),{spawn,spawnSync}=require('child_process');
 const native=require('../native');
 
+/* raison d'un redémarrage de MediaMTX, écrite dans le journal (journal du 09/12 : 20 démarrages sans savoir lesquels avaient changé) : noms de caméras seulement, jamais d'adresse ni de code */
+{const W=native.whyRestart,o=(x={})=>({pin:'123456',srt:true,web:true,sources:[],...x}),S=(n,u,sub)=>({name:n,url:u,...(sub?{sub}:{})});
+ assert.strictEqual(W(null,o()),'premier démarrage');
+ assert.strictEqual(W(o(),o({srt:false})),'srt coupé');
+ assert.strictEqual(W(o(),o({web:false})),'webrtc coupé');
+ assert.strictEqual(W(o(),o({pin:null})),'code');
+ assert.strictEqual(W(o({sources:[S('dome-a','rtsp://u:SECRET@192.168.1.5/s')]}),o({sources:[]})),'- dome-a','caméra retirée (injoignable un instant)');
+ assert.strictEqual(W(o({sources:[]}),o({sources:[S('dome-a','rtsp://u:SECRET@192.168.1.5/s')]})),'+ dome-a','caméra de retour');
+ const c=W(o({sources:[S('dome-a','rtsp://u:SECRET@192.168.1.5/s')]}),o({sources:[S('dome-a','rtsp://u:SECRET@192.168.1.6/s')]}));
+ assert.strictEqual(c,'adresse changée : dome-a');assert(!/SECRET|192\.168/.test(c),'ni mot de passe ni adresse dans le journal');
+ console.log('OK raison des redémarrages de MediaMTX');}
+
 /* voyant « à l'antenne » : on croit le signal récent d'OBS ; sans signal, « OBS reçoit l'image » */
 {const T=native.tallyOnAir,now=100000;
  assert.strictEqual(T({live:true,ts:now-1000},1,true,now),true,'OBS dit : à l\'antenne');

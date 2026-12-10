@@ -174,5 +174,25 @@ console.log('rapport Wi-Fi : ok');
  const Y=summarize(Z.read(2)).text;assert(/Caméra sans image pendant 3 min 20 s/.test(Y),'lignes « stale » : téléphone muet signalé ('+(Y.match(/Caméra sans image[^.]*/)||['aucune'])[0]+')');
 }
 console.log('rapport : caméra sans image, VP8, chargeur, Netteté : ok');
+/* Rapport : définition impaire → encodeur logiciel ; fausses alertes « réseau instable » (journal du 09/12) */
+{const d13=fs.mkdtempSync(path.join(os.tmpdir(),'j13-'));const Z=createJournal(d13),z0=now-900e3;
+ Z.log('server-start',{},z0);Z.log('join',{room:'main',role:'viewer'},z0+500);Z.log('join',{room:'main',role:'publisher',how:'new',id:'zz'},z0+1000);
+ for(let i=0;i<60;i++){const odd=i>=20&&i<40,fa=i>=40;
+  Z.log('snap',{room:'main',pub:true,view:true,fps:odd?14:30,mbps:2.5,rtt:15,loss:0,battery:80,charging:true,codec:'H264',res:odd?'853×480':fa?'960×540':'1280×720',pe:!odd,enc:odd?'OpenH264':'NdkVideoEncodeAccelerator',
+    limit:fa?'bandwidth':'none',level:fa?'bad':'ok',onair:fa&&i<50},z0+5000+i*10000)}
+ const R=summarize(Z.read(2)).text;
+ assert(/Encodeur logiciel pendant 3 min 20 s[^.]*853×480[^.]*dimension impaire/.test(R),'définition impaire + encodeur logiciel signalés : '+(R.match(/Encodeur logiciel[^.]*/)||['aucun'])[0]);
+ assert(/Fausses alertes : 33 % des mesures[^.]*(1 min 40 s à l'antenne)?/.test(R)&&/à l'antenne/.test(R),'alertes rouges sans cause réseau signalées : '+(R.match(/Fausses alertes[^.]*/)||['aucune'])[0]);
+ const d14=fs.mkdtempSync(path.join(os.tmpdir(),'j14-'));const Y=createJournal(d14),y0=now-900e3;
+ Y.log('server-start',{},y0);Y.log('join',{room:'main',role:'viewer'},y0+500);Y.log('join',{room:'main',role:'publisher',how:'new',id:'yy'},y0+1000);
+ for(let i=0;i<60;i++)Y.log('snap',{room:'main',pub:true,view:true,fps:30,mbps:2.5,rtt:15,loss:0,battery:80,charging:true,codec:'H264',res:'1280×720',pe:true,limit:'none',level:'ok'},y0+5000+i*10000);
+ const R2=summarize(Y.read(2)).text;assert(!/Encodeur logiciel|Fausses alertes/.test(R2),'direct sain : aucune fausse alerte dans le rapport');
+ console.log('rapport : définition impaire, fausses alertes : ok')}
+
+/* server-stop : une seule ligne même si l'arrêt est demandé plusieurs fois (journal du 09/12 : 4 lignes à la même milliseconde, l'application Windows arrête le serveur 4 fois) */
+{const {createServer}=require('../server'),d=fs.mkdtempSync(path.join(os.tmpdir(),'js-')),srv=createServer({dataDir:d,native:false,cameras:false});
+ srv.listen(0,()=>{srv.shutdown();srv.shutdown();srv.shutdown();srv.shutdown();
+  setTimeout(()=>{const ev=createJournal(d).read(1).filter(e=>e.ev==='server-stop');assert.strictEqual(ev.length,1,'arrêt noté une seule fois : '+ev.length);console.log('journal : arrêt du serveur noté une seule fois : ok')},300)})}
+
 
 

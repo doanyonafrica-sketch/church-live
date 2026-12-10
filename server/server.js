@@ -5,7 +5,7 @@ const {createJournal,cleanClientLog,summarize,evaluateDevice,evaluateQuick}=requ
 const {scanPC,fromPhone,mergeNetworks}=require('./wifi');
 const hubMod=require('./hub'),upnpMod=require('./upnp'),tunnelMod=require('./tunnel'),precheck=require('./precheck');
 const RELAY=new Set(['offer','answer','candidate']);
-const NUM=['cam','fps','cfps','mbps','rtt','loss','sec','q','rssi','link','freq','battery','thermal','jitter','buf','dropped','lost','lv','encms','nack','pli','jt','fz'],
+const NUM=['cam','fps','cfps','mbps','rtt','loss','sec','q','rssi','link','freq','battery','thermal','jitter','buf','dropped','lost','lv','encms','nack','pli','jt','fz','avail','tgt','qp'],
   STR=['res','codec','limit','level','diag','ssid','enc','route','net'],BOOL=['muted','charging','pe','lite'];
 /* Ne garde que les champs connus, avec des types simples (les statistiques viennent du réseau) */
 const clean=m=>{const o={};
@@ -389,7 +389,7 @@ function createServer(opts={}){
   const snapT=setInterval(()=>{for(const [k,x] of rooms){const pub=live(x.publisher),view=live(x.viewer);
     /* Mesures plus vieilles que 15 s (téléphone figé ou en arrière-plan) : on ne les répète plus comme si elles étaient récentes (journal du 29/11 : 17 min de chiffres identiques),
        la ligne est marquée « stale ». */
-    const fresh=o=>!!(o&&Date.now()-o.t<=15000),st=fresh(x.stats)?x.stats:{},vs=fresh(x.vstats)?x.vstats:{},row={room:k,pub,view,onair:view&&!!x.onair,stale:(pub&&x.stats&&!fresh(x.stats))||undefined,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz};
+    const fresh=o=>!!(o&&Date.now()-o.t<=15000),st=fresh(x.stats)?x.stats:{},vs=fresh(x.vstats)?x.vstats:{},row={room:k,pub,view,onair:view&&!!x.onair,stale:(pub&&x.stats&&!fresh(x.stats))||undefined,fps:st.fps,mbps:st.mbps,rtt:st.rtt,loss:st.loss,res:st.res,cfps:st.cfps,ssid:st.ssid,limit:st.limit,level:st.level,thermal:st.thermal,battery:st.battery,charging:st.charging,codec:st.codec,rssi:st.rssi,link:st.link,freq:st.freq,vfps:vs.fps,vdropped:vs.dropped,vlost:vs.lost,vjitter:vs.jitter,vbuf:vs.buf,lv:st.lv,enc:st.enc,pe:st.pe,encms:st.encms,lite:st.lite,route:st.route,net:st.net,nack:st.nack,pli:st.pli,vjt:vs.jt,vfz:vs.fz,avail:st.avail,tgt:st.tgt,qp:st.qp};
     if(J&&(pub||view))J.log('snap',row);
     /* Alerte Wi-Fi : téléphone en 2,4 GHz (ou vitesse typique du 2,4 GHz si la bande est inconnue) avec une mauvaise connexion depuis 30 s */
     const is24=typeof st.freq==='number'&&st.freq>0&&st.freq<3000,g24=typeof st.freq!=='number'&&typeof st.link==='number'&&st.link>0&&st.link<=72;
@@ -397,7 +397,8 @@ function createServer(opts={}){
     x.w24n=trouble?(x.w24n||0)+1:0;const was=!!x.w24;x.w24=x.w24n>=3;x.w24guess=x.w24&&g24;
     if(x.w24&&!was){x.w24at=Date.now();jlog('wifi24-alert',{room:k,ip:x.publisher&&x.publisher._ip,ssid:st.ssid,link:st.link,rtt:st.rtt,fps:st.fps,guess:g24})}
     if(x.test&&!x.test.result){if(pub)x.test.snaps.push({...row,t:Date.now()});if(Date.now()>=x.test.t0+x.test.dur)finishTest(k,x)}}},opts.snapMs||10000);snapT.unref();
-  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();srv.on('close',()=>{HUB.stop();stopOwn();if(NAT)NAT.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
+  const hb2=setInterval(()=>{if(fails.size>500)fails.clear()},60000);hb2.unref();let stopped=false;   /* l'application Windows appelle l'arrêt 4 fois (avant de quitter, à la fermeture, à la sortie…) et Node émet « close » à chaque appel : journal du 09/12, 4 lignes « server-stop » à la même milliseconde */
+  srv.on('close',()=>{if(stopped)return;stopped=true;HUB.stop();stopOwn();if(NAT)NAT.stop();jlog('server-stop',{});clearInterval(snapT);clearInterval(autoT);clearInterval(hb);clearInterval(hb2);wss.close();if(cams)cams.close()});
   /* Arrêt immédiat : tue ffmpeg (sinon il reste actif et bloque la mise à jour) et coupe les connexions */
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;

@@ -170,6 +170,9 @@ function diagnose(r,endT){
   /* 2 bis) Encodage par le processeur (VP8 ou logiciel) : c'est lui qui vide la batterie */
   {const drain=dt>=600000?dd/(dt/3600000):0,soft=ps.filter(s=>s.codec==='VP8'||s.pe===false||/libvpx|openh264|software/i.test(s.enc||'')).length;
     if(drain>=30&&n>=20&&soft/n>=0.8)D.push('⚠ Le téléphone encode la vidéo avec son processeur ('+(ps.some(s=>s.codec==='VP8')?'VP8':'encodeur logiciel')+') : c\'est ce qui vide sa batterie ('+Math.round(drain)+' % par heure). Réglage « Compression vidéo » : H.264 utilise la puce vidéo du téléphone, et la batterie dure souvent près de deux fois plus longtemps.')}
+  /* 2 bis b) Définition impaire (853×480, 962×541…) : le téléphone quitte l'encodeur matériel pour l'encodeur logiciel. Journal du 09/12 : 48 mesures sur 48 en définition impaire, 0 sur 708 en définition paire. */
+  {const odd=s=>{const m=/^(\d+)\s*[×x]\s*(\d+)$/.exec(s.res||'');return !!m&&(+m[1]%2===1||+m[2]%2===1)},O=ps.filter(s=>s.pe===false&&odd(s));
+    if(O.length>=6){const a=O[0],b=O[O.length-1];D.push('⚠ Encodeur logiciel pendant '+fmtDur(O.length*10)+' (de '+clock(a.t)+' à '+clock(b.t)+') : la définition ('+[...new Set(O.map(s=>s.res))].slice(0,3).join(', ')+') avait une dimension impaire, ce que la puce vidéo du téléphone refuse. Le processeur encode alors à sa place : images lentes, batterie. Les versions récentes de TPR Live n\'utilisent plus que des définitions paires.')}}
   /* 2 ter) Branché, mais la batterie ne monte pas : chargeur ou câble trop faible (en direct le téléphone consomme plus que ce que le chargeur donne) */
   {const C=ps.filter(s=>s.charging===true&&num(s.battery)&&!s.stale&&!frozen.has(s)),W=[];let i=0;
     while(i<C.length){let j=i;while(j+1<C.length&&C[j+1].t-C[j].t<=600000)j++;
@@ -189,6 +192,9 @@ function diagnose(r,endT){
   /* 3 bis) Images lentes alors que le réseau va bien : le problème est dans le téléphone (caméra ou encodage), pas dans le Wi-Fi */
   if(n>=20){const slowOk=ps.filter(s=>num(s.fps)&&s.fps<20&&num(s.rtt)&&s.rtt<100).length/n,cfv=ps.map(s=>s.cfps).filter(num),cfAvg=avg(cfv);
     if(slowOk>=0.2)D.push('⚠ Images lentes ('+Math.round(slowOk*100)+' % du temps sous 20 images/s) alors que la latence est bonne : le Wi-Fi n\'est pas en cause, c\'est le téléphone.'+(cfAvg!=null?(cfAvg<22?' La caméra elle-même ne fournit que '+Math.round(cfAvg)+' images/s : éclairez mieux la scène ou changez de téléphone.':' La caméra fournit '+Math.round(cfAvg)+' images/s : le téléphone n\'arrive pas à les encoder assez vite, baissez la qualité (480p).'):' Cette version n\'enregistrait pas la cadence de la caméra : au prochain essai, le rapport dira si c\'est la caméra ou l\'encodage.'))}
+  /* 3 ter) Alerte rouge alors que tout va bien : 30 images/s, latence basse, aucune perte. Journal du 09/12 : 38 % du direct en alerte « réseau instable » à cause de la seule limite « bandwidth ». */
+  if(n>=20){const fa=ps.filter(s=>s.level==='bad'&&num(s.fps)&&s.fps>=27&&num(s.rtt)&&s.rtt<100&&(!num(s.loss)||s.loss<1)&&s.limit==='bandwidth'),air=fa.filter(s=>s.onair).length;
+    if(fa.length/n>=0.15)D.push('ℹ Fausses alertes : '+Math.round(fa.length/n*100)+' % des mesures étaient en rouge (« réseau instable ») alors que l\'image était à 27 images/s ou plus, la latence sous 100 ms et sans perte'+(air?' ('+fmtDur(air*10)+' à l\'antenne)':'')+'. La seule mention « limite de débit » du navigateur ne prouve pas un problème de réseau : il choisit parfois une définition plus basse (540p au lieu de 720p) sans que le réseau en soit la cause. Corrigé dans les versions récentes.')}
   /* 4) Processeur du téléphone */
   const cpuS=ps.filter(s=>s.limit==='cpu').length;
   if(n>=20&&cpuS/n>=0.05)D.push('⚠ Le processeur du téléphone a limité la qualité pendant '+fmtDur(cpuS*10)+' ('+Math.round(cpuS/n*100)+' % du temps) : baissez la qualité (480p) ou fermez les autres applications.');

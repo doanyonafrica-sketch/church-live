@@ -19,7 +19,7 @@ function load(opt={}){
     play(){this.paused=false;return Promise.resolve()},pause(){this.paused=true},load(){},showModal(){this.open=true},close(){this.open=false},click(){return this.onclick&&this.onclick()},focus(){}});
   const gid=id=>b.els[id]||(b.els[id]=mkEl(id)),bodyEl=mkEl('body');
   const vt=()=>({kind:'video',readyState:'live',contentHint:'',stop(){this.readyState='ended'},
-    getCapabilities:()=>({torch:true,zoom:{min:1,max:4,step:.1},exposureMode:['continuous','manual'],exposureCompensation:{min:-2,max:2}}),applyConstraints:async c=>{b.cons.push(c)}});
+    getCapabilities:()=>({torch:true,zoom:{min:1,max:4,step:.1},exposureMode:['continuous','manual'],exposureCompensation:{min:-2,max:2}}),applyConstraints:async c=>{b.cons.push(c)},getSettings:()=>opt.size?{width:opt.size[0],height:opt.size[1]}:{}});
   const at=()=>({kind:'audio',readyState:'live',stop(){this.readyState='ended'}});
   class MS{constructor(t){this.t=t||[]}addTrack(t){this.t.push(t)}getTracks(){return this.t}getVideoTracks(){return this.t.filter(x=>x.kind==='video')}getAudioTracks(){return this.t.filter(x=>x.kind==='audio')}}
   class WS{constructor(url){this.url=url;this.readyState=0;this.sent=[];b.sockets.push(this)}
@@ -364,6 +364,56 @@ const rep=(n,v)=>Array(n).fill(v);
    b.$('addr').value='192.168.1.10:3000';await b.$('go').onclick();await tick();
    assert.strictEqual(b.ev('running'),false,'caméra occupée : le direct ne démarre pas');
    assert(/autre application/.test(b.ev("$('m').textContent")),'caméra occupée : la cause est dite')}
+
+  /* 27) Définitions PAIRES (journal du 09/12) : 853×480 et 962×541 (dimension impaire) font quitter la puce vidéo pour l'encodeur logiciel (48 mesures sur 48) */
+  {assert.strictEqual(Math.floor(1280/1.5)%2,1,'l\'ancien facteur 1,5 donnait 853 : impair');assert.strictEqual(Math.floor(720/1.33)%2,1,'l\'ancien facteur 1,33 donnait 541 : impair');
+   for(const [w,h] of [[1280,720],[1920,1080],[960,540],[640,360]]){
+     b=load({size:[w,h]});await b.start();await b.connect();await b.run(30);
+     for(let n=0;n<5;n++){await b.ev('setLevel('+n+')');await tick();
+       const g=b.vsender().p.encodings[0].scaleResolutionDownBy,W=Math.floor(w/g),H=Math.floor(h/g),want=b.ev('LV['+n+'].f');
+       assert(W%2===0&&H%2===0,w+'×'+h+' palier '+n+' : '+W+'×'+H+' (facteur '+g+') doit être pair');
+       assert(Math.abs(w/g-w/want)<=26,'le facteur reste proche de celui voulu : '+g+' pour '+want);
+       if(n===0)assert.strictEqual(g,1,'palier 0 : aucune réduction')}}
+   b=load({size:[1280,720]});await b.start();b.ev('lvl=2');await b.connect();   /* liaison neuve au palier 2 : même règle */
+   const g2=b.vsender().p.encodings[0].scaleResolutionDownBy;assert(Math.floor(1280/g2)%2===0&&Math.floor(720/g2)%2===0,'liaison neuve au palier 2 : définition paire ('+g2+')');
+   b=load();await b.start();b.ev('lvl=2');await b.connect();assert.strictEqual(b.vsender().p.encodings[0].scaleResolutionDownBy,1.5,'taille de caméra inconnue : facteur inchangé')}
+
+  /* 28) « bandwidth » sans latence ni perte : le navigateur choisit une définition plus basse, ce n'est pas une panne (journal du 09/12 : 38 % du direct en alerte rouge à tort) */
+  b=load();await b.start();await b.connect();await b.run(20);
+  await b.run(25,{o:{qualityLimitationReason:'bandwidth'},rtt:.02});
+  assert.strictEqual(b.lastStats().level,'ok','limite de débit seule, 20 ms, 0 % de perte : pas d\'alerte rouge');assert(!b.lastStats().diag,'aucun message');assert.strictEqual(lvl(b),0);
+  await b.run(8,{o:{qualityLimitationReason:'bandwidth'},rtt:.4});assert.strictEqual(b.lastStats().level,'bad','limite de débit + 400 ms de latence : l\'alerte reste');
+  b=load();await b.start();await b.connect();await b.run(20);await b.run(8,{o:{qualityLimitationReason:'bandwidth'},loss:.05});assert.strictEqual(b.lastStats().level,'bad','limite de débit + 5 % de perte : l\'alerte reste');
+
+  /* 29) palier 4 (20 images/s voulues) : ni « lumière insuffisante » ni image de nuit automatique ; une caméra vraiment lente déclenche toujours (journal du 09/12) */
+  b=load();await b.start();await b.connect();await b.run(20);b.ev('lvl=4;okSince=0;lastAdapt=Date.now()');
+  const nc4=b.cons.length;await b.run(14,{cfps:19,o:{framesPerSecond:19}});
+  assert.strictEqual(b.lastStats().level,'ok','19 images/s avec un plafond de 20 : pas d\'alerte ('+b.lastStats().diag+')');assert.strictEqual(b.cons.length,nc4,'l\'image fluide de nuit ne se déclenche pas à tort');
+  await b.run(14,{cfps:10,o:{framesPerSecond:10}});assert(b.cons.length>nc4,'10 images/s : la caméra est vraiment lente, l\'image de nuit se déclenche');
+  b=load();await b.start();await b.connect();await b.run(20);await b.run(5,{cfps:20,o:{framesPerSecond:20}});assert(/lumière/.test(b.lastStats().diag||''),'palier 0 (30 images/s voulues) et 20 mesurées : alerte « lumière » conservée');
+
+  /* 30) image fluide de nuit AUTOMATIQUE : jamais de luminosité augmentée (elle allonge le temps de pose, donc baisse les images/s) ; choix explicite : inchangé */
+  b=load();await b.start();await b.connect();await b.run(20);await b.run(12,{cfps:8,o:{framesPerSecond:8}});
+  assert(b.cons.length>0&&b.cons.every(c=>!JSON.stringify(c).includes('exposureCompensation')),'automatique : pas de compensation d\'exposition : '+JSON.stringify(b.cons));
+  b=load({ls:{fluid:'on'}});await b.start();assert(b.cons.some(c=>JSON.stringify(c).includes('exposureCompensation')),'choix explicite « Activé » : luminosité augmentée comme avant');
+
+  /* 31) l'image de nuit automatique a fait BAISSER la cadence de la caméra : retirée, caméra rouverte sans elle (journal du 09/12 : 19-20 → 14-15 images/s pendant 2 minutes) */
+  b=load();await b.start();await b.connect();await b.run(20);await b.run(10,{cfps:12,o:{framesPerSecond:12}});
+  assert.strictEqual(b.ev('fluidAuto'),true,'image de nuit activée toute seule');
+  await b.run(22,{cfps:6,o:{framesPerSecond:6}});
+  assert.strictEqual(b.ev('fluidAuto'),false,'cadence passée de 12 à 6 : réglage automatique retiré');
+  assert.strictEqual(b.ev("LB.filter(x=>x.ev==='fluid-auto-undo').length"),1,'noté une seule fois dans le journal');
+  {const g0=b.gum,t=b.timers.filter(x=>x.ms===0).pop();assert(t,'reprise de la caméra programmée');await t.f();await tick();
+   assert(b.gum>g0,'caméra rouverte');assert.strictEqual(b.ev('EXTRA.length'),0,'sans les réglages de nuit automatiques')}
+  b=load();await b.start();await b.connect();await b.run(20);await b.run(10,{cfps:12,o:{framesPerSecond:12}});await b.run(22,{cfps:12,o:{framesPerSecond:12}});
+  assert.strictEqual(b.ev('fluidAuto'),true,'cadence inchangée : le réglage reste');assert.strictEqual(b.ev("LB.filter(x=>x.ev==='fluid-auto-undo').length"),0);
+
+  /* 32) mesures pour juger la prochaine fois si « bandwidth » vient du réseau ou de l'encodeur : débit estimé, débit visé, QP */
+  b=load();await b.start();await b.connect();await b.run(3);
+  b.pc().stats.get('p').availableOutgoingBitrate=6.5e6;
+  {const o=b.pc().stats.get('o');o.qpSum=1000;o.framesEncoded=100;await b.statsFn();await tick(2);
+   o.qpSum=1000+30*30;o.framesEncoded=130;b.clock+=1000;await b.statsFn();await tick(2)}
+  {const st=b.lastStats();assert.strictEqual(st.avail,6500,'débit estimé disponible (kb/s)');assert.strictEqual(st.tgt,4000,'débit visé (kb/s)');assert.strictEqual(st.qp,30,'QP moyen sur l\'intervalle')}
 
   console.log('OK page téléphone complète (départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
 })().catch(e=>{console.error(e);process.exit(1)});

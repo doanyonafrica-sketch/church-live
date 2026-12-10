@@ -53,6 +53,18 @@ function hosts(){
   return out.sort((a,b)=>isPrivate(b)-isPrivate(a));
 }
 
+/* Ce qui a changé entre deux démarrages de MediaMTX, en mots courts (noms de caméras seulement : jamais d'adresse ni de mot de passe) */
+function whyRestart(a,b){
+  if(!a)return 'premier démarrage';
+  const r=[];
+  if(a.srt!==b.srt)r.push('srt '+(b.srt?'activé':'coupé'));
+  if(a.web!==b.web)r.push('webrtc '+(b.web?'activé':'coupé'));
+  if(a.pin!==b.pin)r.push('code');
+  const am=new Map(a.sources.map(x=>[x.name,x])),bm=new Map(b.sources.map(x=>[x.name,x]));
+  const add=[...bm.keys()].filter(k=>!am.has(k)),del=[...am.keys()].filter(k=>!bm.has(k)),chg=[...bm.keys()].filter(k=>am.has(k)&&(am.get(k).url!==bm.get(k).url||am.get(k).sub!==bm.get(k).sub));
+  if(add.length)r.push('+ '+add.join(' '));if(del.length)r.push('- '+del.join(' '));if(chg.length)r.push('adresse changée : '+chg.join(' '));
+  return (r.join(', ')||'réglages').slice(0,160)}
+
 const instances=new Set();let exitHook=false;
 
 function create(opts={}){
@@ -143,6 +155,7 @@ function create(opts={}){
   const start=(pin,opt={})=>{
     const o={pin:pin||null,sources:cleanSources(opt.sources),web:!!opt.web,srt:opt.srt!==false},sig=JSON.stringify(o);
     if(child&&(st==='starting'||st==='running')&&sig===curSig)return Promise.resolve();
+    log('native-restart',{why:whyRestart(cur,o)});   /* journal du 09/12 : 20 démarrages en 2 h 30, dont 7 en plein culte, sans qu'on sache lequel avait changé */
     return stop().then(()=>{crashes=0;curSig=sig;launch(o,0)});
   };
   const stop=()=>new Promise(res=>{
@@ -181,4 +194,4 @@ function tallyOnAir(t,readers,ready,now,ttl){
   if(!ready)return false;
   if(t&&typeof t.live==='boolean'&&now-t.ts<=(ttl||6000))return t.live;
   return readers>0}
-module.exports={create,buildConfig,cleanSources,hosts,PORTS,tallyOnAir};
+module.exports={create,buildConfig,cleanSources,hosts,PORTS,tallyOnAir,whyRestart};
