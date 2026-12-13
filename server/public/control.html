@@ -24,14 +24,14 @@ header p{margin:2px 0 0;color:var(--mute);font-size:14px}
 .pair{grid-template-columns:repeat(3,1fr)}
 .tile.nd b::before{display:none}
 .cam{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:10px}
-.cam h3{margin:0 0 10px;font:600 17px var(--serif);display:flex;align-items:center;gap:10px}
+.camview h3{margin:0 0 10px;font:600 17px var(--serif);display:flex;align-items:center;gap:10px}
 .badge{font:600 12px var(--sans);padding:2px 10px;border-radius:99px;background:var(--mute);color:var(--bg)}
 .badge.ok{background:var(--ok)}.badge.warn{background:var(--warn)}.badge.bad{background:var(--live)}
 .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px 16px}
 .kv div{display:flex;flex-direction:column}.kv span{color:var(--mute);font-size:12px}.kv b{font-weight:600;font-size:16px}
-.cam .sub{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-.cam .sub>span{display:block;color:var(--mute);font-size:12px;margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em}
-.cam .dg{margin:12px 0 0;color:var(--warn);font-size:14px}
+.camview .sub{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+.camview .sub>span{display:block;color:var(--mute);font-size:12px;margin-bottom:8px;text-transform:uppercase;letter-spacing:.06em}
+.camview .dg{margin:12px 0 0;color:var(--warn);font-size:14px}
 .bad2{color:var(--live)}.warn2{color:var(--warn)}
 h2{font:600 19px var(--serif);margin:0 0 4px}
 .sec{margin-bottom:24px}
@@ -156,7 +156,7 @@ header p{color:var(--gold);font-size:15px}
 .tile{border-radius:16px;padding:16px 20px;background:var(--surf)}
 .tile.on{border-color:rgba(111,220,154,.45)}
 .cam{border-radius:18px;padding:18px 22px;background:linear-gradient(var(--surf),#082a30)}
-.cam h3{font-size:19px}
+.camview h3{font-size:19px}
 h2{font-size:22px;margin-bottom:6px}
 .sec{margin-bottom:30px}
 .addr{border-radius:14px;background:var(--surf)}
@@ -360,7 +360,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .st-status{flex:1 1 240px;min-width:0;font-size:14px;color:var(--text)}
 .st-status.bad2{color:var(--warn)}
 .st-cfg{margin:0}
-.st-monitors{display:grid;grid-template-columns:minmax(0,1fr) 290px minmax(0,1fr);gap:16px;align-items:start}
+.st-monitors{display:grid;grid-template-columns:minmax(0,var(--stL,1fr)) 16px var(--stMid,290px) 16px minmax(0,var(--stR,1fr));align-items:start}
 .st-mon{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
 .st-mlabel{width:min(100%,calc(var(--stH)*16/9));display:flex;align-items:center;gap:10px;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .st-mlabel.prev{color:var(--ok)}
@@ -371,6 +371,8 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .st-screen.prev{border-color:var(--ok)}
 .st-screen.prog{border-color:var(--live);box-shadow:0 0 0 1px var(--live),0 10px 34px rgba(255,90,78,.2)}
 .st-screen img{display:block;width:100%;height:100%;object-fit:contain}
+.st-screen iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:#000}.st-screen .st-sname{z-index:2}
+.st-direct{margin-left:auto;padding:3px 10px;border-radius:8px;background:var(--surf2);color:var(--text);border:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}.st-direct[hidden]{display:none}
 .st-screen video{position:absolute;inset:0;display:none;width:100%;height:100%;object-fit:contain;background:#000}
 .st-screen.vid video{display:block}
 .st-pmode{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
@@ -437,13 +439,13 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .st-onair{background:var(--live);color:#1a0604;font-size:11px;font-weight:800;border-radius:6px;padding:2px 8px;letter-spacing:.06em}
 .st-scenes-h{margin-top:12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:var(--mute)}
 .st-scenes-h small{font-size:12px;font-weight:500;letter-spacing:0;text-transform:none}
-.st-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,360px));gap:10px}
-.st-tile{display:flex;overflow:hidden;border:2px solid var(--line);border-radius:12px;background:var(--surf)}
+.st-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--stTile,300px)),var(--stTile,360px)));gap:10px;max-height:var(--stScH,none);overflow:auto;align-content:start}
+.st-tile{position:relative;display:flex;overflow:hidden;border:2px solid var(--line);border-radius:12px;background:var(--surf)}
 .st-tile.prev{border-color:var(--ok);background:rgba(111,220,154,.08)}
 .st-tile.prog{border-color:var(--live);background:rgba(255,90,78,.1)}
 .st-tn{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:72px;padding:8px 12px 8px 8px;border-radius:0;background:none;color:var(--text);text-align:left}
-.st-thw{position:relative;flex:none;width:106px;aspect-ratio:16/9;overflow:hidden;border-radius:7px;background:linear-gradient(135deg,#06242a,#030f12);box-shadow:inset 0 0 0 1px var(--line)}
-.st-th{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.st-th:not([src]){display:none}
+.st-thw{position:relative;flex:none;width:calc(var(--stTile,303px)*.35);aspect-ratio:16/9;overflow:hidden;border-radius:7px;background:linear-gradient(135deg,#06242a,#030f12);box-shadow:inset 0 0 0 1px var(--line)}
+.st-th{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.st-th:not([src]){display:none}.st-thw .st-live{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .st-tx{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-size:15px;font-weight:700}
 .st-tx span.n{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .st-tags{display:flex;gap:6px;min-height:17px}
@@ -454,6 +456,37 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .st-tg:hover{background:var(--live);color:#1a0604}
 .btn.streaming{background:var(--live);color:#1a0604}
 @media(max-width:900px){.st-monitors{grid-template-columns:1fr}.st-mid{padding-top:0}.st-tpanel{width:100%;max-width:380px;margin:0 auto}.st-screen,.st-mlabel{width:100%}}
+/* Redimensionnement à la souris (studio-resize.js) : poignées entre les blocs */
+.st-split{position:relative;flex:none;touch-action:none;user-select:none;border-radius:6px}
+.st-split::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:3px;background:var(--mute);opacity:.45}
+.st-split:hover::after,.st-split:focus-visible::after,.st-split.drag::after{background:var(--gold);opacity:1}
+.st-split:focus-visible{outline:2px solid var(--warn);outline-offset:-2px}
+.st-split.st-v{cursor:col-resize;align-self:stretch}.st-split.st-v::after{width:4px;height:48px}
+.st-split.st-h{cursor:row-resize;height:14px}.st-split.st-h::after{width:64px;height:4px}
+.st-grip{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,var(--mute) 50% 58%,transparent 58% 70%,var(--mute) 70% 78%,transparent 78%)}
+.st-grip:hover{background-color:rgba(232,196,122,.35)}
+.st-ptz{position:relative;container-type:inline-size;width:var(--stPtzW,auto);max-width:100%}
+.st-ptz>.st-split.st-v{position:absolute;right:0;top:0;bottom:14px;width:12px}
+.st-ptzbody{max-height:var(--stPtzH,none);overflow:auto}
+@container (max-width:760px){.st-ptzbody{grid-template-columns:1fr}.st-ptzbody #cm-ptz{display:block}}
+@media(max-width:900px){.st-monitors{gap:16px}.st-split.st-v{display:none}}
+/* Mode caméra : grande image | commandes | autre écran + passage en direct ; positions sous l'image, scènes en bas */
+#st-camgo{display:block;margin:4px auto}#st-camgo[hidden]{display:none}
+#st-main.camview{display:grid;column-gap:0;row-gap:10px;align-items:start;grid-template-columns:minmax(0,1fr) 16px var(--camCtl,290px) 16px var(--camSide,300px);grid-template-areas:"head head head head head" "big h1 ctl h2 small" "big h1 ctl h2 trans" "pre h1 ctl h2 trans" "msg msg msg msg msg" "err err err err err" "sh sh sh sh sh" "tiles tiles tiles tiles tiles" "sc sc sc sc sc"}
+#st-main.camview :is(.st-monitors,.st-ptz,.st-ptzbody){display:contents}
+.camview .st-ptzhead{grid-area:head;margin:0}.camview .st-ptzside{margin-left:auto}
+.camview .st-monitors>.st-mon:first-child{grid-area:big}.camview .st-monitors>.st-mon:last-child{grid-area:small}
+.camview.live .st-monitors>.st-mon:first-child{grid-area:small}.camview.live .st-monitors>.st-mon:last-child{grid-area:big}
+.camview .st-mon .st-screen,.camview .st-mon .st-mlabel{width:100%}
+.camview #st-sp-l{grid-area:h1}.camview #st-sp-r{grid-area:h2}.camview :is(#st-sp-h,#st-sp-ph,#st-sp-pw){display:none}
+.camview .st-mid{grid-area:trans;padding:0}
+.camview #cm-ptz{grid-area:ctl;display:flex;flex-direction:column;gap:10px;margin:0;align-self:stretch;border-radius:16px}
+.camview #cm-ptz .ctl{justify-content:center;margin:4px 0}.camview #cm-ptz .joy{width:172px;max-width:100%}
+.camview #cm-ptz .ptzacts{flex-wrap:wrap}.camview #cm-ptz .ptzacts>*{flex:1 1 auto;justify-content:center}
+.camview #cm-pre{grid-area:pre;margin:0;border-radius:16px}.camview #cm-pre .hint{display:none}
+.camview #cm-pres{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.camview #cm-pres button{min-height:52px;font-size:15px}
+.camview #st-ptz-msg{grid-area:msg}.camview #st-err{grid-area:err}.camview .st-scenes-h{grid-area:sh;margin:0}.camview #st-scenes{grid-area:tiles}.camview #st-sp-sc{grid-area:sc}
+@media(max-width:1000px){#st-main.camview{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "big" "ctl" "trans" "pre" "small" "msg" "err" "sh" "tiles" "sc"}.camview :is(#st-sp-l,#st-sp-r){display:none}}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -569,6 +602,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <div id="studio" hidden>
 <div class="st-bar">
   <span class="st-dot" id="st-dot"></span><span class="st-status" id="st-status"></span>
+  <button class="btn sec2" id="st-layout" type="button" hidden title="Remettre toutes les tailles d'origine">↺ Tailles d'origine</button>
   <button class="btn sec2" id="st-vcam" type="button" hidden title="Le Programme passe en vraie vidéo grâce à la caméra virtuelle d'OBS">🎥 Vidéo fluide</button>
   <button class="btn sec2" id="st-cfgbtn" type="button" hidden>⚙ Réglages OBS</button>
   <button class="btn" id="st-conn" type="button">Se connecter</button>
@@ -583,9 +617,10 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <div id="st-main" hidden>
   <div class="st-monitors">
     <div class="st-mon">
-      <div class="st-mlabel prev">Aperçu <span style="font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute)">— la prochaine scène</span></div>
+      <div class="st-mlabel prev">Aperçu <span style="font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute)">— la prochaine scène</span><button class="st-direct" id="st-direct" type="button" hidden></button></div>
       <div class="st-screen prev" id="st-prev-box"><img id="st-prev-img" alt=""><span id="st-prev-name" class="st-sname"></span></div>
     </div>
+    <div class="st-split st-v" id="st-sp-l" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Partage entre Aperçu et Programme" title="Partage entre Aperçu et Programme — glisser à la souris, double-clic pour la taille d'origine"></div>
     <div class="st-mid">
       <div class="st-tpanel" id="st-trans">
         <button class="st-take" id="st-trig" type="button" disabled><span class="st-tk1">Passer en direct</span><span class="st-tk2" id="st-tk2">Choisissez une scène</span></button>
@@ -601,18 +636,24 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
         <div class="st-pop" id="st-pop" role="menu" hidden></div>
       </div>
     </div>
+    <div class="st-split st-v" id="st-sp-r" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Largeur des commandes de passage" title="Largeur des commandes de passage — glisser à la souris, double-clic pour la taille d'origine"></div>
     <div class="st-mon">
       <div class="st-mlabel prog">Programme <span id="st-onair" class="st-onair" hidden>EN DIRECT</span><span id="st-pmode" class="st-pmode"></span></div>
       <div class="st-screen prog" id="st-prog-box"><img id="st-prog-img" alt=""><video id="st-prog-vid" muted playsinline autoplay></video><span id="st-prog-name" class="st-sname"></span></div>
     </div>
   </div>
+  <div class="st-split st-h" id="st-sp-h" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Hauteur des écrans" title="Hauteur des écrans — glisser à la souris, double-clic pour la taille d'origine"></div>
+  <button class="btn sec2" id="st-camgo" type="button" hidden></button>
   <p id="st-err" class="hint bad2" hidden style="margin:0"></p>
   <div class="st-scenes-h">Scènes <small>Toucher une scène = la mettre en Aperçu · « ▶ Direct » = l'envoyer en direct tout de suite</small></div>
   <div class="st-tiles" id="st-scenes"></div>
+  <div class="st-split st-h" id="st-sp-sc" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Hauteur de la liste des scènes" title="Hauteur de la liste des scènes — glisser à la souris, double-clic pour la taille d'origine"></div>
   <div class="st-ptz" id="st-ptz" hidden>
-    <div class="st-ptzhead"><svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg><b id="st-ptz-name">Caméra PTZ</b><small>contrôle de la caméra</small><span class="st-ptzside" id="st-ptz-side">APERÇU</span></div>
+    <div class="st-ptzhead"><svg class="ic" aria-hidden="true"><use href="#i-cam"/></svg><b id="st-ptz-name">Caméra PTZ</b><small>contrôle de la caméra</small><span class="st-ptzside" id="st-ptz-side">APERÇU</span><button class="btn sec2 sm" id="st-camx" type="button">Retour au studio</button></div>
     <div class="st-ptzbody" id="st-ptz-body"></div>
     <p class="hint" id="st-ptz-msg" role="status"></p>
+    <div class="st-split st-h" id="st-sp-ph" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Hauteur du panneau caméra" title="Hauteur du panneau caméra — glisser à la souris, double-clic pour la taille d'origine"></div>
+    <div class="st-split st-v" id="st-sp-pw" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Largeur du panneau caméra" title="Largeur du panneau caméra — glisser à la souris, double-clic pour la taille d'origine"></div>
   </div>
 </div>
 </div>
@@ -1203,4 +1244,5 @@ r();setInterval(r,1000);
 </script>
 <script src="/ptz.js"></script>
 <script src="/studio.js"></script>
+<script src="/studio-resize.js"></script>
 <script>if(document.documentElement.classList.contains('dock')){const g=i=>document.getElementById(i);g('t-cam').click();setInterval(()=>{if(!document.hidden&&g('cm-main').hidden)g('t-cam').click()},5000)}   /* dock OBS : s'ouvre sur les caméras PTZ et relit la liste tout seul après une coupure du serveur */</script>

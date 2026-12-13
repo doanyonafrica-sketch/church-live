@@ -30,7 +30,9 @@ v.addEventListener('playing',()=>wait(false));
 /* Voyant « À l'antenne » : dans OBS, la page sait si sa source est visible à l'antenne (obsstudio.onActiveChange). On le dit au PC toutes les 2 s ;
    null = inconnu (navigateur ordinaire, ou OBS n'a pas encore donné l'état) : le PC se contente alors de « OBS reçoit l'image ». */
 let onAir=null;
-const tally=()=>{if(!CAM)return;try{fetch('/api/native/tally',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cam:CAM,live:onAir}),keepalive:true}).catch(()=>{})}catch{}};
+/* ?mon=1 : simple moniteur dans l'onglet Studio (pas OBS) : il se signale comme tel, sans voyant ni mesures */
+const MON=Q.has('mon')?Math.random().toString(36).slice(2,10):'';
+const tally=()=>{if(!CAM)return;try{fetch('/api/native/tally',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(MON?{cam:CAM,mon:MON}:{cam:CAM,live:onAir}),keepalive:true}).catch(()=>{})}catch{}};
 try{if(window.obsstudio)window.obsstudio.onActiveChange=a=>{onAir=!!a;tally()}}catch{}
 setInterval(tally,2000);tally();
 addEventListener('pagehide',()=>{onAir=false;tally()});
@@ -68,7 +70,7 @@ setInterval(()=>{
 /* mesures pour le journal, toutes les 10 s : cadence, tampon d'arrivée, temps de décodage, images perdues, gels (rien n'est affiché) */
 let prev=null;
 setInterval(async()=>{
-  if(!CAM||!pc||pc.connectionState!=='connected'){prev=null;return}
+  if(MON||!CAM||!pc||pc.connectionState!=='connected'){prev=null;return}
   try{
     let r=null;(await pc.getStats()).forEach(x=>{if(x.type==='inbound-rtp'&&x.kind==='video')r=x});
     if(!r)return;
@@ -78,5 +80,6 @@ setInterval(async()=>{
     if(sec<=0||df<0||de<0)return;
     fetch('/api/native/dome-stats',{method:'POST',headers:{'Content-Type':'application/json'},keepalive:true,body:JSON.stringify({cam:CAM,live:onAir,fps:df/sec,jb:de>0?(n.jb-p.jb)/de*1000:0,dec:df>0?(n.dt-p.dt)/df*1000:0,kbps:(n.by-p.by)*8/sec/1000,w:r.frameWidth||0,h:r.frameHeight||0,drop:r.framesDropped||0,lost:Math.max(0,r.packetsLost||0),frz:r.freezeCount||0})}).catch(()=>{});
   }catch{}},10000);
+if(MON)addEventListener('pagehide',closePc);
 connect();
 </script></body></html>

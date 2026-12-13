@@ -5,6 +5,10 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 ## Non publié
 
 ### Ajouts
+- **Onglet Studio : image directe de la caméra PTZ.** En mode caméra, l'Aperçu affiche la vidéo venant de la caméra (WebRTC des dômes activé, H.264), sans les habillages d'OBS ; « Voir l'image d'OBS » revient aux captures. Ce moniteur n'est pas compté comme « à l'antenne ».
+- **Onglet Studio : images plus fluides.** La vidéo de la caméra virtuelle est aussi affichée sur la tuile de la scène en direct (et dans l'Aperçu si c'est la même scène). Les autres images sont demandées à OBS beaucoup plus souvent (Aperçu jusqu'à 20 par seconde, tuiles jusqu'à 6 au total), la pause grandissant si OBS répond lentement.
+- **Onglet Studio : mode caméra PTZ.** Toucher la scène d'une caméra PTZ réorganise l'écran : grande image, manette à côté, positions dessous, Programme et « Passer en direct » toujours visibles. « Retour au studio » ou une scène normale revient à la vue habituelle.
+- **Onglet Studio : tout se redimensionne à la souris** (partage Aperçu / Programme, largeur des commandes, hauteur des écrans, taille des scènes, hauteur de leur liste, largeur et hauteur du panneau de la caméra PTZ). Tailles gardées sur le PC ; double-clic sur une poignée ou « ↺ Tailles d'origine » pour revenir. Fichier : `server/public/studio-resize.js`.
 - **Dômes IP : plus de coupure générale quand une caméra change.** Journal du 09/12 : MediaMTX redémarré 20 fois en 2 h 30, chaque fois toutes les images des dômes coupées dans OBS. Causes corrigées :
   - ajouter, changer d'adresse ou retirer **un** dôme se fait maintenant à chaud, chemin par chemin, par l'API locale de MediaMTX (vérifié avec le vrai MediaMTX 1.21.3) ; MediaMTX ne redémarre plus que si le code, le WebRTC ou le port SRT changent. Si l'API ne répond pas, retour à l'ancien comportement (redémarrage) ;
   - un dôme qui ne répond plus un instant (session ONVIF rouverte toutes les 10 min, flux réduit introuvable) **reste dans la liste** 10 minutes : MediaMTX réessaie seul. Jamais l'ancienne adresse d'une caméra qui a changé d'adresse ;

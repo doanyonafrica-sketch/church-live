@@ -147,9 +147,11 @@ function paintScenes(){
     const tx=document.createElement('span');tx.className='st-tx';tx.append(n,tg);
     b.append(th,tx);
     const g=document.createElement('button');g.type='button';g.className='st-tg';g.textContent='▶ Direct';g.title='Envoyer cette scène en direct tout de suite, sans effet';g.onclick=()=>setProgram(name);
-    t.append(b,g);tiles.append(t);
+    const gr=document.createElement('span');gr.className='st-grip';gr.title='Glisser : taille des scènes (double-clic : taille d\'origine)';
+    t.append(b,g,gr);tiles.append(t);
   }
   paintTake();
+  mirror();
   syncPtz();
 }
 function paintStream(){
@@ -159,7 +161,7 @@ function paintStream(){
 }
 
 /* ── Actions ── */
-async function setPreview(name){try{await req('SetCurrentPreviewScene',{sceneName:name});preview=name;paintScenes()}catch(e){setErr(e.message)}}
+async function setPreview(name){camOff=false;camStick=null;try{await req('SetCurrentPreviewScene',{sceneName:name});preview=name;paintScenes()}catch(e){setErr(e.message)}}
 async function setProgram(name){try{await req('SetCurrentProgramScene',{sceneName:name});program=name;paintScenes()}catch(e){setErr(e.message)}}
 
 /* ── Panneau de transitions (comme dans le Mode Studio d'OBS) ──
@@ -312,7 +314,7 @@ stStream.onclick=async()=>{
    Programme ≈ 9 images/s, Aperçu ≈ 4 images/s. La pause entre deux images grandit si OBS répond lentement
    (2 × le temps de réponse) : l'aperçu ne ralentit jamais le direct. Taille adaptée à l'écran (jusqu'à 960 px). */
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const running={prog:false,prev:false,th:false},MIN={prog:110,prev:240};
+const running={prog:false,prev:false,th:false},MIN={prog:40,prev:50};
 function shotW(box,max){return Math.min(max,Math.max(480,Math.ceil((box.clientWidth||480)*(window.devicePixelRatio||1)/160)*160))}
 async function frame(name,img,w){
   const j=await req('GetSourceScreenshot',{sourceName:name,imageFormat:'jpeg',imageWidth:w,imageCompressionQuality:60});
@@ -322,16 +324,16 @@ async function frame(name,img,w){
 }
 async function loop(kind){
   if(running[kind])return;running[kind]=true;
-  const img=kind==='prog'?progImg:prevImg,box=kind==='prog'?progBox:prevBox,max=kind==='prog'?960:640;
+  const img=kind==='prog'?progImg:prevImg,box=kind==='prog'?progBox:prevBox,max=960;
   try{
     while(state==='on'&&shown()&&!document.hidden){
       const name=kind==='prog'?program:preview;
       if(kind==='prog'&&vidOn){await sleep(400);continue}   /* la vidéo fluide remplace les images du Programme */
-      if(!name||(kind==='prev'&&name===program&&!vidOn)){await sleep(250);continue}   /* même scène des deux côtés : une seule image demandée */
+      if(!name||(kind==='prev'&&(name===program||prevBox.querySelector('iframe')))){await sleep(250);continue}   /* même scène des deux côtés : une seule image demandée */
       const t0=performance.now();let ok=true;
       try{await frame(name,img,shotW(box,max))}catch{ok=false}
       if(kind==='prog'&&preview===program&&img.src)prevImg.src=img.src;
-      await sleep(ok?Math.max(kind==='prev'&&vidOn?130:MIN[kind],(performance.now()-t0)*2):600);
+      await sleep(ok?Math.max(MIN[kind],(performance.now()-t0)*2):600);   /* au plus vite, sans jamais saturer OBS */
     }
   }finally{running[kind]=false}
 }
@@ -343,9 +345,10 @@ async function thumbLoop(){
     while(state==='on'&&shown()&&!document.hidden){
       if(!scenes.length){await sleep(1000);continue}
       const name=scenes[i++%scenes.length],t0=performance.now();let ok=true;
+      if(vidOn&&name===program){await sleep(30);if(scenes.length>1)continue;await sleep(500);continue}   /* cette tuile montre déjà la vraie vidéo */
       try{const j=await req('GetSourceScreenshot',{sourceName:name,imageFormat:'jpeg',imageWidth:240,imageCompressionQuality:45});
         if(j.imageData){thumbs.set(name,j.imageData);paintThumb(name)}}catch{ok=false}
-      await sleep(ok?Math.max(1500,(performance.now()-t0)*6):4000);
+      await sleep(ok?Math.max(150,(performance.now()-t0)*3):4000);
     }
   }finally{running.th=false}
 }
@@ -368,10 +371,43 @@ function setMode(txt,cls){pmode.textContent=txt;pmode.className='st-pmode '+(cls
 async function findVcam(){
   try{const ds=await navigator.mediaDevices.enumerateDevices();return ds.find(d=>d.kind==='videoinput'&&VCAM_RE.test(d.label||''))||null}catch{return null}
 }
+/* La vraie vidéo du Programme est réutilisée partout où la même scène est montrée (sa tuile, et l'Aperçu si c'est la même) : aucune charge de plus pour OBS */
+function mirror(){
+  const want=new Set();
+  if(vidOn){if(preview===program)want.add(prevBox);for(const im of tiles.querySelectorAll('.st-th'))if(im.dataset.n===program)want.add(im.parentNode)}
+  for(const v of $('studio').querySelectorAll('.st-live'))if(!want.has(v.parentNode)){v.parentNode.classList.remove('vid');v.srcObject=null;v.remove()}
+  for(const box of want){
+    let v=box.querySelector('.st-live');
+    if(!v){v=document.createElement('video');v.className='st-live';v.muted=true;v.autoplay=true;v.playsInline=true;box.insertBefore(v,box.querySelector('.st-sname'));if(box===prevBox)box.classList.add('vid')}
+    if(v.srcObject!==vstream){v.srcObject=vstream;v.play().catch(()=>{})}
+  }
+}
+/* Image directe de la caméra PTZ (WebRTC des dômes) dans l'Aperçu du mode caméra : fluide pour cadrer, mais sans les habillages ajoutés dans OBS */
+let directWant=store.get('tpr-studio-direct')!=='0',directBusy=false;
+const directBtn=$('st-direct');
+const directNeeded=()=>state==='on'&&shown()&&!!camSeen&&stMain.classList.contains('camview')&&!stMain.classList.contains('live')&&!(vidOn&&preview===program);
+async function directSync(){
+  if(directBusy)return;directBusy=true;
+  try{
+    let id='';
+    if(directNeeded()){
+      const cam=camSeen.id;
+      try{const n=await(await fetch('/api/native')).json(),d=(n.domes||[]).find(x=>x.id===cam);
+        if(n.dome&&n.web&&d&&d.live&&!d.error&&!/^(H265|HEVC)/i.test(d.enc||''))id=cam}catch{}
+      if(!directNeeded()||camSeen.id!==cam)id='';
+    }
+    directBtn.hidden=!id;directBtn.textContent=directWant?'Voir l\'image d\'OBS':'Voir la caméra en direct';
+    let f=prevBox.querySelector('iframe');
+    if(f&&(!directWant||f.dataset.cam!==id)){f.remove();f=null}
+    if(!f&&id&&directWant){f=document.createElement('iframe');f.dataset.cam=id;f.title='Image directe de la caméra';f.src='/dome.html?cam='+encodeURIComponent(id)+'&mon=1';prevBox.insertBefore(f,prevName)}
+  }finally{directBusy=false}
+}
+directBtn.onclick=()=>{directWant=!directWant;store.set('tpr-studio-direct',directWant?'1':'0');directSync()};
+setInterval(directSync,2000);
 function releaseVideo(){
   if(vstream){for(const t of vstream.getTracks())t.stop();vstream=null}
   try{vidEl.srcObject=null}catch{}
-  vidOn=false;progBox.classList.remove('vid');
+  vidOn=false;progBox.classList.remove('vid');mirror();
 }
 async function attachVideo(){
   if(vidOn||vbusy)return;vbusy=true;
@@ -384,7 +420,7 @@ async function attachVideo(){
         const stm=await navigator.mediaDevices.getUserMedia({audio:false,video:{deviceId:{exact:dev.deviceId},frameRate:{ideal:30}}});
         if(!ok()){for(const t of stm.getTracks())t.stop();break}
         vstream=stm;vidEl.srcObject=stm;await vidEl.play().catch(()=>{});
-        vidOn=true;progBox.classList.add('vid');setMode('vidéo fluide','ok');
+        vidOn=true;progBox.classList.add('vid');mirror();setMode('vidéo fluide','ok');
         const tr=stm.getVideoTracks()[0];if(tr)tr.onended=()=>{if(vstream===stm){releaseVideo();setMode('images en continu')}};
         break;
       }catch{await sleep(700)}   /* la caméra virtuelle met un instant à fournir des images */
@@ -412,6 +448,8 @@ const hasHost=(txt,h)=>!!h&&new RegExp('(?<![0-9.])'+String(h).replace(/[^0-9a-z
 const nameHit=(ns,c)=>{const n=norm(c.name);return n.length>=3&&ns.includes(n)};
 const ptzMap=new Map(),ptzHome=new Map();   /* scène → {cam, t} (relu au bout de 30 s) ; emplacements d'origine des panneaux déplacés */
 let ptzSeq=0;
+/* Mode caméra : toucher une scène PTZ (Aperçu) réorganise le Studio autour de la caméra. camStick : caméra qu'on pilotait (on reste dessus quand elle passe en direct) ; camOff : « Retour au studio » */
+let camStick=null,camOff=false,camSeen=null;
 async function sceneCam(name,depth=0){
   const hit=ptzMap.get(name);if(hit&&Date.now()-hit.t<30000)return hit.cam;
   const cams=await window.tprPtz.cams();let cam=null;
@@ -434,7 +472,7 @@ async function sceneCam(name,depth=0){
 function undockPtz(){
   if(window.tprPtz)window.tprPtz.detach();
   for(const[id,ph]of ptzHome){const n=$(id);if(n&&ph.parentNode)ph.parentNode.insertBefore(n,ph);ph.remove()}
-  ptzHome.clear();$('st-ptz').hidden=true;$('st-main').classList.remove('ptz');
+  ptzHome.clear();$('st-ptz').hidden=true;$('st-main').classList.remove('camview','live');$('st-camgo').hidden=true;directSync();
 }
 function dockPtz(cam,side){
   if(!window.tprPtz.attach(cam.id)){undockPtz();return}
@@ -443,7 +481,7 @@ function dockPtz(cam,side){
   $('st-ptz-name').textContent=cam.name;
   const sd=$('st-ptz-side');sd.textContent=side==='prog'?'EN DIRECT':'APERÇU';sd.className='st-ptzside '+side;
   $('st-ptz-msg').textContent=$('cm-info').textContent;
-  $('st-ptz').hidden=false;$('st-main').classList.add('ptz');
+  $('st-ptz').hidden=false;$('st-main').classList.add('camview');$('st-main').classList.toggle('live',side==='prog');directSync();
 }
 async function syncPtz(){
   const seq=++ptzSeq;
@@ -452,8 +490,13 @@ async function syncPtz(){
   let cam=null,side='';
   try{for(const[nm,sd]of[[preview,'prev'],[program,'prog']]){if(!nm)continue;const c=await sceneCam(nm);if(seq!==ptzSeq)return;if(c){cam=c;side=sd;break}}}catch{}
   if(seq!==ptzSeq)return;
-  if(cam)dockPtz(cam,side);else undockPtz();
+  camSeen=cam;
+  if(cam&&!camOff&&(side==='prev'||camStick===cam.id)){camStick=cam.id;$('st-camgo').hidden=true;dockPtz(cam,side);return}
+  undockPtz();
+  if(cam){const g=$('st-camgo');g.textContent='🎮 Piloter « '+cam.name+' »'+(side==='prog'?' (en direct)':'');g.hidden=false}
 }
+$('st-camgo').onclick=()=>{if(camSeen){camOff=false;camStick=camSeen.id;syncPtz()}};
+$('st-camx').onclick=()=>{camOff=true;camStick=null;syncPtz()};
 /* les messages de la caméra (modèle, « commande refusée »…) s'affichent aussi sous le panneau */
 new MutationObserver(()=>{if(!$('st-ptz').hidden)$('st-ptz-msg').textContent=$('cm-info').textContent}).observe($('cm-info'),{childList:true,characterData:true,subtree:true});
 
