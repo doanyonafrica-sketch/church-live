@@ -487,6 +487,20 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .camview #cm-pres{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}.camview #cm-pres button{min-height:52px;font-size:15px}
 .camview #st-ptz-msg{grid-area:msg}.camview #st-err{grid-area:err}.camview .st-scenes-h{grid-area:sh;margin:0}.camview #st-scenes{grid-area:tiles}.camview #st-sp-sc{grid-area:sc}
 @media(max-width:1000px){#st-main.camview{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "big" "ctl" "trans" "pre" "small" "msg" "err" "sh" "tiles" "sc"}.camview :is(#st-sp-l,#st-sp-r){display:none}}
+
+/* ===== Nouveautés : réglages de l'image, sécurité, enregistrement de secours, QR code ===== */
+.rsg .f.wide{grid-column:1/-1}
+.rsg .row2{display:flex;gap:8px;flex-wrap:wrap}.rsg .row2 .btn{padding:7px 12px}
+.rsg .btn.on{background:var(--gold);color:#1a1204;border-color:var(--gold)}
+.rsg h4{grid-column:1/-1;margin:8px 0 0;font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
+.rsg .recst{grid-column:1/-1;margin:0;font-size:14px;color:var(--mute)}
+#qrcard .qrrow{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+#qrcard #qrbox{width:220px;height:220px;background:#fff;border-radius:12px;padding:6px;flex:none}
+#qrcard #qrbox svg{display:block;width:100%;height:100%}
+#qrcard .qropt{flex:1;min-width:230px;display:flex;flex-direction:column;gap:10px}
+#qrcard .qropt label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:5px}
+#qrcard #qrnote{font-size:14px;color:var(--mute);margin:0}
+#qrcard #qrnote.err{color:var(--warn)}
 </style>
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -535,6 +549,13 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 
 <div id="link" hidden>
 <div class="card"><div class="sec"><h2>Avant le culte</h2><p>Un clic pour vérifier OBS, les téléphones, le Wi-Fi, le PC et l'accès Internet.</p><div class="acts"><button class="btn" id="chk" type="button">Tout vérifier</button></div><ul class="cklist" id="chkout" aria-live="polite"></ul></div></div>
+<div class="card" id="qrcard"><h2>Connexion par QR code</h2>
+<p class="hint">Sur le téléphone : Réglages, « Scanner le QR code du PC ». L'adresse, le code et le numéro de caméra se règlent tout seuls (plus rien à taper). Ne montrez ce QR code qu'à votre équipe : il contient le code de la caméra.</p>
+<div class="qrrow"><div id="qrbox" role="img" aria-label="QR code de connexion"></div>
+<div class="qropt"><label>Caméra<select id="qrcam"><option value="1">Caméra 1 (principale)</option><option value="2">Caméra 2</option><option value="3">Caméra 3</option><option value="4">Caméra 4</option></select></label>
+<label>Réseau du téléphone<select id="qrmode"><option value="local">Wi-Fi de l'église</option><option value="internet">Internet</option></select></label>
+<label id="qraddrl">Adresse du PC<select id="qraddr"></select></label>
+<p id="qrnote" role="status"></p></div></div></div>
 <div class="grid2"><div class="card"><div class="sec"><h2>Adresse à saisir sur le téléphone</h2><p>Dans Réglages de l'application, champ « Adresse du PC ».</p><div id="ips"></div><div id="pinbox" hidden><p style="margin-top:14px">Code d'appairage, à saisir une fois dans les Réglages du téléphone (champ « Code »). Il empêche un autre appareil du Wi-Fi de prendre la place d'une caméra.</p><div class="addr"><span class="nm">Code</span><code id="pin"></code><button data-c="pin">Copier</button></div></div></div>
 </div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div>
 </div></div>
@@ -732,6 +753,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
   </form></dialog>
 </section>
 
+<script src="/vendor/qrcode.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 function cp(t,b){navigator.clipboard.writeText(t);const x=b.textContent;b.textContent='Copié';b.classList.add('done');setTimeout(()=>{b.textContent=x;b.classList.remove('done')},1200)}
@@ -831,18 +853,36 @@ const RS_HTML='<details class="rs acc"><summary>Régler ce téléphone depuis le
   +'<div class="f"><span>Micro</span><button class="btn sec2" data-a="muted">Couper le micro</button></div>'
   +'<div class="f" data-cap="torch" hidden><span>Flash</span><button class="btn sec2" data-a="torch">Allumer</button></div>'
   +'<label class="f" data-cap="zoom" hidden><span>Zoom : <output data-o="zoom"></output></span><input type="range" min="1" max="1" step=".1" data-k="zoom"></label>'
+  +'<h4 data-cap="feat" hidden>Image</h4>'
+  +'<label class="f" data-cap="exp" hidden><span>Luminosité : <output data-o="exp"></output></span><input type="range" min="-2" max="2" step=".1" data-k="exp"></label>'
+  +'<div class="f" data-cap="exp" hidden><span>Luminosité automatique</span><button class="btn sec2" data-e="auto">Remettre en automatique</button></div>'
+  +'<div class="f" data-cap="focus" hidden><span>Mise au point</span><div class="row2"><button class="btn sec2" data-f="auto">Automatique</button><button class="btn sec2" data-f="lock">Verrouiller</button><button class="btn sec2" data-f="center">Au centre</button></div></div>'
+  +'<label class="f" data-cap="feat" hidden><span>Grille de cadrage (sur le téléphone)</span><select data-k="grid"><option value="off">Aucune</option><option value="thirds">Tiers (3 × 3)</option></select></label>'
+  +'<label class="f" data-cap="feat" hidden><span>Niveau (image droite)</span><select data-k="level"><option value="off">Caché</option><option value="on">Affiché</option></select></label>'
+  +'<h4 data-cap="feat" hidden>Sécurité</h4>'
+  +'<label class="f" data-cap="feat" hidden><span>Bouton « Terminer le direct »</span><select data-k="guard"><option value="on">Protégé : maintenir 2 secondes</option><option value="off">Un seul appui</option></select></label>'
+  +'<label class="f" data-cap="feat" hidden><span>Vibration à l\'antenne</span><select data-k="vib"><option value="on">Oui</option><option value="off">Non</option></select></label>'
+  +'<h4 data-cap="feat" hidden>Enregistrement de secours</h4>'
+  +'<label class="f" data-cap="feat" hidden><span>Enregistrer sur le téléphone</span><select data-k="rec"><option value="off">Non</option><option value="auto">Seulement si le Wi-Fi coupe</option><option value="on">Pendant tout le direct</option></select></label>'
+  +'<p class="recst" data-cap="feat" data-o="recst" hidden></p>'
   +'</div><p class="rsmsg" role="status" aria-live="polite"></p>'
   +'<p class="hint">Qualité et compression coupent l\'image une ou deux secondes ; le reste est immédiat. Les mêmes réglages restent disponibles sur le téléphone : le dernier changement fait foi.</p></details>';
-const KEYS=['q','prio','lite','fluid','codec','mvol','muted','torch','zoom'];
+const KEYS=['q','prio','lite','fluid','codec','mvol','muted','torch','zoom','exp','focus','grid','level','guard','vib','rec'];
+/* le téléphone a-t-il pris la valeur demandée ? (zoom et luminosité : à peu près ; « au centre » = verrouillée ; luminosité automatique = null) */
+const sameSet=(k,S,v)=>k==='zoom'?Math.abs(S.zoom-v)<.15:k==='exp'?(v===null?S.exp===null:typeof S.exp==='number'&&Math.abs(S.exp-v)<.16):k==='focus'?S.focus===(v==='center'?'lock':v):S[k]===v;
 function updSettings(room,el,x){
   const F=FORCE[room]||new Set(),S=x.settings&&x.settings.age<10000?x.settings:null,d=el.querySelector('.rs');d.hidden=!x.publisher;
   const g=d.querySelector('.rsg'),note=d.querySelector('.rsnote'),m=d.querySelector('.rsmsg'),now=Date.now();
   if(!S){g.hidden=true;m.textContent='';note.textContent=x.settings?'Liaison avec le téléphone interrompue…':'En attente des réglages du téléphone… S\'ils n\'apparaissent pas, l\'application du téléphone doit être mise à jour (même version que le PC).';return}
   note.textContent='';g.hidden=false;
   for(const k of KEYS){const pk=room+'|'+k,p=PEND[pk];if(!p)continue;
-    if(k==='zoom'?Math.abs(S.zoom-p.v)<.15:S[k]===p.v){delete PEND[pk];RMSG[room]={t:now,x:'Appliqué ✓'}}
+    if(sameSet(k,S,p.v)){delete PEND[pk];RMSG[room]={t:now,x:'Appliqué ✓'}}
     else if(now-p.t>8000){delete PEND[pk];F.add(k);RMSG[room]={t:now,x:'Le téléphone n\'a pas appliqué ce réglage.'}}}
-  g.querySelectorAll('[data-k]').forEach(c=>{const k=c.dataset.k;if(S[k]===undefined)return;
+  g.querySelectorAll('[data-k]').forEach(c=>{const k=c.dataset.k;if(S[k]===undefined&&k!=='exp')return;
+    if(k==='exp'){   /* luminosité : null = automatique (le curseur reste au milieu) */
+      if(S.emin==null)return;c.min=S.emin;c.max=S.emax;c.step=S.estep||.1;
+      if(PEND[room+'|exp']||document.activeElement===c)return;
+      const o=g.querySelector('[data-o="exp"]');c.value=S.exp===null?0:S.exp;if(o)o.textContent=S.exp===null?'Auto':(S.exp>0?'+':'')+(+S.exp).toFixed(1)+' EV';return}
     if(k==='zoom'&&S.zmin!=null){c.min=S.zmin;c.max=S.zmax;c.step=S.zstep||.1}
     if(PEND[room+'|'+k]||(document.activeElement===c&&!F.has(k)))return;
     c.value=S[k];const o=g.querySelector('[data-o="'+k+'"]');if(o)o.textContent=k==='zoom'?(+S[k]).toFixed(1)+'×':S[k]});
@@ -852,6 +892,14 @@ function updSettings(room,el,x){
   g.querySelector('[data-a="torch"]').textContent=pv('torch',S.torch)?'Éteindre':'Allumer';
   g.querySelector('[data-cap="torch"]').hidden=!S.ctorch;
   g.querySelector('[data-cap="zoom"]').hidden=!(S.zmax>S.zmin);
+  /* nouveautés : cachées pour une ancienne application (elle ne les connaît pas) ou un téléphone qui ne sait pas les faire */
+  const nf=!S.feat;
+  g.querySelectorAll('[data-cap="feat"]').forEach(e=>e.hidden=nf);
+  g.querySelectorAll('[data-cap="exp"]').forEach(e=>e.hidden=nf||S.emin==null);
+  g.querySelectorAll('[data-cap="focus"]').forEach(e=>e.hidden=nf||!S.cfocus);
+  g.querySelectorAll('[data-f]').forEach(b=>{const pf=PEND[room+'|focus'],cur=pf?(pf.v==='center'?'lock':pf.v):S.focus;b.classList.toggle('on',b.dataset.f===cur)});
+  const rs=g.querySelector('[data-o="recst"]');
+  if(rs&&S.feat)rs.textContent=!S.recok?'L\'enregistrement demande la dernière version de l\'application du téléphone (installez la mise à jour).':S.recon?'● Enregistrement en cours : '+hms(S.recsec||0)+' · '+(S.recmb||0)+' Mo (copie dans le téléphone, à récupérer dans ses Réglages).':'Aucun enregistrement en cours.';
   const r=RMSG[room];m.textContent=r&&now-r.t<10000?r.x:''}
 async function push(room,set){
   const x=LAST[room]||{},S=x.settings||{};
@@ -870,10 +918,14 @@ const roomOf=t=>{const c=t.closest('.cam');return c?c.dataset.room:null};
 let zT=0;
 $('cams').addEventListener('input',e=>{const c=e.target.closest('[data-k]');if(!c||c.type!=='range')return;const o=c.closest('.f').querySelector('[data-o]');
   if(o)o.textContent=c.dataset.k==='zoom'?(+c.value).toFixed(1)+'×':c.value;
+  if(c.dataset.k==='exp'){const room=roomOf(c),v=+c.value;o.textContent=(v>0?'+':'')+v.toFixed(1)+' EV';clearTimeout(zT);zT=setTimeout(()=>push(room,{exp:v}),150)}
   if(c.dataset.k==='zoom'){const room=roomOf(c),v=+c.value;clearTimeout(zT);zT=setTimeout(()=>push(room,{zoom:v}),120)}});
-$('cams').addEventListener('change',e=>{const c=e.target.closest('[data-k]');if(!c||c.dataset.k==='zoom')return;const room=roomOf(c),k=c.dataset.k;
+$('cams').addEventListener('change',e=>{const c=e.target.closest('[data-k]');if(!c||c.dataset.k==='zoom'||c.dataset.k==='exp')return;const room=roomOf(c),k=c.dataset.k;
   push(room,{[k]:k==='q'||k==='mvol'?+c.value:c.value})});
-$('cams').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const room=roomOf(b),k=b.dataset.a,S=(LAST[room]||{}).settings||{},p=PEND[room+'|'+k];
+$('cams').addEventListener('click',e=>{
+  const bf=e.target.closest('[data-f]');if(bf){push(roomOf(bf),{focus:bf.dataset.f});return}
+  const be=e.target.closest('[data-e]');if(be){push(roomOf(be),{exp:null});return}
+  const b=e.target.closest('[data-a]');if(!b)return;const room=roomOf(b),k=b.dataset.a,S=(LAST[room]||{}).settings||{},p=PEND[room+'|'+k];
   push(room,{[k]:!(p?p.v:S[k])})});
 /* Fiche du téléphone : contrôle automatique à la connexion (même présentation que le test d'aptitude) */
 function autoHtml(x){
@@ -1048,11 +1100,42 @@ const h=[1,2,3,4].map(n=>{const room=n===1?'main':'cam'+n,u=i.obs+(n===1?'':'?ro
 if(h!==window.lastObs){window.lastObs=h;$('obsl').innerHTML=h}
 if(i.pin){$('pinbox').hidden=false;$('pin').textContent=i.pin}
 $('ips').innerHTML=i.addresses.map(a=>'<div class="addr"><code>'+a+'</code><button data-t="'+a+'">Copier</button></div>').join('')||'<div class="empty">Aucun réseau détecté. Connectez le PC au Wi-Fi ou activez le partage de connexion USB du téléphone.</div>';
+try{qrCard()}catch{}
 $('p').classList.toggle('on',!!i.publishers);$('pt').textContent=i.publishers?'Connecté':'En attente';
 $('o').classList.toggle('on',!!i.viewers);$('ot').textContent=i.viewers?'Connecté':'En attente';
 const b=$('banner'),ok=i.publishers&&i.viewers;b.className=ok?'ready':'wait';
 $('bt').textContent=ok?'Tout est prêt':i.publishers?'Téléphone connecté, OBS en attente':i.viewers?'OBS connecté, téléphone en attente':'En attente du téléphone et d\'OBS';
 $('bs').textContent=ok?'OBS reçoit l\'image du téléphone.':i.publishers?'Ajoutez la Source Navigateur dans OBS (adresse plus bas).':i.viewers?'Saisissez l\'adresse du PC dans l\'application du téléphone.':'Le serveur est en marche.'}
+/* ===== Connexion par QR code : le téléphone le scanne (Réglages > « Scanner le QR code du PC ») et reprend adresse, code et numéro de caméra ===== */
+const okQrAddr=a=>/^[A-Za-z0-9.-]{1,120}(:\d{1,5})?$/.test(a);
+function qrPayload(o){   /* TPRLIVE1;m=local|internet;a=adresse;c=code;n=nom du PC;k=caméra */
+  if(!o||!okQrAddr(String(o.a||'')))return'';
+  const c=String(o.c||'');if(!/^[A-Za-z0-9._~-]{0,40}$/.test(c))return'';
+  const n=String(o.n||'').replace(/[^\w .-]/g,'').slice(0,40),k=+o.k;
+  const t='TPRLIVE1;m='+(o.m==='internet'?'internet':'local')+';a='+encodeURIComponent(o.a)+';c='+encodeURIComponent(c)+';n='+encodeURIComponent(n)+(k>=1&&k<=4?';k='+k:'');
+  return t.length<=400?t:''}
+let QRLAST='',QRADDRS='';
+function qrCard(){
+  const box=$('qrbox'),note=$('qrnote');if(!box||!INFO)return;
+  const m=$('qrmode').value==='internet'?'internet':'local',k=$('qrcam').value,sel=$('qraddr');
+  const ad=(INFO.addresses||[]).join('|');
+  if(ad!==QRADDRS){const keep=sel.value;QRADDRS=ad;sel.textContent='';for(const a of INFO.addresses||[]){const o=document.createElement('option');o.value=a;o.textContent=a;sel.appendChild(o)}if(keep&&(INFO.addresses||[]).includes(keep))sel.value=keep}
+  $('qraddrl').hidden=m==='internet';
+  let a='',c='',why='';
+  if(m==='internet'){
+    a=HS&&HS.ready?($('hadr').textContent||'').trim():'';c=($('hcode').textContent||'').trim();
+    if(!a||!okQrAddr(a)){a='';why='Internet n\'est pas prêt : activez-le plus bas, dans la carte « Internet ».'}}
+  else{a=sel.value;c=INFO.pin||'';if(!a)why='Aucun réseau détecté : connectez le PC au Wi-Fi.'}
+  const t=a?qrPayload({m,a,c,n:INFO.name,k}):'';
+  if(t===QRLAST&&(t||note.textContent===why))return;
+  QRLAST=t;note.classList.remove('err');
+  if(!t){box.textContent='';note.textContent=why||'QR code indisponible.';note.classList.add('err');return}
+  if(typeof qrcode!=='function'){QRLAST='';box.textContent='';note.textContent='Le générateur de QR code est absent (fichier vendor/qrcode.js).';note.classList.add('err');return}
+  try{const q=qrcode(0,'M');q.addData(t);q.make();box.innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true});
+    note.textContent='Caméra '+k+' · '+(m==='internet'?'par Internet':'Wi-Fi de l\'église')+' · '+a+'. Sur le téléphone, le QR code demande confirmation avant d\'être utilisé.'}
+  catch{QRLAST='';box.textContent='';note.textContent='Impossible de générer le QR code.';note.classList.add('err')}}
+['qrcam','qrmode','qraddr'].forEach(id=>$(id).addEventListener('change',()=>{try{localStorage['qr_'+id]=$(id).value}catch{}qrCard()}));
+try{for(const id of['qrcam','qrmode']){const v=localStorage['qr_'+id];if(v)$(id).value=v}}catch{}
 /* Boutons du test d'aptitude (démarrer / arrêter) */
 {const n5=$('net5');if(n5){try{n5.value=localStorage.net5||''}catch{}n5.addEventListener('input',()=>{try{localStorage.net5=n5.value}catch{};markNet()})}}   /* le nom du réseau 5 GHz est retenu entre deux lancements */
 /* Recherche des réseaux Wi-Fi : on les choisit dans une liste (aucune faute de frappe possible). Rien n'est choisi automatiquement. */
@@ -1131,7 +1214,7 @@ function hubShow(j){
     $('tunst').className='hint '+(tn.state==='up'?'ok':tn.state==='error'?'err':'');
     if(tn.state==='up')$('hadr').textContent=tn.host;
     if(!tn.enabled&&u.enabled&&(u.state==='cgnat'||u.state==='error'))$('upnpst').textContent+=' Essayez le tunnel gratuit ci-dessous.'}
-  $('hcode').textContent=j.code||'';hubPaint(j);
+  $('hcode').textContent=j.code||'';hubPaint(j);try{qrCard()}catch{}
   if(own){if(!hubIp)hubIpLoad();$('ownport').textContent=own;$('hadr').textContent=(hubIp||'(adresse publique en recherche…)')+':'+own}
   else $('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
 async function hubLoad(){try{hubShow(await hubCall('GET'))}catch{}}

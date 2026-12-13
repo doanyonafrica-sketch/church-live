@@ -238,7 +238,7 @@ const rep=(n,v)=>Array(n).fill(v);
   assert(!w.querySelectorAll()[0].attrs.src&&!w.querySelectorAll()[1].attrs.src,'direct en cours : la vidéo d\'attente libère sa mémoire');
   b.ev('hideUI()');assert.strictEqual(b.$('v').paused,true,'commandes cachées : aperçu en pause');assert.strictEqual(b.$('v').style.visibility,'hidden');assert.strictEqual(b.$('veil').hidden,false,'aperçu coupé : un message dit que le direct continue');
   b.ev('showUI()');assert.strictEqual(b.$('v').paused,false,'commandes visibles : aperçu rallumé');assert.strictEqual(b.$('v').style.visibility,'');assert.strictEqual(b.$('veil').hidden,true,'aperçu visible : pas de message');
-  await b.$('go').onclick();b.ev('updateWait()');assert(w.querySelectorAll()[0].attrs.src,'direct terminé : écran d\'attente rechargé');
+  b.ev('stopLive()');b.ev('updateWait()');assert(w.querySelectorAll()[0].attrs.src,'direct terminé : écran d\'attente rechargé');
   assert.strictEqual(b.ac.opts.latencyHint,'playback','audio : tampons longs en mode économique');
   b=load();assert.strictEqual(b.ev('liteWanted()'),false);await b.ev("applySet({lite:'on'})");assert(b.body.classList.contains('lite'),'PC : mode économique forcé');
   await b.ev("applySet({lite:'off'})");assert(!b.body.classList.contains('lite'));assert.strictEqual(b.$('lite').value,'off');
@@ -249,7 +249,7 @@ const rep=(n,v)=>Array(n).fill(v);
   await b.start();await b.connect();await b.run(3);b.ev('hideUI()');assert.deepStrictEqual(b.dims,[],'moins de 30 s de direct : écran inchangé');
   await b.run(30);assert.deepStrictEqual(b.dims,[true],'plus de 30 s, commandes cachées, pas sur secteur : écran sombre');
   b.ev('showUI()');assert.deepStrictEqual(b.dims,[true,false],'toucher : l\'écran revient');
-  b.ev('hideUI()');assert.deepStrictEqual(b.dims,[true,false,true]);await b.$('go').onclick();assert.deepStrictEqual(b.dims,[true,false,true,false],'fin du direct : écran normal');
+  b.ev('hideUI()');assert.deepStrictEqual(b.dims,[true,false,true]);b.ev('stopLive()');assert.deepStrictEqual(b.dims,[true,false,true,false],'fin du direct : écran normal');
   b=load({native:bb=>({status:()=>JSON.stringify({charging:true,battery:100}),dim:on=>bb.dims.push(on),keepAlive(){}})});
   await b.start();await b.connect();await b.run(40);b.ev('hideUI()');await b.run(2);assert.deepStrictEqual(b.dims,[],'sur secteur (mode automatique) : écran inchangé');
   b.$('eco').value='on';b.ev('applyDim()');assert.deepStrictEqual(b.dims,[true],'mode « toujours » : écran sombre même sur secteur');
@@ -258,7 +258,7 @@ const rep=(n,v)=>Array(n).fill(v);
 
   /* 17) arrêt du direct : tout repart de zéro (palier, débit retenu, modes automatiques) */
   b=load();await b.start();await b.connect();await b.run(30);await b.run(30,{o:{qualityLimitationReason:'cpu'}});assert(lvl(b)>0&&b.body.classList.contains('lite'));
-  await b.$('go').onclick();
+  b.ev('stopLive()');
   assert.strictEqual(lvl(b),0);assert.strictEqual(b.ev('goodKbps'),0);assert.strictEqual(b.ev('liteAuto'),false);assert(!b.body.classList.contains('lite'),'fin du direct : l\'interface normale revient');
   assert.strictEqual(b.ev('running'),false);
 
@@ -445,6 +445,55 @@ const rep=(n,v)=>Array(n).fill(v);
    assert.strictEqual(b.$('net').value,'internet');assert.strictEqual(b.$('haddr').value,'new.lhr.life');assert.strictEqual(b.ctx.localStorage.haddr,'new.lhr.life');
    /* f) rien de connu, ou déjà sur la bonne adresse : rien ne bouge */
    b=load({ls:{addr:'192.168.1.10:3000',extra:undefined},extra:{fetch:hello(['http://192.168.1.10:3000/hello'])}});await b.start(null);await drops(b,3);assert.strictEqual(b.$('addr').value,'192.168.1.10:3000');assert.strictEqual(b.ev("LB.filter(x=>x.ev==='follow').length"),0)}
+
+  /* 34) nouveautés : arrêt protégé (maintenir 2 s), luminosité, grille, niveau, vibration, QR code, enregistrement */
+  {
+    b=load();await b.start();await b.connect();
+    assert.strictEqual(b.ev('guardOn()'),true,'arrêt protégé par défaut');assert.strictEqual(b.$('gol').textContent,'Maintenir');
+    await b.$('go').onclick();assert.strictEqual(b.ev('running'),true,'un simple appui ne coupe plus le direct');
+    b.ev('holdStart()');assert.strictEqual(b.timers[b.timers.length-1].ms,2000,'il faut maintenir 2 secondes');assert.strictEqual(b.ev('holdT')!==0,true);
+    b.ev('holdCancel()');assert.strictEqual(b.ev('holdT'),0,'doigt levé trop tôt : rien ne se passe');assert.strictEqual(b.ev('running'),true);
+    b.ev('holdStart()');await b.timers[b.timers.length-1].f();await tick();assert.strictEqual(b.ev('running'),false,'maintenu 2 s : le direct se termine');
+    /* réglage « un seul appui » : l'ancien comportement */
+    b=load({ls:{guard:'off'}});await b.start();await b.connect();assert.strictEqual(b.$('gol').textContent,'Terminer');
+    await b.$('go').onclick();assert.strictEqual(b.ev('running'),false,'garde désactivée : un appui termine');
+
+    /* luminosité à la main : envoyée à la caméra, retenue, remise en automatique */
+    b=load();await b.start();await b.connect();
+    assert.strictEqual(await b.ev('setExp(1.5)'),true);assert.strictEqual(b.ev('expUser'),1.5);
+    assert(b.cons.some(c=>JSON.stringify(c).includes('"exposureCompensation":1.5')),'luminosité demandée à la caméra : '+JSON.stringify(b.cons.slice(-2)));
+    assert.strictEqual(await b.ev('setExp(9)'),true);assert.strictEqual(b.ev('expUser'),2,'bornée à la plage du téléphone');
+    await b.ev('setExp(null)');assert.strictEqual(b.ev('expUser'),null);
+    /* les autres réglages (flash, zoom) emportent la luminosité choisie : sinon ils l'écraseraient */
+    await b.ev('setExp(-1)');const nc=b.cons.length;await b.ev("setTorch(true)");
+    assert(b.cons.slice(nc).some(c=>JSON.stringify(c).includes('"exposureCompensation":-1')&&JSON.stringify(c).includes('"torch":true')),'flash + luminosité choisie dans la même demande : '+JSON.stringify(b.cons.slice(nc)));
+
+    /* ordres du PC : valeurs vérifiées puis enregistrées comme réglages locaux ; fausses valeurs ignorées */
+    b=load();await b.start();
+    await b.ev("applySet({guard:'off',vib:'off',grid:'thirds',level:'on',rec:'auto'})");
+    assert.strictEqual(b.$('guard').value,'off');assert.strictEqual(b.$('vib').value,'off');assert.strictEqual(b.$('grid').value,'thirds');assert.strictEqual(b.$('level').value,'on');assert.strictEqual(b.$('rec').value,'auto');
+    assert.strictEqual(b.ctx.localStorage.guard,'off');assert.strictEqual(b.ctx.localStorage.grid,'thirds');
+    assert(b.body.classList.contains('grid-thirds')&&b.body.classList.contains('lvl-on'),'grille et niveau affichés');
+    await b.ev("applySet({guard:'zzz',vib:1,grid:'diag',level:'oui',rec:'toujours'})");
+    assert.strictEqual(b.$('guard').value,'off');assert.strictEqual(b.$('grid').value,'thirds');assert.strictEqual(b.$('rec').value,'auto','valeurs fausses ignorées');
+    await b.ev("applySet({exp:1})");assert.strictEqual(b.ev('expUser'),1);await b.ev("applySet({exp:null})");assert.strictEqual(b.ev('expUser'),null);
+    /* le téléphone annonce au PC qu'il connaît ces réglages */
+    b.ev('reportSet()');const rp=b.sock().sent.filter(x=>x.type==='settings').pop();
+    assert.strictEqual(rp.feat,2);assert.strictEqual(rp.guard,'off');assert.strictEqual(rp.grid,'thirds');assert.strictEqual(rp.rec,'auto');assert.strictEqual(rp.recok,false,'pas d\'enregistrement sans la version native');assert.strictEqual(rp.emin,-2);
+
+    /* QR code du PC : seul le bon format est accepté ; l'adresse et le code sont revérifiés */
+    const q=t=>JSON.parse(JSON.stringify(b.ev('parseQR('+JSON.stringify(t)+')')));
+    assert.deepStrictEqual(q('TPRLIVE1;m=local;a=192.168.1.10%3A3000;c=123456;n=PC-EGLISE;k=2'),{m:'local',a:'192.168.1.10:3000',c:'123456',n:'PC-EGLISE',k:2});
+    assert.strictEqual(q('TPRLIVE1;m=internet;a=live.eglise.org;c=ab12;n=;k=1').m,'internet');
+    for(const bad of['','https://exemple.org','TPRLIVE1;a=evil.example/x;c=1','TPRLIVE1;a=192.168.1.10:3000;c=<script>','TPRLIVE1;a=%E0%A4%A;c=1','TPRLIVE1;a=1.2.3.4;c='+'9'.repeat(60)])assert.strictEqual(q(bad),null,'refusé : '+bad);
+    assert.strictEqual(q('TPRLIVE1;a=192.168.1.10:3000;c=1;k=9').k,0,'numéro de caméra hors 1 à 4 ignoré');
+    b.ev("applyQR(parseQR('TPRLIVE1;m=local;a=10.0.0.7%3A3000;c=654321;n=PC;k=3'))");
+    assert.strictEqual(b.$('addr').value,'10.0.0.7:3000');assert.strictEqual(b.$('code').value,'654321');assert.strictEqual(b.$('cam').value,'3');assert.strictEqual(b.ctx.localStorage.addr,'10.0.0.7:3000');
+
+    /* niveau : angle de l'horizon */
+    const rf=(x,y,a)=>+b.ev('rollFrom('+x+','+y+','+a+')');
+    assert(Math.abs(rf(0,9.8,0))<.01&&Math.abs(rf(9.8,0,90))<.01,'téléphone droit : 0°');assert(Math.abs(rf(1.7,9.65,0)+10)<.2,'penché de 10° : '+rf(1.7,9.65,0));
+  }
 
   console.log('OK page téléphone complète (suivi du PC si son adresse change, départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
 })().catch(e=>{console.error(e);process.exit(1)});

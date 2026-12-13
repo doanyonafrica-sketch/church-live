@@ -16,8 +16,13 @@ import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.content.ContentValues;
+import android.os.Environment;
 import android.os.PowerManager;
+import android.os.StatFs;
+import android.provider.MediaStore;
 import android.provider.Settings;
+import android.util.Base64;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import androidx.core.content.FileProvider;
@@ -395,6 +400,159 @@ public class MainActivity extends BridgeActivity {
                     }
                 }
             });
+        }
+
+        /* ===== Enregistrement de secours : le téléphone garde une copie de la vidéo dans le dossier privé de l'application (aucune autorisation) =====
+           La page envoie des morceaux de vidéo (MediaRecorder, toutes les 2 s) ; ils sont écrits à la suite dans un seul fichier.
+           Un nom de fichier n'est accepté que s'il a exactement la forme de ceux que la page crée : rien d'autre ne peut être lu, écrit ou supprimé. */
+        private File recDir() {
+            File d = new File(getFilesDir(), "rec");
+            if (!d.exists()) d.mkdirs();
+            return d;
+        }
+
+        private boolean recNameOk(String n) {
+            return n != null && n.matches("TPR-cam[1-4]-[0-9]{8}-[0-9]{6}\\.(mp4|webm)");
+        }
+
+        @JavascriptInterface
+        public boolean recAppend(String name, String b64) {
+            if (!recNameOk(name) || b64 == null) return false;
+            try {
+                byte[] data = Base64.decode(b64, Base64.DEFAULT);
+                FileOutputStream out = new FileOutputStream(new File(recDir(), name), true);
+                try {
+                    out.write(data);
+                } finally {
+                    out.close();
+                }
+                return true;
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        /* Place libre dans le téléphone, en octets (0 si Android ne la donne pas) */
+        @JavascriptInterface
+        public double recFree() {
+            try {
+                return (double) new StatFs(recDir().getPath()).getAvailableBytes();
+            } catch (Throwable t) {
+                return 0;
+            }
+        }
+
+        @JavascriptInterface
+        public String recList() {
+            JSONArray a = new JSONArray();
+            try {
+                File[] fs = recDir().listFiles();
+                if (fs != null) {
+                    java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+                        @Override
+                        public int compare(File x, File y) {
+                            return Long.compare(y.lastModified(), x.lastModified());
+                        }
+                    });
+                    for (File f : fs) {
+                        if (!f.isFile() || !recNameOk(f.getName())) continue;
+                        JSONObject o = new JSONObject();
+                        o.put("name", f.getName());
+                        o.put("size", f.length());
+                        a.put(o);
+                    }
+                }
+            } catch (Throwable ignored) {
+            }
+            return a.toString();
+        }
+
+        @JavascriptInterface
+        public boolean recDelete(String name) {
+            if (!recNameOk(name)) return false;
+            try {
+                return new File(recDir(), name).delete();
+            } catch (Throwable t) {
+                return false;
+            }
+        }
+
+        /* Copie l'enregistrement dans la galerie (dossier Movies/TPR Live), puis prévient la page : window.onTprRecExported(nom, réussi, raison) */
+        @JavascriptInterface
+        public void recExport(final String name) {
+            if (!recNameOk(name)) {
+                recDone(name, false, "nom invalide");
+                return;
+            }
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        File src = new File(recDir(), name);
+                        if (!src.isFile()) {
+                            recDone(name, false, "fichier introuvable");
+                            return;
+                        }
+                        if (Build.VERSION.SDK_INT < 29) {
+                            /* Android 9 et avant : copie dans le dossier Movies public (pas besoin de MediaStore) */
+                            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "TPR Live");
+                            if (!dir.exists() && !dir.mkdirs()) {
+                                recDone(name, false, "dossier Movies inaccessible");
+                                return;
+                            }
+                            copyTo(new FileInputStream(src), new FileOutputStream(new File(dir, name)));
+                            recDone(name, true, "");
+                            return;
+                        }
+                        ContentValues v = new ContentValues();
+                        v.put(MediaStore.Video.Media.DISPLAY_NAME, name);
+                        v.put(MediaStore.Video.Media.MIME_TYPE, name.endsWith(".mp4") ? "video/mp4" : "video/webm");
+                        v.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/TPR Live");
+                        v.put(MediaStore.Video.Media.IS_PENDING, 1);
+                        Uri uri = getContentResolver().insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v);
+                        if (uri == null) {
+                            recDone(name, false, "galerie inaccessible");
+                            return;
+                        }
+                        try {
+                            OutputStream os = getContentResolver().openOutputStream(uri);
+                            if (os == null) throw new Exception("écriture refusée");
+                            copyTo(new FileInputStream(src), os);
+                            ContentValues ok = new ContentValues();
+                            ok.put(MediaStore.Video.Media.IS_PENDING, 0);
+                            getContentResolver().update(uri, ok, null, null);
+                        } catch (Throwable t) {
+                            try {
+                                getContentResolver().delete(uri, null, null);
+                            } catch (Throwable ignored) {
+                            }
+                            throw t;
+                        }
+                        recDone(name, true, "");
+                    } catch (Throwable t) {
+                        recDone(name, false, t.getMessage() == null ? "erreur" : t.getMessage());
+                    }
+                }
+            }).start();
+        }
+
+        private void copyTo(InputStream in, OutputStream out) throws Exception {
+            try {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+            } finally {
+                try {
+                    in.close();
+                } catch (Throwable ignored) {
+                }
+                out.close();
+            }
+        }
+
+        private void recDone(String name, boolean ok, String why) {
+            callJs("window.onTprRecExported&&window.onTprRecExported(" + JSONObject.quote(String.valueOf(name)) + "," + ok + "," + JSONObject.quote(String.valueOf(why)) + ")");
         }
 
         /* Version installée, code de version et empreinte de la clé de signature (pour comprendre un refus de mise à jour) */

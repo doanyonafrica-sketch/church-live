@@ -82,6 +82,8 @@ jobs:
           echo "$KS_B64" | base64 -d > ~/.android/debug.keystore
           mkdir -p mobile/www && cp server/public/phone.html mobile/www/index.html && cp server/public/attente.mp4 server/public/attente.webm mobile/www/
           sed -i "s/const VERSION='dev'/const VERSION='${{ needs.version.outputs.v }}'/" mobile/www/index.html
+          # Lecture du QR code du PC (secours si le téléphone n'a pas BarcodeDetector) : la page charge vendor/jsQR.js
+          if [ -f server/public/vendor/jsQR.js ]; then mkdir -p mobile/www/vendor && cp server/public/vendor/jsQR.js mobile/www/vendor/; else echo "::warning::server/public/vendor/jsQR.js absent : la lecture du QR code ne marchera que sur les téléphones qui savent la faire seuls."; fi
           cd mobile
           npm install
           npx cap add android

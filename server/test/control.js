@@ -238,4 +238,18 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(html.includes('id="t-studio"')&&html.includes('<script src="/studio.js"></script>')&&fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8').includes("'help','studio'"),'onglet Studio branché');
 }
 
+
+/* QR code de connexion : seul un contenu valide part dans le QR code (même format que celui que lit le téléphone) */
+{const sl=(a,b)=>{const i=html.indexOf(a),j=html.indexOf(b,i);assert(i>=0&&j>i,'repère introuvable : '+a);return html.slice(i,j)};
+  const q=vm.runInContext(sl('const okQrAddr=','let QRLAST')+';({qrPayload})',vm.createContext({encodeURIComponent}));
+  assert.strictEqual(q.qrPayload({m:'local',a:'192.168.1.10:3000',c:'123456',n:'PC EGLISE',k:2}),'TPRLIVE1;m=local;a=192.168.1.10%3A3000;c=123456;n=PC%20EGLISE;k=2');
+  assert.strictEqual(q.qrPayload({m:'internet',a:'live.eglise.org',c:'ab12',n:'',k:1}),'TPRLIVE1;m=internet;a=live.eglise.org;c=ab12;n=;k=1');
+  assert.strictEqual(q.qrPayload({m:'local',a:'192.168.1.10:3000',c:'',n:'PC',k:9}),'TPRLIVE1;m=local;a=192.168.1.10%3A3000;c=;n=PC','sans code (PC sans appairage) ; caméra hors 1 à 4 : omise');
+  for(const bad of [null,{},{a:''},{a:'evil.example/x',c:'1'},{a:'1.2.3.4:3000',c:'a b'},{a:'(adresse publique en recherche…):8080',c:'1'},{a:'1.2.3.4',c:'x'.repeat(41)}])assert.strictEqual(q.qrPayload(bad),'','refusé : '+JSON.stringify(bad));
+  /* « appliqué » : le téléphone a-t-il pris la valeur demandée ? */
+  const w=vm.runInContext(sl('const sameSet=','function updSettings(')+';({sameSet})',vm.createContext({}));
+  assert(w.sameSet('exp',{exp:null},null)&&!w.sameSet('exp',{exp:1},null)&&w.sameSet('exp',{exp:1.02},1)&&!w.sameSet('exp',{exp:null},1));
+  assert(w.sameSet('focus',{focus:'lock'},'center')&&w.sameSet('focus',{focus:'auto'},'auto')&&!w.sameSet('focus',{focus:'auto'},'lock'));
+  assert(w.sameSet('guard',{guard:'off'},'off')&&w.sameSet('zoom',{zoom:2.1},2)&&!w.sameSet('zoom',{zoom:3},2));
+}
 console.log('OK vue simple du PC (états, connexion en mots)');

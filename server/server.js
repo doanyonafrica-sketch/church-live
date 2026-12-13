@@ -15,11 +15,14 @@ const clean=m=>{const o={};
   if(o.ssid)o.ssid=o.ssid.slice(0,32);
   o.t=Date.now();return o};
 /* Réglages du téléphone modifiables depuis le PC. Valeurs strictement vérifiées : le PC les envoie, le téléphone les revérifie. */
-const SETK={q:[480,720,1080],prio:['auto','sharp','fluid'],fluid:['off','on','max'],codec:['auto','h264','vp8'],lite:['auto','on','off']};
+const SETK={q:[480,720,1080],prio:['auto','sharp','fluid'],fluid:['off','on','max'],codec:['auto','h264','vp8'],lite:['auto','on','off'],
+  /* ajoutés : mise au point (« center » = au centre puis verrouillée, ordre seulement), grille, niveau, vibration, arrêt protégé, enregistrement de secours */
+  focus:['auto','lock','center'],grid:['off','thirds'],level:['off','on'],vib:['on','off'],guard:['on','off'],rec:['off','auto','on']};
 const num=(v,a,b)=>typeof v==='number'&&isFinite(v)&&v>=a&&v<=b;
 function cleanSet(m){const o={};if(!m||typeof m!=='object')return o;
   if(SETK.q.includes(m.q))o.q=m.q;
-  for(const k of['prio','fluid','codec','lite'])if(SETK[k].includes(m[k]))o[k]=m[k];
+  for(const k of['prio','fluid','codec','lite','focus','grid','level','vib','guard','rec'])if(SETK[k].includes(m[k]))o[k]=m[k];
+  if(m.exp===null||num(m.exp,-20,20))o.exp=m.exp;   /* luminosité (EV) ; null = automatique */
   if(Number.isInteger(m.mvol)&&m.mvol>=0&&m.mvol<=100)o.mvol=m.mvol;
   for(const k of['muted','torch'])if(typeof m[k]==='boolean')o[k]=m[k];
   if(num(m.zoom,0,100))o.zoom=m.zoom;
@@ -28,6 +31,10 @@ function cleanSet(m){const o={};if(!m||typeof m!=='object')return o;
 function cleanRep(m){const o=cleanSet(m);
   for(const k of['zmin','zmax','zstep'])if(num(m[k],0,1000))o[k]=m[k];
   if(typeof m.ctorch==='boolean')o.ctorch=m.ctorch;
+  for(const k of['emin','emax','estep'])if(num(m[k],-100,100))o[k]=m[k];
+  for(const k of['cfocus','recok','recon'])if(typeof m[k]==='boolean')o[k]=m[k];
+  for(const k of['recsec','recmb'])if(num(m[k],0,1e7))o[k]=m[k];
+  if(Number.isInteger(m.feat)&&m.feat>=0&&m.feat<=99)o.feat=m.feat;   /* 2 = le téléphone connaît ces nouveaux réglages ; absent = ancienne application */
   o.t=Date.now();return o}
 /* Modèle, mémoire et version de l'application du téléphone. Annoncés à CHAQUE connexion (message « device »), et aussi par le journal (anciennes versions de l'application).
    Avant, le téléphone ne les disait qu'une fois par ouverture de l'application : si le PC redémarrait ensuite, il ne les apprenait jamais (contrôle automatique sans modèle ni mémoire). */
@@ -495,8 +502,8 @@ function createServer(opts={}){
       if(m.type==='active'){if(role==='viewer')r.active=!!m.value;return}
       /* « à l'antenne » : OBS dit si cette caméra est dans le programme ET reçue. Seul OBS (viewer) peut l'affirmer. */
       if(m.type==='onair'){if(role==='viewer'){r.onair=m.value===true;send(r.publisher,{type:'onair',value:r.onair})}return}
-      if(m.type==='settings'){if(role==='publisher'){const n=cleanRep(m),sig=['q','prio','fluid','codec','lite','mvol','muted'].map(k=>k+'='+n[k]).join(' ');
-        if(sig!==r.sig){r.sig=sig;jlog('settings',{room,q:n.q,prio:n.prio,fluid:n.fluid,codec:n.codec,lite:n.lite,mvol:n.mvol,muted:n.muted})}   /* changement de réglage du téléphone */
+      if(m.type==='settings'){if(role==='publisher'){const n=cleanRep(m),sig=['q','prio','fluid','codec','lite','mvol','muted','focus','exp','grid','level','vib','guard','rec'].map(k=>k+'='+n[k]).join(' ');
+        if(sig!==r.sig){r.sig=sig;jlog('settings',{room,q:n.q,prio:n.prio,fluid:n.fluid,codec:n.codec,lite:n.lite,mvol:n.mvol,muted:n.muted,focus:n.focus,exp:n.exp,grid:n.grid,level:n.level,vib:n.vib,guard:n.guard,rec:n.rec})}   /* changement de réglage du téléphone */
         r.settings=n}return}
       if(m.type==='stats'){if(role==='publisher')r.stats=clean(m);return}
       if(m.type==='vstats'){if(role==='viewer')r.vstats=clean(m);return}

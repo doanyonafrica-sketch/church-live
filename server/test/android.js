@@ -13,7 +13,7 @@ for(const m of used)assert(exposed.has(m),'TPRNative.'+m+' est appelée par la p
 
 /* 2) service « direct en cours » : démarré une fois la caméra ouverte, arrêté à la fin, sans jamais gêner le direct */
 assert(phone.indexOf('await cam();running=true;keepAlive(true)')>0,'le service démarre après l\'ouverture de la caméra');
-assert(phone.includes('if(running){keepAlive(false);'),'le service s\'arrête à la fin du direct');
+assert(/function stopLive\(\)\{[^]*?keepAlive\(false\);/.test(phone),'le service s\'arrête à la fin du direct (arrêt, protégé ou non)');
 const helper=/const keepAlive=on=>\{[^\n]*\};/.exec(phone);assert(helper,'fonction keepAlive de la page');
 const run=(g)=>{const calls=[];const ctx={calls,...g(calls)};ctx.window=ctx;vm.createContext(ctx);vm.runInContext(helper[0]+';keepAlive(true);keepAlive(false)',ctx);return calls};
 assert.deepStrictEqual(run(c=>({TPRNative:{keepAlive:on=>c.push(on)}})),[true,false],'appelé avec true puis false');

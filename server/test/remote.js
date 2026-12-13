@@ -35,6 +35,21 @@ const sets=w=>w.q.filter(m=>m.type==='set').map(m=>m.set);
   r=await req(port,'POST','/api/phone/camR/set','{pas du json');assert.strictEqual(r.status,400,'JSON illisible refusé');
   await wait(100);assert.strictEqual(sets(p).length,1,'rien d\'autre n\'est arrivé au téléphone');
 
+  /* nouveautés : mise au point, luminosité, grille, niveau, vibration, arrêt protégé, enregistrement de secours */
+  r=await set('camR',{focus:'lock',exp:-0.5,grid:'thirds',level:'on',vib:'off',guard:'off',rec:'auto'});assert(r.status===200&&r.json.ok,'nouveaux réglages acceptés');await wait(100);
+  assert.deepStrictEqual(sets(p).pop(),{focus:'lock',exp:-0.5,grid:'thirds',level:'on',vib:'off',guard:'off',rec:'auto'});
+  r=await set('camR',{exp:null,focus:'center'});assert(r.status===200);await wait(100);assert.deepStrictEqual(sets(p).pop(),{focus:'center',exp:null},'luminosité automatique (null) et mise au point au centre');
+  for(const bad of [{focus:'x'},{focus:1},{grid:'diag'},{level:true},{vib:'maybe'},{guard:'non'},{rec:'toujours'},{exp:'1'},{exp:99}]){
+    r=await set('camR',bad);assert.strictEqual(r.status,400,'refusé : '+JSON.stringify(bad));}
+  /* le téléphone rapporte ses nouveaux réglages et ses capacités (champs bornés) */
+  p.send(JSON.stringify({type:'settings',q:1080,feat:2,guard:'on',vib:'on',grid:'off',level:'off',rec:'off',focus:'lock',cfocus:true,exp:null,emin:-2,emax:2,estep:.1,recok:true,recon:true,recsec:65,recmb:12,feat2:'x',guard2:'on'}));await wait(150);
+  const n2=(await req(port,'GET','/info')).json.rooms.find(x=>x.room==='camR').settings;
+  assert(n2.feat===2&&n2.guard==='on'&&n2.focus==='lock'&&n2.cfocus===true&&n2.exp===null&&n2.emin===-2&&n2.emax===2&&n2.recok===true&&n2.recon===true&&n2.recsec===65&&n2.recmb===12,'réglages et capacités rapportés : '+JSON.stringify(n2));
+  assert(!('feat2' in n2)&&!('guard2' in n2),'champs inconnus écartés');
+  p.send(JSON.stringify({type:'settings',q:1080,guard:'zzz',focus:'zzz',emin:1e9,feat:'x',recsec:-4}));await wait(150);
+  const n3=(await req(port,'GET','/info')).json.rooms.find(x=>x.room==='camR').settings;
+  assert(!('guard' in n3)&&!('focus' in n3)&&!('emin' in n3)&&!('feat' in n3)&&!('recsec' in n3),'valeurs fausses du téléphone écartées');
+
   /* cas particuliers */
   r=await set('camOld',{q:720});assert.strictEqual(r.status,409,'ancien téléphone : on dit qu\'il faut le mettre à jour');
   r=await set('inconnue',{q:720});assert.strictEqual(r.status,404,'caméra absente');
@@ -44,7 +59,7 @@ const sets=w=>w.q.filter(m=>m.type==='set').map(m=>m.set);
   r=await set('camR',{q:480},{Host:'evil.example:'+port});assert.strictEqual(r.status,403,'DNS rebinding refusé');
   r=await set('camR',{q:480},{Origin:'http://evil.example'});assert.strictEqual(r.status,403,'autre site refusé');
   r=await set('camR',{q:480},{'Sec-Fetch-Site':'cross-site'});assert.strictEqual(r.status,403,'requête inter-sites refusée');
-  await wait(100);assert.strictEqual(sets(p).length,1,'aucun ordre refusé n\'a atteint le téléphone');
+  await wait(100);assert.strictEqual(sets(p).length,3,'aucun ordre refusé n\'a atteint le téléphone');
 
   /* seul le téléphone peut rapporter ses réglages (OBS ne peut pas les falsifier) */
   const ov=await open(port,'viewer','camR');
