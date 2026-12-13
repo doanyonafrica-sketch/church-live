@@ -5,6 +5,7 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 ## Non publié
 
 ### Ajouts
+- **Fenêtre du PC : rangement.** Les sections secondaires sont repliées par défaut (onglet Connexion : Wi-Fi 5 GHz, Internet, démarrage de Windows, mode natif ; onglet Aide ; message aux téléphones ; onglet Caméras PTZ : ronde et adresses OBS). Un clic sur le titre déplie, et le choix est mémorisé. La barre d'onglets reste visible en défilant. L'onglet Connexion ne dépasse plus de la fenêtre à droite (adresses OBS). Nouveaux fichiers `rangement.css` et `rangement.js` ; rien n'est déplacé dans la page et la fenêtre flottante d'OBS n'est pas touchée.
 - **Téléphone et fenêtre du PC : 8 nouveautés pour filmer pendant le culte.** Chacune se règle sur le téléphone **et** depuis le PC (« Régler ce téléphone depuis le PC », même chemin que le flash et le micro ; les commandes n'apparaissent que si l'application du téléphone les connaît).
   - **Arrêt protégé** : « Terminer le direct » se maintient 2 secondes (un cercle se remplit, vibration à la fin). Un appui bref ne coupe plus rien. Réglable : « Un seul appui ».
   - **Mise au point** : toucher l'image fait la mise au point à cet endroit puis la **verrouille** (la caméra ne « cherche » plus quand quelqu'un passe devant). Bouton « Automatique » pour revenir. Depuis le PC : Automatique / Verrouiller / Au centre. Si le téléphone ne sait pas verrouiller, il le dit.

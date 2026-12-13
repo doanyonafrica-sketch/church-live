@@ -1,0 +1,37 @@
+/* Rangement de la fenêtre PC : sections repliables et mise en page plus calme.
+   Limité à la fenêtre normale ; le mode flottant (?dock=1) n'est pas touché. */
+html:not(.dock) header{padding-bottom:12px;margin-bottom:12px}
+html:not(.dock) header img{height:40px;filter:none}
+html:not(.dock) h1{font-size:22px}
+html:not(.dock) .tabs{position:sticky;top:8px;z-index:20;box-shadow:0 6px 18px rgba(0,0,0,.28)}
+html:not(.dock) .card{box-shadow:none}
+html:not(.dock) .st-scenes-h,html:not(.dock) .camview .sub>span{text-transform:none;letter-spacing:0}
+
+/* Titre cliquable d'une section repliable */
+.rg>.rg-h,.rg>.rg-hw>.rg-h{display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;user-select:none;border-radius:8px}
+.rg-h::after{content:"";flex:none;width:8px;height:8px;margin:0 4px 3px 0;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg);transition:transform .15s}
+.rg-h[aria-expanded=true]::after{transform:rotate(-135deg);margin-bottom:-3px}
+.rg-h:hover{color:var(--gold)}
+.rg-h:focus-visible{outline:2px solid var(--warn);outline-offset:2px}
+
+/* Section repliée : une simple rangée avec son titre */
+.rg-closed{background:var(--surf);border:1px solid var(--line);border-radius:14px;padding:0 18px;margin-bottom:10px}
+.rg-closed:hover{border-color:var(--mute)}
+.rg-closed .rg-h{margin:0!important;padding:13px 0}
+.rg-closed>*:not(.rg-h):not(.rg-hw){display:none!important}
+.rg-closed>.rg-hw>*:not(.rg-h){display:none!important}
+
+/* Connexion : l'essentiel en grand, le reste en rangées repliées sur deux colonnes */
+html:not(.dock) #link{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:start}
+html:not(.dock) #link>*{grid-column:1/-1}
+html:not(.dock) #link>.rg-closed{grid-column:auto}
+@media(max-width:760px){html:not(.dock) #link{display:block}}
+@media(prefers-reduced-motion:reduce){.rg-h::after{transition:none}}
+
+/* Rangées repliées : même taille de titre partout */
+.rg-closed .rg-h{font-size:16px}
+/* Connexion : les adresses OBS dépassaient la fenêtre à droite (page plus large que l'écran) */
+html:not(.dock) .grid2{grid-template-columns:minmax(0,330px) minmax(0,1fr)}
+html:not(.dock) .grid2 .addr code{font-size:13px}
+html:not(.dock) .grid2 .addr .nm{min-width:70px}
+@media(max-width:900px){html:not(.dock) .grid2{grid-template-columns:minmax(0,1fr)}}

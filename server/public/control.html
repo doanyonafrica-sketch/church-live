@@ -501,7 +501,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 #qrcard .qropt label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:5px}
 #qrcard #qrnote{font-size:14px;color:var(--mute);margin:0}
 #qrcard #qrnote.err{color:var(--warn)}
-</style>
+</style><link rel="stylesheet" href="/rangement.css">
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
 <div id="banner" class="wait"><i></i><div><div class="big" id="bt">Démarrage…</div><small id="bs"></small></div></div><button class="btn sec2" id="floatbtn" type="button" hidden aria-pressed="false">Fenêtre PTZ flottante</button></header>
@@ -1327,5 +1327,5 @@ r();setInterval(r,1000);
 </script>
 <script src="/ptz.js"></script>
 <script src="/studio.js"></script>
-<script src="/studio-resize.js"></script>
+<script src="/studio-resize.js"></script><script src="/rangement.js"></script>
 <script>if(document.documentElement.classList.contains('dock')){const g=i=>document.getElementById(i);g('t-cam').click();setInterval(()=>{if(!document.hidden&&g('cm-main').hidden)g('t-cam').click()},5000)}   /* dock OBS : s'ouvre sur les caméras PTZ et relit la liste tout seul après une coupure du serveur */</script>
