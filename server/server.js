@@ -174,7 +174,8 @@ function createServer(opts={}){
     if(t.state==='up'){addr=t.host;probe={kind:'tunnel',...await(opts.probe||precheck.probe)(t.url+'/')}}
     else if(own&&u.state==='open'&&u.externalIp){addr=u.externalIp+':'+own;probe={kind:'direct',...await(opts.probe||precheck.probe)('http://'+addr+'/')}}
     readDisk();
-    r.json({ok:true,...precheck.build({cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
+    let conflicts=null;try{conflicts=await(opts.conflicts||require('./netinfo').addressConflicts)();if(Array.isArray(conflicts)){const known=cams?cams.macs():[];conflicts=conflicts.map(x=>({...x,who:(known.find(c=>c.mac===x.mac||c.hw===x.mac)||{}).name||''}))}}catch{conflicts=null}
+    r.json({ok:true,...precheck.build({conflicts,cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
       hub:{configured:hi.configured,own,state:hi.state,error:hi.error,ownError:hi.ownError,phones:hi.phones},upnp:u,tunnel:t,
       apk:apkVer(),rooms:[...rooms.entries()].map(([k,x])=>roomFacts(k,x))})})});
   /* Adresse publique de la box (à saisir sur les téléphones) */
@@ -244,6 +245,16 @@ function createServer(opts={}){
     const was=tally.get(cam);tally.set(cam,{live:b.live,ts:Date.now()});
     if(tally.size>64)for(const k of tally.keys()){tally.delete(k);break}
     if(!was||was.live!==b.live)jlog('tally',{cam,live:b.live});
+    r.json({ok:true})});
+  /* Mesures de l'image reçue par OBS (page /dome.html, toutes les 10 s) : cadence, tampon d'arrivée, décodage, images perdues, gels.
+     Au journal à chaque fois quand le dôme est à l'antenne, sinon une fois par minute, et tout de suite dès qu'un gel, une perte ou une cadence trop basse apparaît. Réservé au PC. */
+  const domeSt=new Map();
+  app.post('/api/native/dome-stats',express.json({limit:'1kb'}),(q,r)=>{
+    if(!localOnly(q,r))return;
+    const s=natMod?natMod.cleanStats(q.body):null;if(!s)return r.status(400).json({ok:false,error:'Demande invalide.'});
+    const p=domeSt.get(s.cam)||{n:0,frz:0,drop:0};p.n++;
+    if(s.live===true||(s.frz||0)>p.frz||(s.drop||0)>p.drop||s.fps<12||p.n%6===1)jlog('dome-stats',s);
+    p.frz=s.frz||0;p.drop=s.drop||0;domeSt.set(s.cam,p);if(domeSt.size>64)for(const k of domeSt.keys()){domeSt.delete(k);break}
     r.json({ok:true})});
   /* WebRTC des dômes : la page /dome.html (dans OBS) envoie son offre ici, le PC la transmet à MediaMTX (local) et rend la réponse. Pas de CORS, un seul port. */
   app.post('/api/native/whep/:name',express.text({type:'*/*',limit:'64kb'}),(q,r)=>{

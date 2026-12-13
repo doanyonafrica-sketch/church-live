@@ -78,5 +78,9 @@ const GB=1024**3;
   const t0=Date.now(),lent=await probe(P+'/lent',{timeout:300});assert.strictEqual(lent.ok,false);assert(Date.now()-t0<2000,'ne bloque pas');
   assert.strictEqual((await probe('http://127.0.0.1:1/',{timeout:500})).ok,false);assert.strictEqual((await probe('pas une adresse')).ok,false);
   srv.closeAllConnections();srv.close();
+  {const ip=conf=>build({rooms:[],conflicts:conf}).items.find(x=>x.id==='ip');
+    assert.strictEqual(ip(undefined),undefined,'inconnu : rien d\'affiché');assert.strictEqual(ip(null),undefined);assert.strictEqual(ip([]).status,'ok');
+    const w=ip([{ip:'192.168.1.60',mac:'aa:bb:cc:dd:ee:02',who:'Chaire'},{ip:'192.168.1.7',mac:'11:22:33:44:55:66',who:''}]);
+    assert.strictEqual(w.status,'warn');assert(/192\.168\.1\.60[^.]*, utilisée par ce PC, l'est aussi par la caméra « Chaire »/.test(w.detail)&&/un appareil de MAC 11:22:33:44:55:66/.test(w.detail),w.detail)}
   console.log('precheck : OK');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

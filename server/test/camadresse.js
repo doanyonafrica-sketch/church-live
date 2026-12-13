@@ -38,6 +38,18 @@ const waitFor=async(f,ms=10000)=>{const t=Date.now();while(Date.now()-t<ms){if(a
     let ran=0;assert.strictEqual((await NI.arpTable({run:()=>{ran++;throw new Error('absent')},list:lst})).size,0,'commande arp absente : table vide, pas d\'erreur')}
   console.log('OK réseau : table ARP lue (Windows, Linux), balayage du réseau du PC seulement');
 
+  /* conflit d'adresse IP vu par Windows (événement 4199) : on ne lit que l'adresse et la MAC, quelle que soit la langue */
+  {const ev='2026-12-13T10:15:22.1234567+00:00|The system detected an address conflict for IP address 192.168.1.60 with the system having network hardware address AA-BB-CC-DD-EE-02. Network operations on this system may be disrupted as a result.\r\n'
+    +'2026-12-13T09:00:00.0000000+00:00|Le système a détecté un conflit d\'adresse pour l\'adresse IP 192.168.1.60 avec le système ayant l\'adresse matérielle réseau AA-BB-CC-DD-EE-02.\r\n'
+    +'2026-12-12T20:00:00.0000000+00:00|conflit 192.168.1.7 matériel 11-22-33-44-55-66\r\nligne sans date 192.168.1.9 aa-bb-cc-dd-ee-ff\r\n';
+    const c=NI.parseConflicts(ev);
+    assert.deepStrictEqual(c.map(x=>[x.ip,x.mac]),[['192.168.1.60','aa:bb:cc:dd:ee:02'],['192.168.1.7','11:22:33:44:55:66']],'dédoublonné, le plus récent d\'abord, MAC en minuscules avec « : » : '+JSON.stringify(c));
+    assert.deepStrictEqual(await NI.addressConflicts({win:false}),[],'hors Windows : rien à lire');
+    let args=null;const w=await NI.addressConflicts({win:true,run:(f,a,o,cb)=>{args=[f,a];cb(null,ev)}});
+    assert.strictEqual(w.length,2);assert(args[0]==='powershell.exe'&&/Id=4199/.test(args[1].join(' ')),'événement 4199 du journal Système');
+    assert.strictEqual(await NI.addressConflicts({win:true,run:(f,a,o,cb)=>cb(new Error('absent'))}),null,'PowerShell indisponible : inconnu (null), pas d\'erreur');
+    console.log('OK conflit d\'adresse IP vu par Windows : lecture de l\'événement 4199')}
+
   /* 3. branchement réel : caméra jamais vue, sans ONVIF, retrouvée par sa MAC puis confirmée par une vraie connexion TCP */
   {const d=fs.mkdtempSync(path.join(os.tmpdir(),'ca-'));
     const srv=net.createServer(s=>s.destroy());await new Promise(r=>srv.listen(0,'127.0.0.2',r));const port=srv.address().port;
@@ -63,5 +75,25 @@ const waitFor=async(f,ms=10000)=>{const t=Date.now();while(Date.now()-t<ms){if(a
       assert(!/WSL|172\.20/.test(o.text));assert(!/mot de passe|pass/i.test(o.text),'aucun mot de passe dans le tableau')}
     cams.close();srv.close()}
   console.log('OK branchement : caméra sans ONVIF jamais vue retrouvée par sa MAC, seule une adresse qui répond est reprise');
+
+  /* 5. tableau des adresses fiable : MAC annoncée par la caméra (pas celle de la table ARP), DHCP ou fixe, conflit quand un autre appareil répond à son adresse */
+  {const d=fs.mkdtempSync(path.join(os.tmpdir(),'ca5-'));
+    fs.writeFileSync(path.join(d,'cameras.json'),JSON.stringify([
+      {id:'c1',name:'Chaire',host:'127.0.0.61',port:80,user:'',pass:'',mac:'aa:bb:cc:dd:ee:09',hw:'aa:bb:cc:dd:ee:02',dhcp:true,rtsp:'rtsp://127.0.0.61/s'},
+      {id:'c2',name:'Fond',host:'127.0.0.62',port:80,user:'',pass:'',mac:'aa:bb:cc:dd:ee:03',hw:'aa:bb:cc:dd:ee:03',dhcp:false,rtsp:'rtsp://127.0.0.62/s'},
+      {id:'c3',name:'Vieille',host:'127.0.0.63',port:80,user:'',pass:'',rtsp:'rtsp://127.0.0.63/s'}]));
+    const routes={},app={use(){},get(p,...h){routes['GET '+p]=h},post(p,...h){routes['POST '+p]=h},put(){},delete(){}},logs=[];
+    const arpMac=async h=>({'127.0.0.61':'11:22:33:44:55:99','127.0.0.62':'aa:bb:cc:dd:ee:03'}[h]||'');
+    const cams=require('../camera').mount(app,{json:()=>(q,r,n)=>n&&n()},{dataDir:d,watchMs:600000,log:(k,o)=>logs.push([k,o]),wsd:async()=>[],sweep:async()=>new Map(),interfaces:()=>({}),arpMac});
+    const get=()=>new Promise(res=>{const h=routes['GET /api/cameras/adresses'],q={socket:{remoteAddress:'127.0.0.1'},headers:{host:'localhost:3000'}},r={status(c){r.c=c;return r},json:res};h[0](q,r,()=>h[h.length-1](q,r))});
+    const g=await get(),by=Object.fromEntries(g.cameras.map(c=>[c.id,c]));
+    assert.strictEqual(by.c1.mac,'aa:bb:cc:dd:ee:02','MAC annoncée par la caméra, pas celle de la table ARP');assert.strictEqual(by.c1.dhcp,true);assert.strictEqual(by.c1.conflict,true);assert.strictEqual(by.c1.seen,'11:22:33:44:55:99');
+    assert.strictEqual(by.c2.conflict,false,'même MAC des deux côtés : pas de conflit');assert.strictEqual(by.c2.dhcp,false);
+    assert.strictEqual(by.c3.mac,'');assert.strictEqual(by.c3.dhcp,null);assert.strictEqual(by.c3.conflict,false,'caméra qui ne dit rien d\'elle : pas d\'alarme');
+    assert(/Chaire : 127\.0\.0\.61\s+—\s+MAC aa:bb:cc:dd:ee:02\s+—\s+adresse donnée par la box \(DHCP\)[^\n]*ATTENTION : un autre appareil \(MAC 11:22:33:44:55:99\)/.test(g.text),'tableau : '+g.text);
+    assert(/Fond : [^\n]*adresse fixe réglée dans la caméra/.test(g.text)&&!/Fond : [^\n]*ATTENTION/.test(g.text));assert(/Vieille : 127\.0\.0\.63\s+—\s+MAC pas encore connue/.test(g.text));
+    await get();assert.strictEqual(logs.filter(l=>l[0]==='cam-conflit').length,1,'conflit noté une seule fois au journal');assert.strictEqual(logs.find(l=>l[0]==='cam-conflit')[1].vue,'11:22:33:44:55:99');
+    cams.close();
+    console.log('OK adresses fixes : MAC annoncée par la caméra, DHCP ou fixe, conflit signalé')}
   process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

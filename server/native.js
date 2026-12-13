@@ -19,6 +19,12 @@ const q=s=>"'"+String(s).replace(/'/g,"''")+"'";   /* texte YAML entre apostroph
 const NAME=/^[a-z0-9][a-z0-9-]{0,40}$/;
 const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.url))).map(x=>{const o={name:String(x.name),url:String(x.url)};if(/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.sub||'')))o.sub=String(x.sub);return o});
 
+/* Chemins MediaMTX d'une liste de dômes : nom → réglages (les mêmes que dans le fichier de configuration). Sert à comparer deux listes et à parler à l'API. */
+const pathMap=a=>{const m=new Map();for(const x of cleanSources(a)){
+  m.set(x.name,{source:x.url,sourceOnDemand:false,rtspTransport:'tcp'});
+  if(x.sub)m.set(x.name+'-sub',{source:x.sub,sourceOnDemand:true,rtspTransport:'tcp'})}return m};
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
 /* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie, WebRTC local pour les dômes).
    level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même).
    srt:false = le port SRT des téléphones reste fermé (dômes seulement). web:true = WebRTC (lecture par OBS, depuis ce PC seulement). */
@@ -75,7 +81,7 @@ function create(opts={}){
   const pollMs=opts.pollMs||2000,quickMs=opts.quickMs||QUICK;
   let dir=null;
   const cfgDir=()=>{if(!dir){dir=opts.dataDir?path.join(opts.dataDir,'native'):fs.mkdtempSync(path.join(os.tmpdir(),'tpr-native-'));fs.mkdirSync(dir,{recursive:true})}return dir};
-  let st='off',err='',child=null,level=0,crashes=0,gen=0,stopping=false,startedAt=0,cur=null,curSig='',lines=[],paths=[];
+  let st='off',err='',child=null,level=0,crashes=0,gen=0,stopping=false,startedAt=0,cur=null,curSig='',lines=[],paths=[],applied=new Map(),chain=Promise.resolve();
   let tProbe=null,tRestart=null,tPoll=null;
   const clearT=()=>{clearTimeout(tProbe);clearTimeout(tRestart);clearTimeout(tPoll);tProbe=tRestart=tPoll=null};
   const absolute=path.isAbsolute(binary);
@@ -116,7 +122,7 @@ function create(opts={}){
     const probe=()=>{
       if(my!==gen||st!=='starting')return;
       const s=net.connect({host:'127.0.0.1',port:ports.rtsp});
-      s.once('connect',()=>{s.destroy();if(my===gen&&st==='starting'){st='running';log('native-running',{level});poll(my)}});
+      s.once('connect',()=>{s.destroy();if(my===gen&&st==='starting'){st='running';log('native-running',{level});poll(my);queue(async()=>{if(my===gen&&st==='running'&&!await syncPaths(my))await restartNow('API des chemins indisponible')})}});
       s.once('error',()=>{s.destroy();
         if(my!==gen||st!=='starting')return;
         if(Date.now()-startedAt>READY_MAX){const c=child;child=null;gen++;st='error';err='Le serveur vidéo ne répond pas.';try{c&&c.kill('SIGKILL')}catch{}return}
@@ -131,6 +137,7 @@ function create(opts={}){
     let cfg;
     try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt,logLevel:opts.logLevel||'info'}),{mode:0o600})}
     catch(e){st='error';err='Configuration impossible : '+e.message;return}
+    applied=pathMap(o.sources);
     st='starting';startedAt=Date.now();
     let c;
     try{c=spawn(binary,[...pre,cfg],{windowsHide:true,stdio:['ignore','pipe','pipe']})}
@@ -161,9 +168,40 @@ function create(opts={}){
   }
 
   /* opt : {sources:[{name,url}] dômes à lire, web:true pour le WebRTC local, srt:false pour fermer le port SRT des téléphones} ; même demande = aucun redémarrage */
+  /* ── Dômes à chaud ──
+     Ajouter, changer ou retirer UN dôme ne redémarre plus MediaMTX (journal du 09/12 : 20 démarrages en 2 h 30, chacun coupait l'image de tous les dômes dans OBS et les téléphones en SRT).
+     L'API locale le fait chemin par chemin ; `applied` = ce que le MediaMTX en marche possède vraiment. Si l'API ne répond pas : retour à l'ancien comportement (redémarrage). */
+  const apiCall=(method,p,body)=>new Promise((res,rej)=>{
+    const d=body?JSON.stringify(body):'';
+    const rq=http.request({host:'127.0.0.1',port:ports.api,path:p,method,timeout:3000,headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(d)}},r=>{r.resume();r.on('end',()=>res(r.statusCode))});
+    rq.on('timeout',()=>rq.destroy(new Error('délai')));rq.on('error',rej);rq.end(d)});
+  const queue=f=>chain=chain.then(f,f);
+  async function syncPaths(my){
+    const want=pathMap(cur.sources),add=[],chg=[],del=[];
+    for(const [n,v] of want)if(!applied.has(n))add.push(n);else if(!same(applied.get(n),v))chg.push(n);
+    for(const n of applied.keys())if(!want.has(n))del.push(n);
+    if(!add.length&&!chg.length&&!del.length)return true;
+    if(level!==0)return false;                         /* configuration de secours : pas d'API */
+    try{
+      for(const n of del){const c=await apiCall('DELETE','/v3/config/paths/delete/'+n);if(my!==gen)return true;if(c!==200&&c!==404)return false;applied.delete(n)}
+      for(const n of [...chg,...add]){
+        let c=await apiCall('POST','/v3/config/paths/replace/'+n,want.get(n));
+        if(c===404)c=await apiCall('POST','/v3/config/paths/add/'+n,want.get(n));
+        if(my!==gen)return true;if(c!==200)return false;applied.set(n,want.get(n))}
+    }catch{return false}
+    log('native-paths',{add,chg,del});                 /* noms seulement : jamais d'adresse ni de mot de passe */
+    return true}
+  const restartNow=why=>{log('native-restart',{why});return stop().then(()=>{crashes=0;launch(cur,0)})};
+  const setSources=list=>{
+    cur.sources=list;                                  /* un redémarrage après plantage repart avec la liste à jour */
+    if(st!=='running')return Promise.resolve();        /* en démarrage : rattrapé dès que MediaMTX est prêt */
+    const my=gen;
+    return queue(async()=>{if(my===gen&&st==='running'&&!await syncPaths(my))await restartNow('API des chemins indisponible')})};
+
+  /* même code, mêmes réglages généraux : seuls les dômes ont pu changer → à chaud. Sinon redémarrage. */
   const start=(pin,opt={})=>{
-    const o={pin:pin||null,sources:cleanSources(opt.sources),web:!!opt.web,srt:opt.srt!==false},sig=JSON.stringify(o);
-    if(child&&(st==='starting'||st==='running')&&sig===curSig)return Promise.resolve();
+    const o={pin:pin||null,sources:cleanSources(opt.sources),web:!!opt.web,srt:opt.srt!==false},sig=JSON.stringify({pin:o.pin,web:o.web,srt:o.srt});
+    if(child&&(st==='starting'||st==='running')&&sig===curSig)return setSources(o.sources);
     log('native-restart',{why:whyRestart(cur,o)});   /* journal du 09/12 : 20 démarrages en 2 h 30, dont 7 en plein culte, sans qu'on sache lequel avait changé */
     return stop().then(()=>{crashes=0;curSig=sig;launch(o,0)});
   };
@@ -184,6 +222,7 @@ function create(opts={}){
   const streamId=(n,pin)=>'publish:cam'+n+(pin?':tpr:'+pin:'');
   const api={
     start,stop,killNow,available,
+    configFile:()=>path.join(cfgDir(),'mediamtx.yml'),
     pid:()=>child?child.pid:0,
     ports:()=>({...ports}),
     binary:()=>absolute&&available()?binary:'',
@@ -203,4 +242,10 @@ function tallyOnAir(t,readers,ready,now,ttl){
   if(!ready)return false;
   if(t&&typeof t.live==='boolean'&&now-t.ts<=(ttl||6000))return t.live;
   return readers>0}
-module.exports={create,buildConfig,cleanSources,hosts,PORTS,tallyOnAir,whyRestart};
+/* Mesures envoyées par la page /dome.html (image réellement reçue dans OBS) : que des nombres plausibles, sinon refusées */
+const num=(x,max)=>typeof x==='number'&&Number.isFinite(x)&&x>=0&&x<=max?Math.round(x*10)/10:null;
+function cleanStats(b){
+  if(!b||typeof b!=='object'||!/^[a-f0-9]{1,16}$/.test(String(b.cam||'')))return null;
+  const o={cam:String(b.cam),fps:num(b.fps,240),jb:num(b.jb,60000),dec:num(b.dec,5000),kbps:num(b.kbps,1e6),w:num(b.w,16384),h:num(b.h,16384),drop:num(b.drop,1e9),lost:num(b.lost,1e9),frz:num(b.frz,1e9),live:b.live===true?true:b.live===false?false:null};
+  return o.fps===null?null:o}
+module.exports={create,buildConfig,cleanSources,hosts,PORTS,tallyOnAir,whyRestart,cleanStats};

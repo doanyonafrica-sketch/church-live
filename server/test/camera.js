@@ -3,10 +3,11 @@ const assert=require('assert'),http=require('http'),crypto=require('crypto'),os=
 const {createServer}=require('../server');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const USER='admin',PASS='s3cret!',RTSP_PORT=18554;
-const log=[];const st={noPresets:false,noStatus:false,bright:50,focus:'AUTO'};
+const log=[];const st={noPresets:false,noStatus:false,bright:50,focus:'AUTO',down:false};
 const JPEG=Buffer.concat([Buffer.from([0xff,0xd8,0xff,0xe0]),Buffer.alloc(400,7),Buffer.from([0xff,0xd9])]);   /* fausse vignette */
 /* Fausse caméra : refuse tout appel sans bon mot de passe haché (sauf l'heure), horloge décalée de 2 h */
 const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=>{
+  if(st.down)return q.socket.destroy();     /* caméra injoignable (câble débranché) */
   const x=n=>(new RegExp('<(?:\\w+:)?'+n+'\\b[^>]*>([^<]*)<').exec(b)||[])[1];
   const env=body=>r.end('<?xml version="1.0"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tt="http://www.onvif.org/ver10/schema"><s:Body>'+body+'</s:Body></s:Envelope>');
   const fault=t=>{r.statusCode=400;env('<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:NotAuthorized</s:Value></s:Subcode></s:Code><s:Reason><s:Text>'+t+'</s:Text></s:Reason></s:Fault>')};
@@ -21,6 +22,7 @@ const cam=http.createServer((q,r)=>{let b='';q.on('data',d=>b+=d);q.on('end',()=
   const base='http://127.0.0.1:'+cam.address().port;
   switch(op){
     case'GetCapabilities':return env('<tds:GetCapabilitiesResponse xmlns:tds="d"><tds:Capabilities><tt:Media><tt:XAddr>http://10.9.9.9:'+cam.address().port+'/onvif/media_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>'+base+'/onvif/ptz_service</tt:XAddr></tt:PTZ><tt:Imaging><tt:XAddr>'+base+'/onvif/imaging_service</tt:XAddr></tt:Imaging></tds:Capabilities></tds:GetCapabilitiesResponse>');
+    case'GetNetworkInterfaces':return env('<tds:GetNetworkInterfacesResponse xmlns:tds="d"><tds:NetworkInterfaces token="eth0"><tt:Enabled>true</tt:Enabled><tt:Info><tt:Name>eth0</tt:Name><tt:HwAddress>AA:BB:CC:DD:EE:77</tt:HwAddress></tt:Info><tt:IPv4><tt:Enabled>true</tt:Enabled><tt:Config><tt:FromDHCP><tt:Address>127.0.0.1</tt:Address><tt:PrefixLength>24</tt:PrefixLength></tt:FromDHCP><tt:DHCP>true</tt:DHCP></tt:Config></tt:IPv4></tt:NetworkInterfaces></tds:GetNetworkInterfacesResponse>');
     case'GetDeviceInformation':return env('<tds:GetDeviceInformationResponse xmlns:tds="d"><tds:Manufacturer>FakeCam</tds:Manufacturer><tds:Model>Dome-X</tds:Model><tds:FirmwareVersion>1.2</tds:FirmwareVersion></tds:GetDeviceInformationResponse>');
     case'GetProfiles':return env('<trt:GetProfilesResponse xmlns:trt="m"><trt:Profiles token="main" fixed="true"><tt:Name>mainStream</tt:Name><tt:VideoEncoderConfiguration><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:VideoSourceConfiguration token="vsc"><tt:Name>vs</tt:Name><tt:SourceToken>vs1</tt:SourceToken></tt:VideoSourceConfiguration><tt:PTZConfiguration token="p"><tt:Name>ptz</tt:Name></tt:PTZConfiguration></trt:Profiles><trt:Profiles token="sub" fixed="true"><tt:Name>subStream</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles></trt:GetProfilesResponse>');
     case'GetStreamUri':return env('<trt:GetStreamUriResponse xmlns:trt="m"><trt:MediaUri><tt:Uri>rtsp://10.9.9.9:'+RTSP_PORT+'/'+x('ProfileToken')+'</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>');
@@ -171,6 +173,22 @@ const api=(port,method,url,body)=>new Promise((res,rej)=>{const d=body?JSON.stri
     assert(/^rtsp:\/\/admin:s3cret!@127\.0\.0\.1:\d+\/main$/.test(by.aa11bb22cc.url),'flux principal avec identifiants : '+by.aa11bb22cc.url);
     assert(by.bb22cc33dd.url===null&&by.bb22cc33dd.error,'caméra injoignable : pas d\'adresse, une raison : '+by.bb22cc33dd.error);
     assert.strictEqual(by.cc33dd44ee.url,'rtsp://admin:s3cret!@127.0.0.1:8554/manuel','adresse RTSP saisie à la main : sans ONVIF');
+    {const sv=JSON.parse(fs.readFileSync(path.join(dd,'cameras.json'),'utf8')).find(x=>x.id==='aa11bb22cc');
+      assert.strictEqual(sv.hw,'aa:bb:cc:dd:ee:77','vraie MAC lue chez la caméra (ONVIF), en minuscules');assert.strictEqual(sv.dhcp,true,'adresse donnée par la box (DHCP)')}
+    /* panne passagère : le dôme reste dans la liste de MediaMTX (qui réessaie seul) ; panne longue : retiré */
+    {
+      const real=Date.now;let off=0;Date.now=()=>real()+off;
+      try{
+        off=9*60e3+55e3;await m.sources();                       /* dernière lecture réussie, session ONVIF encore valide */
+        off=10*60e3+5e3;st.down=true;                            /* la session expire : elle est rouverte pendant la panne */
+        const g=(await m.sources()).find(x=>x.id==='aa11bb22cc');
+        assert(g.url===by.aa11bb22cc.url&&g.kept&&g.error,'panne passagère : adresse gardée, erreur toujours affichée : '+JSON.stringify(g));
+        off=22*60e3;const h=(await m.sources()).find(x=>x.id==='aa11bb22cc');
+        assert(h.url===null&&!h.kept&&h.error,'panne de plus de 10 min : retiré de la liste : '+JSON.stringify(h));
+        st.down=false;off=22*60e3+30e3;const b=(await m.sources()).find(x=>x.id==='aa11bb22cc');
+        assert(b.url===by.aa11bb22cc.url&&!b.kept&&b.error==='','caméra de retour : lue de nouveau : '+JSON.stringify(b));
+      }finally{Date.now=real;st.down=false}
+    }
     m.close();
   }
   r=await api(port,'POST','/api/cameras',{name:'Temp',host:'127.0.0.1',port:cp,user:USER,pass:PASS});await api(port,'DELETE','/api/cameras/'+r.json.camera.id);

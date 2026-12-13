@@ -677,7 +677,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
       </aside>
     </div>
     <div class="sec" style="margin-top:12px" id="cm-dome" hidden><h2>Pour OBS sans retard (WebRTC)</h2><p>Recommandé : l'image arrive dans OBS comme celle des téléphones, sans la mise en attente de la « Source média ». Dans OBS : <b>+</b> → <b>Navigateur</b> → collez l'adresse ci-dessous, largeur 1920, hauteur 1080.</p><p class="hint" id="cm-dome-st" role="status"></p><div class="acts" style="justify-content:flex-start"><button class="btn" id="cm-dome-on" type="button">Activer le WebRTC des dômes</button></div><div id="cm-dome-addr"></div></div>
-    <div class="sec" style="margin-top:12px"><h2>Adresse du flux pour OBS (secours : Source média)</h2><p>Dans OBS : <b>+</b> → <b>Source média</b> → décochez « Fichier local » → collez l'adresse. La caméra reste utilisable depuis OBS et depuis cette fenêtre en même temps.</p><div id="cm-obs"></div></div>
+    <div class="sec" style="margin-top:12px"><h2>Adresse du flux pour OBS (secours : Source média)</h2><p>Dans OBS : <b>+</b> → <b>Source média</b> → décochez « Fichier local » → collez l'adresse, et mettez la mise en mémoire tampon réseau au plus bas (0 à 1 Mo). À garder dans une scène de secours, prête à passer à l'antenne si l'image WebRTC se fige. La caméra reste utilisable depuis OBS et depuis cette fenêtre en même temps.</p><div id="cm-obs"></div></div>
   </div>
 
   <dialog id="cm-form"><form method="dialog" id="cm-f" autocomplete="off">

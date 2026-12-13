@@ -74,6 +74,10 @@ function build(f){
     if(f.firewall==='ok')add('firewall','ok','Pare-feu Windows : port du relais autorisé');
     else if(f.firewall==='declined'||f.firewall==='error')add('firewall','warn','Pare-feu Windows : port du relais non autorisé','Les téléphones en Internet risquent d\'être bloqués (voir le guide Internet).');
     if(h.own)add('video','info','Vidéo en chemin direct seulement','Ce PC n\'a pas de relais TURN : si le téléphone reste « En attente d\'OBS » en 4G, il faut un serveur avec TURN (dossier relay/).')}
+  /* Conflit d'adresse IP (Windows, dernières 24 h) : deux appareils sur la même adresse = image qui se coupe sans raison. null/absent = on ne sait pas : rien n'est affiché. */
+  if(Array.isArray(f.conflicts)){
+    if(!f.conflicts.length)add('ip','ok','Pas de conflit d\'adresse IP signalé par Windows','Dernières 24 heures.');
+    else add('ip','warn','Conflit d\'adresse IP signalé par Windows',f.conflicts.slice(0,3).map(x=>'L\'adresse '+x.ip+', utilisée par ce PC, l\'est aussi par '+(x.who?'la caméra « '+x.who+' »':'un appareil de MAC '+x.mac)+'.').join(' ')+' Donnez une adresse différente à chacun : réservation dans la box (bouton « Adresses fixes » de l\'onglet Caméras).')}
   const c={ok:0,warn:0,bad:0,info:0};for(const x of it)c[x.status]++;
   return{items:it,summary:c,ready:c.bad===0&&c.warn===0?true:c.bad===0?'warn':false};
 }

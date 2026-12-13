@@ -44,4 +44,19 @@ async function sweepArp({list=nets(),probe=null,run,win,ms=400,conc=96,cap=512}=
     s.setTimeout(ms);s.once('connect',f);s.once('timeout',f);s.once('error',f);try{s.connect(554,h)}catch{f()}}));
   let k=0;await Promise.all(Array.from({length:Math.min(conc,hosts.length)},async()=>{while(k<hosts.length){const h=hosts[k++];await touch(h)}}));
   return arpTable({run,list,win})}
-module.exports={nets,sameNet,linkSig,arpMac,arpTable,sweepArp,ip2n};
+/* Conflit d'adresse IP vu par Windows : journal Système, événement 4199 (« le système a détecté un conflit pour l'adresse IP … avec l'appareil d'adresse matérielle … »).
+   Le texte dépend de la langue de Windows : on n'en lit que l'adresse IPv4 et la MAC. Une ligne par événement : « date ISO|message ». */
+function parseConflicts(text){
+  const seen=new Map();
+  for(const l of String(text||'').split(/\r?\n/)){
+    const m=/^(\d{4}-\d\d-\d\dT[^|\s]+)\|(.*)$/.exec(l.trim());if(!m)continue;
+    const ip=(/\b(\d{1,3}(?:\.\d{1,3}){3})\b/.exec(m[2])||[])[1],mac=(/\b([0-9A-Fa-f]{2}(?:[-:][0-9A-Fa-f]{2}){5})\b/.exec(m[2])||[])[1],at=Date.parse(m[1]);
+    if(!ip||!mac||!at)continue;
+    const x={ip,mac:mac.toLowerCase().replace(/-/g,':'),at},k=x.ip+'|'+x.mac,o=seen.get(k);
+    if(!o||x.at>o.at)seen.set(k,x)}
+  return [...seen.values()].sort((a,b)=>b.at-a.at)}
+function addressConflicts({run=cp.execFile,win=process.platform==='win32',days=1}={}){
+  if(!win)return Promise.resolve([]);
+  const ps="Get-WinEvent -FilterHashtable @{LogName='System';Id=4199;StartTime=(Get-Date).AddDays(-"+(+days||1)+")} -MaxEvents 10 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated.ToString('o') + '|' + ($_.Message -replace '\\s+',' ') }";
+  return new Promise(res=>{try{run('powershell.exe',['-NoProfile','-NonInteractive','-Command',ps],{timeout:8000,windowsHide:true},(e,out)=>res(e?null:parseConflicts(out)))}catch{res(null)}})}
+module.exports={nets,sameNet,linkSig,arpMac,arpTable,sweepArp,ip2n,parseConflicts,addressConflicts};

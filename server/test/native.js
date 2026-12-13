@@ -6,6 +6,11 @@
 const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path'),net=require('net'),http=require('http'),dgram=require('dgram'),{spawn,spawnSync}=require('child_process');
 const native=require('../native');
 
+{const C=native.cleanStats,g={cam:'aa11',fps:29.96,jb:48.04,dec:2.1,kbps:3900,w:1920,h:1080,drop:2,lost:0,frz:1,live:false};
+  assert.deepStrictEqual(C(g),{cam:'aa11',fps:30,jb:48,dec:2.1,kbps:3900,w:1920,h:1080,drop:2,lost:0,frz:1,live:false},'nombres arrondis');
+  assert.strictEqual(C({...g,fps:NaN}),null);assert.strictEqual(C({...g,cam:'A b'}),null);assert.strictEqual(C(null),null);assert.strictEqual(C({...g,fps:'30'}),null,'cadence en texte refusée');
+  assert.strictEqual(C({...g,jb:-5}).jb,null,'valeur négative ignorée, le reste est gardé');assert.strictEqual(C({...g,live:'oui'}).live,null);
+  console.log('OK mesures de l\'image dans OBS : nettoyage');}
 /* raison d'un redémarrage de MediaMTX, écrite dans le journal (journal du 09/12 : 20 démarrages sans savoir lesquels avaient changé) : noms de caméras seulement, jamais d'adresse ni de code */
 {const W=native.whyRestart,o=(x={})=>({pin:'123456',srt:true,web:true,sources:[],...x}),S=(n,u,sub)=>({name:n,url:u,...(sub?{sub}:{})});
  assert.strictEqual(W(null,o()),'premier démarrage');
@@ -97,9 +102,67 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   await until(()=>n.status().state==='running'&&n.status().web===true,8000,'prêt avec WebRTC');
   await until(()=>n.status().paths.some(p=>p.name==='dome-aa11bb22cc'&&p.ready),4000,'dôme vu par l\'API');
   const pid5=n.pid();await n.start('111111',{srt:false,web:true,sources:DS});assert.strictEqual(n.pid(),pid5,'même demande : pas de redémarrage');
-  await n.start('111111',{srt:false,web:true,sources:[]});await until(()=>n.status().state==='running'&&n.pid()!==pid5,8000,'dôme retiré : redémarrage');
+  await n.start('111111',{srt:false,web:true,sources:[]});await wait(300);assert.strictEqual(n.pid(),pid5,'dôme retiré : MediaMTX n\'est PAS redémarré (chemin supprimé à chaud)');
+  await until(()=>!n.status().paths.some(p=>p.name==='dome-aa11bb22cc'),4000,'chemin du dôme supprimé');
   assert.deepStrictEqual(native.cleanSources([{name:'dome-x',url:'rtsp://10.0.0.9/b'},{name:'X y',url:'rtsp://10.0.0.9/b'},null,{name:'dome-y',url:'ftp://a'}]),[{name:'dome-x',url:'rtsp://10.0.0.9/b'}]);
-  console.log('OK dômes : sources, WebRTC local, redémarrage seulement si la demande change');
+  console.log('OK dômes : sources, WebRTC local, redémarrage seulement si les réglages généraux changent');
+
+  /* ───── dômes à chaud (journal du 09/12 : 20 redémarrages de MediaMTX en 2 h 30, chacun coupait tous les dômes dans OBS) ───── */
+  {
+    const LOG=path.join(tmp('tpr-fl-'),'api.jsonl'),calls=()=>fs.existsSync(LOG)?fs.readFileSync(LOG,'utf8').split('\n').filter(Boolean).map(l=>JSON.parse(l)).filter(x=>x.api).map(x=>x.api):[];
+    const ev=[],mkH=async()=>mk({log:(k,o)=>ev.push({k,o})}),yml=h=>fs.readFileSync(h.configFile(),'utf8');
+    const A={name:'dome-aa11bb22cc',url:'rtsp://admin:SECRET@192.168.1.50:554/s1'},B={name:'dome-bb22cc33dd',url:'rtsp://admin:SECRET@192.168.1.51:554/s1',sub:'rtsp://admin:SECRET@192.168.1.51:554/s2'};
+    const go=(h,src)=>h.start('111111',{srt:false,web:true,sources:src});
+    process.env.FAKE_LOG=LOG;delete process.env.FAKE_MODE;
+    let h=await mkH();await go(h,[A]);await until(()=>h.status().state==='running',8000,'prêt');
+    const pid=h.pid();
+    /* ajouter un dôme (avec son flux réduit) */
+    await go(h,[A,B]);assert.strictEqual(h.pid(),pid,'dôme ajouté : pas de redémarrage');
+    await until(()=>h.status().paths.some(p=>p.name==='dome-bb22cc33dd'),4000,'nouveau dôme vu par MediaMTX');
+    let c=calls();assert.deepStrictEqual(c.map(x=>x.op+' '+x.name),['replace dome-bb22cc33dd','replace dome-bb22cc33dd-sub'],'seul le nouveau dôme est touché : '+JSON.stringify(c));
+    assert.deepStrictEqual(c[0].body,{source:B.url,sourceOnDemand:false,rtspTransport:'tcp'},'flux principal lu en permanence, en TCP');
+    assert.deepStrictEqual(c[1].body,{source:B.sub,sourceOnDemand:true,rtspTransport:'tcp'},'flux réduit à la demande');
+    /* même liste : rien */
+    await go(h,[A,B]);assert.strictEqual(calls().length,2,'même liste : aucun appel');
+    /* adresse changée : seul ce chemin est remplacé */
+    const A2={...A,url:'rtsp://admin:SECRET@192.168.1.77:554/s1'};await go(h,[A2,B]);
+    c=calls();assert.deepStrictEqual(c.slice(2).map(x=>x.op+' '+x.name),['replace dome-aa11bb22cc'],'adresse changée : un seul chemin remplacé');assert.strictEqual(c[2].body.source,A2.url);assert.strictEqual(h.pid(),pid,'adresse changée : pas de redémarrage');
+    /* dôme retiré : son chemin et son flux réduit sont supprimés, l'autre reste */
+    await go(h,[A2]);c=calls();assert.deepStrictEqual(c.slice(3).map(x=>x.op+' '+x.name),['delete dome-bb22cc33dd','delete dome-bb22cc33dd-sub']);
+    assert.strictEqual(h.pid(),pid,'dôme retiré : pas de redémarrage');
+    await until(()=>!h.status().paths.some(p=>p.name==='dome-bb22cc33dd')&&h.status().paths.some(p=>p.name==='dome-aa11bb22cc'),4000,'l\'autre dôme est resté');
+    /* le journal ne dit que les noms */
+    const np=ev.filter(e=>e.k==='native-paths');assert(np.length>=3,'changements notés : '+JSON.stringify(ev));assert(!/SECRET|192\.168|rtsp:/.test(JSON.stringify(np)),'ni adresse ni mot de passe dans le journal');
+    assert.strictEqual(ev.filter(e=>e.k==='native-restart').length,1,'un seul redémarrage noté : le premier démarrage');
+    /* un redémarrage après plantage repart avec la liste À JOUR (pas celle du premier lancement) */
+    await wait(900);process.kill(h.pid(),'SIGKILL');
+    await until(()=>h.status().state==='running'&&h.pid()&&h.pid()!==pid,8000,'redémarrage après plantage');
+    assert(yml(h).includes('192.168.1.77')&&!yml(h).includes('dome-bb22cc33dd'),'configuration relue avec la liste à jour');
+    await h.stop();
+    console.log('OK dômes à chaud : ajout, adresse changée et retrait sans redémarrage, journal sans adresse, relance avec la liste à jour');
+
+    /* liste changée PENDANT le démarrage : rattrapée dès que MediaMTX est prêt */
+    h=await mkH();await go(h,[A]);await go(h,[A,B]);
+    await until(()=>h.status().state==='running'&&h.status().paths.some(p=>p.name==='dome-bb22cc33dd'),8000,'dôme ajouté pendant le démarrage');
+    await h.stop();
+    /* « remplacer » refuse un chemin inconnu (autres versions) : on l'ajoute */
+    process.env.FAKE_MODE='replace-404';fs.rmSync(LOG,{force:true});h=await mkH();await go(h,[A]);await until(()=>h.status().state==='running',8000,'prêt');
+    await go(h,[A,B]);assert.deepStrictEqual(calls().slice(0,2).map(x=>x.op+' '+x.name),['replace dome-bb22cc33dd','add dome-bb22cc33dd'],'remplacer refusé (404) → ajouter');
+    await h.stop();
+    /* l'API des chemins refuse tout : retour au redémarrage, avec la bonne liste */
+    process.env.FAKE_MODE='api-fail';fs.rmSync(LOG,{force:true});ev.length=0;h=await mkH();await go(h,[A]);await until(()=>h.status().state==='running',8000,'prêt');
+    const pidF=h.pid();await go(h,[A,B]);
+    await until(()=>h.status().state==='running'&&h.pid()&&h.pid()!==pidF,8000,'API en panne : redémarrage de secours');
+    assert(yml(h).includes('dome-bb22cc33dd'),'le dôme ajouté est dans la configuration relancée');
+    assert(ev.some(e=>e.k==='native-restart'&&/API des chemins indisponible/.test(e.o.why)),'raison notée : '+JSON.stringify(ev.map(e=>e.o)));
+    await h.stop();
+    /* configuration de secours (pas d'API) : changer un dôme = redémarrer, comme avant */
+    process.env.FAKE_MODE='reject-api';ev.length=0;h=await mkH();await go(h,[A]);await until(()=>h.status().state==='running'&&h.status().degraded,8000,'secours');
+    const pidD=h.pid();await go(h,[A,B]);
+    await until(()=>h.status().state==='running'&&h.pid()&&h.pid()!==pidD,10000,'secours : redémarrage');assert(yml(h).includes('dome-bb22cc33dd'));
+    await h.stop();delete process.env.FAKE_MODE;delete process.env.FAKE_LOG;
+    console.log('OK dômes à chaud : rattrapage au démarrage, « remplacer » refusé, API en panne et configuration de secours');
+  }
 
   /* arrêt */
   const pid3=n.pid();await n.stop();
@@ -187,6 +250,18 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
           assert.strictEqual(rsp.status,201,'WHEP : '+rsp.status+' '+rsp.body.slice(0,200));
           assert(/m=video/.test(rsp.body)&&/H264/i.test(rsp.body),'réponse WebRTC avec image H.264 : '+rsp.body.slice(0,300));
           console.log('OK vrai MediaMTX : dôme lu en RTSP puis proposé en WebRTC (réponse WHEP)');
+          /* ajouter puis retirer un dôme À CHAUD (API du vrai MediaMTX) : même processus, le premier dôme n'est jamais interrompu */
+          const pidR=dome.pid(),camSrc='rtsp://127.0.0.1:'+ports.rtsp+'/cam1',D1={name:'dome-test1',url:camSrc},D2={name:'dome-test2',url:camSrc};
+          await dome.start(PIN,{srt:false,web:true,sources:[D1,D2]});
+          assert.strictEqual(dome.pid(),pidR,'vrai MediaMTX : dôme ajouté sans redémarrage');
+          await until(()=>dome.status().paths.some(p=>p.name==='dome-test2'&&p.ready),15000,'2e dôme lu à chaud : '+JSON.stringify(dome.status())+' | '+dome.logs().join(' // '));
+          const rsp2=await whep(p2.web,'dome-test2',SDP);assert.strictEqual(rsp2.status,201,'WHEP du dôme ajouté à chaud : '+rsp2.status+' '+rsp2.body.slice(0,200));
+          assert(dome.status().paths.some(p=>p.name==='dome-test1'&&p.ready),'le premier dôme est resté lu');
+          await dome.start(PIN,{srt:false,web:true,sources:[{...D2,url:camSrc+'?x=1'}]});     /* D1 retiré, D2 changé d'adresse */
+          assert.strictEqual(dome.pid(),pidR,'vrai MediaMTX : dôme retiré et changé sans redémarrage');
+          await until(()=>!dome.status().paths.some(p=>p.name==='dome-test1')&&dome.status().paths.some(p=>p.name==='dome-test2'),8000,'dôme retiré, l\'autre gardé : '+JSON.stringify(dome.status()));
+          assert.strictEqual(dome.status().degraded,false);
+          console.log('OK vrai MediaMTX : dômes ajoutés, changés et retirés à chaud (API), sans redémarrage');
         }finally{await dome.stop()}
       }finally{for(const p of killAll)try{p.kill('SIGKILL')}catch{}}
     }
@@ -248,6 +323,10 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
     assert.strictEqual((await wh('dome-inconnu')).status,503,'dôme inconnu');
     assert.strictEqual((await wh('..%2Fapi')).status,503,'nom invalide refusé');
     assert.strictEqual((await wh('dome-aa11bb22cc',{'Sec-Fetch-Site':'cross-site'})).status,403,'réservé au PC');
+    const DS_={cam:'aa11bb22cc',fps:29.7,jb:48,dec:2.1,kbps:3900,w:1920,h:1080,drop:0,lost:0,frz:0,live:true};
+    assert.strictEqual((await call(sp,'POST','/api/native/dome-stats',DS_)).status,200,'mesures de l\'image dans OBS acceptées');
+    assert.strictEqual((await call(sp,'POST','/api/native/dome-stats',{...DS_,cam:'../x'})).status,400,'caméra douteuse refusée');assert.strictEqual((await call(sp,'POST','/api/native/dome-stats',{...DS_,fps:'vite'})).status,400,'cadence absente ou illisible refusée');
+    assert.strictEqual((await call(sp,'POST','/api/native/dome-stats',DS_,{'Sec-Fetch-Site':'cross-site'})).status,403,'mesures : réservées au PC');
     assert.strictEqual((await call(sp,'POST','/api/native',{})).status,400,'demande vide refusée');assert.strictEqual((await call(sp,'POST','/api/native',{dome:'oui'})).status,400);
     srv.shutdown();await wait(600);
     srv=mkSrv();await new Promise(rr=>srv.listen(0,'127.0.0.1',rr));sp=srv.address().port;
