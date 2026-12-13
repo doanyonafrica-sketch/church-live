@@ -1,0 +1,8 @@
+Bibliothèques tierces pour la connexion par QR code (copiées telles quelles, sans modification).
+
+qrcode.js  : qrcode-generator 2.0.4, licence MIT (Kazuhiko Arase)        -> dessine le QR code dans la fenêtre du PC
+jsQR.js    : jsQR 1.4.0, licence Apache-2.0 (Cosmo Wolfe)                -> lit le QR code sur le téléphone
+             (texte de la licence : jsQR.LICENSE.txt)
+
+Sources : https://www.npmjs.com/package/qrcode-generator  et  https://www.npmjs.com/package/jsqr
+Sans ces deux fichiers, la carte « Connexion par QR code » affiche « générateur absent » et le téléphone ne sait pas lire le QR code.

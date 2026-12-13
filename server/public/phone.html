@@ -234,6 +234,42 @@ body.run:not(.ui) #adj{display:none}
 #recfiles .rf button{flex:1;border-radius:10px;padding:8px;font-weight:700;background:rgba(243,236,217,.12);border:1px solid var(--line)}
 #recfiles .rf button.warn{background:var(--live);border-color:var(--live);color:#fff}
 body.lite #adj{background:rgba(4,26,31,.95)}
+
+/* ===== Revue du design (déc. 2026) : rien n'est retiré (mêmes réglages, mêmes mesures), tout est mieux rangé =====
+   1) Réglages en onglets : une section à la fois, sur deux colonnes en paysage (avant : une longue liste à faire défiler).
+   2) Écran d'attente : le message du PC et le bouton ne passent plus par-dessus les textes « Prêt à démarrer ».
+   3) Haut de l'écran pendant le direct : pastille et heure sur une ligne, mesures plus discrètes, badges décalés à gauche des boutons. */
+#stabs{display:none}
+#sheet.tabs .sh{flex-wrap:wrap;align-items:center;gap:8px 14px}
+#sheet.tabs .sh h2{order:0}#sheet.tabs .sh #close{order:2}
+#sheet.tabs #stabs{display:flex;order:3;flex:1 0 100%;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+#sheet.tabs #stabs::-webkit-scrollbar{display:none}
+#stabs button{flex:none;min-height:40px;padding:8px 15px;border-radius:999px;background:rgba(243,236,217,.08);border:1px solid var(--line);font-weight:600;font-size:14px;white-space:nowrap}
+#stabs button.on{background:var(--gold);border-color:var(--gold);color:#1a1204}
+#sheet.tabs .grp{display:none}
+#sheet.tabs .grp.act{display:block}
+#sheet.tabs .grp>summary{display:none}
+body:not(.cam) #msg,body.nocam #msg{bottom:auto;top:60px}
+#top{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px}
+#chips,#alert{flex:0 0 100%}
+#chips{gap:4px}
+#chips span{font-size:12px;padding:2px 8px;border:0;background:rgba(4,26,31,.6);color:#cfe6e2}
+@media (orientation:landscape){
+  dialog#sheet{width:min(880px,calc(100% - 24px))}
+  #sheet.tabs .sh{padding:12px 20px 10px}
+  #sheet.tabs .sh h2{font-size:22px}
+  #sheet.tabs #stabs{order:1;flex:1 1 0;min-width:0;padding:0}
+  #sheet.tabs .grp.act{display:grid;grid-template-columns:1fr 1fr}
+  #sheet.tabs .grp.act>.fld{min-width:0}
+  #sheet.tabs .grp.act>.fld[data-wide],#sheet.tabs .grp.act>.fld:only-child{grid-column:1/-1}
+  #rtop{right:calc(var(--rail) + 4px)}
+}
+@media (orientation:portrait){
+  .wt{padding-bottom:calc(160px + env(safe-area-inset-bottom))}
+  body.run #top,body.run #rtop{top:54px}
+  body.run #vu{top:110px}
+  #msg{bottom:calc(164px + env(safe-area-inset-bottom))}
+}
 </style>
 <body><div id="app">
 <div id="stage">
@@ -272,8 +308,8 @@ body.lite #adj{background:rgba(4,26,31,.95)}
 
 <dialog id="sheet">
   <div class="sh"><h2>Réglages</h2><button id="close">Fermer</button></div>
-  <details class="grp" open><summary>Connexion au PC</summary>
-  <div class="fld"><button id="qrscan" type="button">Scanner le QR code du PC</button><p class="hint" id="qrhint">Plus besoin de taper l'adresse ni le code : sur le PC, onglet « Connexion », choisissez la caméra, puis scannez le QR code affiché.</p></div>
+  <details class="grp" open><summary data-short="Connexion">Connexion au PC</summary>
+  <div class="fld" data-wide><button id="qrscan" type="button">Scanner le QR code du PC</button><p class="hint" id="qrhint">Plus besoin de taper l'adresse ni le code : sur le PC, onglet « Connexion », choisissez la caméra, puis scannez le QR code affiché.</p></div>
   <div class="fld"><label for="net">Type de connexion</label><select id="net"><option value="local">Wi-Fi de l'église (le PC est sur le même réseau)</option><option value="internet">Internet (4G, ou un autre Wi-Fi) : via le serveur relais</option></select><p class="hint" id="nethint"></p></div>
   <div class="fld" id="fl-addr"><label for="addr">Adresse du PC</label><input type="text" id="addr" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="192.168.1.10:3000"><p class="hint">Elle s'affiche dans la fenêtre TPR Live sur le PC, ou touchez « Rechercher le PC ».</p><button id="scan">Rechercher le PC</button><div id="found"></div></div>
   <div class="fld" id="fl-code"><label for="code">Code d'appairage</label><input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 chiffres"><p class="hint">Affiché dans la fenêtre TPR Live sur le PC. À saisir une seule fois.</p></div>
@@ -281,7 +317,7 @@ body.lite #adj{background:rgba(4,26,31,.95)}
   <div class="fld" id="fl-hcode"><label for="hcode">Code du serveur Internet</label><input type="text" id="hcode" autocapitalize="off" autocomplete="off" maxlength="40" placeholder="code du serveur relais"><p class="hint">Le code secret du serveur relais (différent de celui du PC). À saisir une seule fois.</p></div>
   <div class="fld"><label for="cam">Numéro de cette caméra</label><select id="cam"><option value="1">Caméra 1</option><option value="2">Caméra 2</option><option value="3">Caméra 3</option><option value="4">Caméra 4</option></select><p class="hint">Plusieurs téléphones : donnez un numéro différent à chacun. Chaque numéro a sa propre source dans OBS (adresses affichées dans la fenêtre du PC).</p></div>
   </details>
-  <details class="grp"><summary>Image et son</summary>
+  <details class="grp"><summary data-short="Image et son">Image et son</summary>
   <div class="fld"><label for="mvol">Volume du micro : <output id="mvo">50</output> %</label><input type="range" id="mvol" min="0" max="100" step="5" style="width:100%;accent-color:var(--text)"><p class="hint">Baissez si le son est trop fort ou si ça « siffle » (retour entre le téléphone et les haut-parleurs de la salle).</p></div>
   <div class="fld"><label for="q">Qualité de l'image</label><select id="q"><option value="720">HD 720p (recommandé)</option><option value="1080">Full HD 1080p</option><option value="480">Économique 480p</option></select><p class="hint">Ces réglages sont aussi modifiables depuis la fenêtre TPR Live du PC. Changer la qualité ou la compression pendant le direct coupe l'image une ou deux secondes.</p></div>
   <div class="fld"><label for="codec">Compression vidéo</label><select id="codec"><option value="auto">Automatique (H.264 si possible)</option><option value="h264">H.264 (soulage le processeur)</option><option value="vp8">VP8</option></select><p class="hint">Si l'image saccade et que le diagnostic parle du processeur, essayez H.264.</p></div>
@@ -290,16 +326,16 @@ body.lite #adj{background:rgba(4,26,31,.95)}
   <div class="fld"><label for="eco">Écran sombre pendant le direct</label><select id="eco"><option value="auto">Seulement si le téléphone n'est pas branché</option><option value="on">Toujours</option><option value="off">Jamais</option></select><p class="hint">L'écran est le plus gros consommateur de batterie. Quand les commandes se cachent, la luminosité descend à un niveau faible (15 %, l'image reste visible) ; elle revient quand on touche l'écran. Nécessite la dernière version de l'application.</p></div>
   <div class="fld"><label for="fluid">Image fluide de nuit</label><select id="fluid"><option value="off">Normal</option><option value="on">Priorité fluidité (recommandé la nuit)</option><option value="max">Fluidité maximale (image plus sombre)</option></select><p class="hint">Quand la lumière baisse, certains téléphones passent de 30 à 10 images par seconde et l'image « rame ». Ces réglages demandent à la caméra de garder 30 images par seconde. Tous les téléphones ne les acceptent pas. Pris en compte tout de suite.</p><p class="hint" id="fluidinfo"></p></div>
   </details>
-  <details class="grp"><summary>Cadrage et sécurité</summary>
+  <details class="grp"><summary data-short="Cadrage">Cadrage et sécurité</summary>
   <div class="fld"><label for="guard">Bouton « Terminer le direct »</label><select id="guard"><option value="on">Protégé : maintenir 2 secondes (recommandé)</option><option value="off">Un seul appui</option></select><p class="hint">Évite de couper le direct par erreur pendant le culte : il faut garder le doigt 2 secondes sur le bouton rouge, un cercle se remplit pendant ce temps.</p></div>
   <div class="fld"><label for="vib">Vibration quand on passe à l'antenne</label><select id="vib"><option value="on">Oui</option><option value="off">Non</option></select><p class="hint">Le téléphone vibre quand votre image passe à l'antenne (deux secousses) et quand elle la quitte (une secousse), pour le sentir sans regarder l'écran.</p></div>
   <div class="fld"><label for="grid">Grille de cadrage</label><select id="grid"><option value="off">Aucune</option><option value="thirds">Tiers (3 × 3)</option></select><p class="hint">Se voit seulement sur ce téléphone, jamais dans l'image envoyée à OBS.</p></div>
   <div class="fld"><label for="level">Niveau (image droite)</label><select id="level"><option value="off">Caché</option><option value="on">Affiché</option></select><p class="hint">Une ligne reste horizontale quand le téléphone penche ; elle devient verte quand l'image est droite. Utilise le capteur de mouvement du téléphone.</p></div>
   </details>
-  <details class="grp"><summary>Enregistrement de secours</summary>
+  <details class="grp"><summary data-short="Secours">Enregistrement de secours</summary>
   <div class="fld"><label for="rec">Enregistrer sur ce téléphone</label><select id="rec"><option value="off">Non</option><option value="auto">Seulement si le Wi-Fi coupe</option><option value="on">Pendant tout le direct</option></select><p class="hint">Garde une copie de la vidéo dans le téléphone, au cas où la liaison avec le PC tombe. Attention : cela fait chauffer le téléphone et remplit sa mémoire (environ 1 Go par heure en HD). Il s'arrête seul si le téléphone est trop chaud, presque vide de batterie ou de mémoire. À tester avant le culte.</p><p id="recst" role="status"></p><div id="recfiles"></div></div>
   </details>
-  <details class="grp"><summary>Mise à jour</summary>
+  <details class="grp"><summary data-short="Mise à jour">Mise à jour</summary>
   <div class="fld"><label for="updchk">Mise à jour</label><button id="updchk" type="button">Rechercher une mise à jour</button><div id="updstat" role="status"></div><p class="hint">Le téléphone demande la dernière version au PC (sans Internet), sinon à GitHub. Si rien n'apparaît, le PC n'a pas encore reçu sa mise à jour : redémarrez TPR Live sur le PC.</p></div>
   </details>
   <div id="diag">Le diagnostic apparaît pendant le direct.</div>
@@ -1364,4 +1400,17 @@ function updateWait(){
 setInterval(updateWait,1000);updateWait();
 applyLite();applyDim();   /* état de départ du mode économique (téléphone modeste : actif d'emblée) */
 applyAids();recUI();
+
+/* Réglages en onglets : une section à la fois (les sections et leurs champs sont gardés tels quels). Si ce code échoue, la liste pliante d'avant reste en place. */
+let stabI=0;
+try{
+  const sh=$('sheet'),gs=[...sh.querySelectorAll('.grp')];
+  if(gs.length>1){
+    const nav=document.createElement('div');nav.id='stabs';nav.setAttribute('role','tablist');
+    const pick=i=>{stabI=i;gs.forEach((g,j)=>g.classList.toggle('act',j===i));[...nav.children].forEach((b,j)=>{b.classList.toggle('on',j===i);b.setAttribute('aria-selected',j===i?'true':'false')});sh.scrollTop=0};
+    gs.forEach((g,i)=>{const sm=g.querySelector('summary'),b=document.createElement('button');b.type='button';b.setAttribute('role','tab');b.textContent=sm?(sm.dataset.short||sm.textContent):'Section '+(i+1);b.onclick=()=>pick(i);nav.appendChild(b);
+      const d=document.createElement('div');d.className='grp';[...g.children].forEach(c=>{if(c.tagName!=='SUMMARY')d.appendChild(c)});g.replaceWith(d);gs[i]=d});   /* les champs sont déplacés, pas recréés : leurs réglages et leurs boutons restent branchés */
+    sh.querySelector('.sh').appendChild(nav);sh.classList.add('tabs');pick(0);
+  }
+}catch{}
 </script>
