@@ -375,6 +375,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .st-direct{margin-left:auto;padding:3px 10px;border-radius:8px;background:var(--surf2);color:var(--text);border:1px solid var(--line);font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}.st-direct[hidden]{display:none}
 .st-screen video{position:absolute;inset:0;display:none;width:100%;height:100%;object-fit:contain;background:#000}
 .st-screen.vid video{display:block}
+.st-screen video.st-proj{display:block;z-index:1}.st-screen video.st-proj[hidden]{display:none}
 .st-pmode{margin-left:auto;font-size:12px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--mute)}
 .st-pmode.ok{color:var(--ok)}
 .st-sname{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);padding:4px 12px;border-radius:8px;background:rgba(0,0,0,.7);font-size:14px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -625,6 +626,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
   <span class="st-dot" id="st-dot"></span><span class="st-status" id="st-status"></span>
   <button class="btn sec2" id="st-layout" type="button" hidden title="Remettre toutes les tailles d'origine">↺ Tailles d'origine</button>
   <button class="btn sec2" id="st-vcam" type="button" hidden title="Le Programme passe en vraie vidéo grâce à la caméra virtuelle d'OBS">🎥 Vidéo fluide</button>
+  <button class="btn sec2" id="st-proj" type="button" hidden title="L'Aperçu passe en vraie vidéo : OBS ouvre sa fenêtre « Projecteur (Aperçu) » et TPR Live l'affiche ici. Ne la réduisez pas.">🎥 Aperçu fluide</button>
   <button class="btn sec2" id="st-cfgbtn" type="button" hidden>⚙ Réglages OBS</button>
   <button class="btn" id="st-conn" type="button">Se connecter</button>
   <button class="btn" id="st-stream" type="button" hidden>▶ Commencer le streaming</button>

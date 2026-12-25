@@ -329,7 +329,7 @@ async function loop(kind){
     while(state==='on'&&shown()&&!document.hidden){
       const name=kind==='prog'?program:preview;
       if(kind==='prog'&&vidOn){await sleep(400);continue}   /* la vidéo fluide remplace les images du Programme */
-      if(!name||(kind==='prev'&&(name===program||prevBox.querySelector('iframe')))){await sleep(250);continue}   /* même scène des deux côtés : une seule image demandée */
+      if(!name||(kind==='prev'&&(name===program||prevBox.querySelector('iframe')||projShown()))){await sleep(250);continue}   /* même scène des deux côtés : une seule image demandée */
       const t0=performance.now();let ok=true;
       try{await frame(name,img,shotW(box,max))}catch{ok=false}
       if(kind==='prog'&&preview===program&&img.src)prevImg.src=img.src;
@@ -438,6 +438,61 @@ async function vcamSync(){
 }
 vcamBtn.onclick=()=>{vcamWant=!vcamWant;store.set('tpr-obs-vcam',vcamWant?'1':'0');paintConn();vcamSync()};
 
+/* ── Aperçu fluide : l'Aperçu en vraie vidéo, habillages compris ──
+   OBS ne fournit l'Aperçu qu'en images. On lui demande d'ouvrir sa fenêtre « Projecteur (Aperçu) » et l'application Windows la lit en vidéo.
+   La fenêtre n'est ouverte qu'une fois par connexion (jamais en boucle) ; fermée ou introuvable, les images en continu reprennent. */
+const projBtn=$('st-proj');
+let projWant=store.get('tpr-studio-proj')==='1',projAvail=false,projStream=null,projVid=null,projBusy=false,projOpened=false,projNext=0,projRatio=16/9;
+const projShown=()=>!!(projVid&&!projVid.hidden&&projVid.videoWidth);
+const projNeeded=()=>projAvail&&projWant&&state==='on'&&shown()&&!document.hidden;
+function projRelease(){
+  if(projStream){for(const t of projStream.getTracks())t.stop();projStream=null}
+  if(projVid){projVid.srcObject=null;projVid.remove();projVid=null}
+}
+function projPaint(){
+  projBtn.hidden=!(projAvail&&state==='on');
+  projBtn.textContent='🎥 Aperçu fluide : '+(!projWant?'désactivé':projStream?'activé':'en attente du projecteur d\'OBS');
+  /* PTZ en direct ou même scène que le Programme en vidéo : ces images-là passent devant */
+  if(projVid){projVid.hidden=!!prevBox.querySelector('iframe')||(vidOn&&preview===program);if(!projVid.hidden&&projVid.paused)projVid.play().catch(()=>{})}
+}
+/* La capture contient la barre de titre et les bandes noires de la fenêtre : on ne garde que l'image d'OBS */
+function projCrop(full){
+  const W=projVid.videoWidth,H=projVid.videoHeight;if(!W||!H)return;
+  const top=full?0:Math.round(31*(window.devicePixelRatio||1))+1,h=Math.max(1,H-top);
+  const side=Math.max(0,Math.floor((W-h*projRatio)/2)),vert=Math.max(0,Math.floor((h-W/projRatio)/2));
+  projVid.style.objectViewBox='inset('+(top+vert)+'px '+side+'px '+vert+'px '+side+'px)';
+}
+async function projFind(){const r=await(await fetch('/api/projector')).json();projAvail=!!r.available;return r}
+async function projAttach(){
+  let w=await projFind();
+  if(!w.id&&!projOpened&&projNeeded()){
+    projOpened=true;
+    await req('OpenVideoMixProjector',{videoMixType:'OBS_WEBSOCKET_VIDEO_MIX_TYPE_PREVIEW',monitorIndex:-1});
+    for(let i=0;i<5&&!w.id;i++){await sleep(600);w=await projFind()}
+  }
+  if(!w.id||!projNeeded())return;
+  try{const v=await req('GetVideoSettings');if(v.baseWidth>0&&v.baseHeight>0)projRatio=v.baseWidth/v.baseHeight}catch{}
+  const stm=await navigator.mediaDevices.getUserMedia({audio:false,video:{mandatory:{chromeMediaSource:'desktop',chromeMediaSourceId:w.id,maxWidth:1920,maxHeight:1200,maxFrameRate:30}}});
+  if(!projNeeded()){for(const t of stm.getTracks())t.stop();return}
+  projStream=stm;projVid=document.createElement('video');projVid.className='st-proj';projVid.muted=true;projVid.autoplay=true;projVid.playsInline=true;
+  projVid.onloadedmetadata=projVid.onresize=()=>projCrop(w.full);
+  projVid.srcObject=stm;prevBox.insertBefore(projVid,prevName);projVid.play().catch(()=>{});
+  const tr=stm.getVideoTracks()[0];if(tr)tr.onended=()=>{if(projStream===stm){projRelease();projPaint()}};
+}
+async function projSync(){
+  if(state!=='on')projOpened=false;
+  if(!projNeeded()){projRelease();projPaint();return}
+  if(!projStream&&!projBusy&&Date.now()>=projNext){
+    projBusy=true;
+    try{await projAttach()}catch{}
+    projNext=Date.now()+5000;projBusy=false;
+  }
+  projPaint();
+}
+projBtn.onclick=()=>{projWant=!projWant;store.set('tpr-studio-proj',projWant?'1':'0');projOpened=false;projNext=0;projSync()};
+projFind().catch(()=>{});
+setInterval(projSync,500);
+
 /* ── Caméra PTZ : la scène d'une caméra PTZ ouvre son panneau de contrôle (manette, zoom, STOP, positions) sous l'Aperçu ──
    La scène est reconnue par ce qu'elle contient : une Source Navigateur « dome.html?cam=… », ou une Source média sur l'adresse (IP) de la caméra ;
    à défaut, par le nom de la scène ou de sa source (nom de la caméra, « PTZ », « dôme »). Le panneau est celui de l'onglet Caméras PTZ (ptz.js),
@@ -462,7 +517,7 @@ async function sceneCam(name,depth=0){
       let txt='';
       if(/^(browser_source|ffmpeg_source)$/.test(it.inputKind||'')){
         try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{}}
-      const m=/[?&]cam=([a-f0-9]+)/i.exec(txt);
+      const m=/(?:[?&]cam=|\/dome-)([a-f0-9]+)/i.exec(txt);   /* page dome.html, ou adresse partagée par TPR Live */
       cam=(m&&cams.find(c=>c.id===m[1]))||cams.find(c=>hasHost(txt,c.host))||cams.find(c=>nameHit(norm(sn),c))||null;
     }
     if(!cam){const ns=norm(name);cam=cams.find(c=>nameHit(ns,c))||(/\b(ptz|dome)\b/.test(ns)&&cams.length===1?cams[0]:null)}

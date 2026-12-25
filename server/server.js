@@ -191,6 +191,10 @@ function createServer(opts={}){
   /* Démarrage avec Windows (application Windows seulement : c'est elle qui fournit opts.autostart) */
   app.get('/api/autostart',(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;r.json({ok:true,available:!!a,on:a?!!a.get():false})});
   app.post('/api/autostart',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const a=opts.autostart;if(!a)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});a.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!a.get()})});
+  /* Aperçu fluide du Studio (application Windows seulement) : identifiant de la fenêtre « Projecteur (Aperçu) » d'OBS, pour la lire en vraie vidéo */
+  app.get('/api/projector',async(q,r)=>{if(!localOnly(q,r))return;const p=opts.projector;
+    if(!p)return r.json({ok:true,available:false});
+    try{const w=await p.find();r.json({ok:true,available:true,id:w?w.id:'',full:!!(w&&w.full)})}catch{r.json({ok:false,available:true,id:''})}});
   /* Fenêtre flottante du panneau PTZ (application Windows seulement : c'est elle qui fournit opts.floatWin) : toujours au-dessus, déplaçable partout sur l'écran */
   app.get('/api/float',(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;r.json({ok:true,available:!!f,on:f?!!f.get():false})});
   app.post('/api/float',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;if(!f)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});f.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!f.get()})});
@@ -234,7 +238,7 @@ function createServer(opts={}){
     return{available:true,installed:NAT.available(),on:natOn,dome:domeOn,state:s.state,error:s.error,degraded:s.degraded,crashes:s.crashes,ports:s.ports,hosts:hs,pin:!!PIN,
       firewall:opts.firewallNative?natFw:'unavailable',web:s.web,
       cameras:[1,2,3,4].map(n=>{const p=by.get('cam'+n);return{n,streamid:NAT.streamId(n,PIN),phone:NAT.phoneUrl(n,host,PIN),obs:NAT.obsUrl(n),live:!!(p&&p.ready),readers:p?p.readers:0}}),
-      domes:domeList.map(x=>{const p=by.get(x.path);return{id:x.id,name:x.name,path:x.path,enc:x.enc||'',error:x.error||'',live:!!(p&&p.ready),onair:natMod.tallyOnAir(tally.get(x.id),p?Math.max(0,p.readers-monCount(x.id)):0,!!(p&&p.ready),Date.now()),url:'http://localhost:'+port+'/dome.html?cam='+x.id}})}};
+      domes:domeList.map(x=>{const p=by.get(x.path);return{id:x.id,name:x.name,path:x.path,enc:x.enc||'',error:x.error||'',live:!!(p&&p.ready),onair:natMod.tallyOnAir(tally.get(x.id),p?Math.max(0,p.readers-monCount(x.id)-(!x.sub&&cams&&cams.previewing&&cams.previewing(x.id)?1:0)):0,   /* l'aperçu de TPR Live n'est pas OBS */!!(p&&p.ready),Date.now()),url:'http://localhost:'+port+'/dome.html?cam='+x.id}})}};
   app.get('/api/native',(q,r)=>{if(localOnly(q,r))r.json({ok:true,...natInfo()})});
   app.post('/api/native',express.json({limit:'1kb'}),(q,r)=>{
     if(!localOnly(q,r))return;

@@ -394,7 +394,11 @@ function mount(app,express,opts={}){
     else d.fix=null;
     ok(r,d)}));
   app.get(A+'/:id/info',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const f=await feed(c,true),s=f.onvif;
-    ok(r,{info:s?s.info:{},ptz:!!s&&s.canPtz,imaging:!!s&&s.canImaging,enc:f.enc,resolution:s?s.main.w+'×'+s.main.h:'0×0',rtspMain:withAuth(f.main,c.user,c.pass),rtspSub:withAuth((s&&s.rtspSub)||f.sub,c.user,c.pass),auto:!s})}));
+    /* Quand le serveur vidéo lit déjà la caméra (WebRTC des dômes), OBS doit passer par lui : beaucoup de caméras refusent une seconde connexion.
+       Adresses locales : pour l'OBS de ce PC, sans mot de passe. */
+    let own=null;try{own=(opts.localFeed&&opts.localFeed(c.id))||null}catch{}
+    const relay=!!own,main=relay?own.replace(/-sub$/,''):withAuth(f.main,c.user,c.pass),low=relay?(/-sub$/.test(own)?own:null):withAuth((s&&s.rtspSub)||f.sub,c.user,c.pass);
+    ok(r,{info:s?s.info:{},ptz:!!s&&s.canPtz,imaging:!!s&&s.canImaging,enc:f.enc,resolution:s?s.main.w+'×'+s.main.h:'0×0',rtspMain:main,rtspSub:low,relay,auto:!s})}));
   app.get(A+'/:id/stream.mjpg',async(q,r)=>{
     const c=db.get(q.params.id);if(!c)return bad(r,404,'Caméra inconnue.');
     let url;
@@ -543,6 +547,6 @@ function mount(app,express,opts={}){
       return o}))}
   /* act : une commande PTZ dans les 10 dernières minutes (la caméra sert) */
   const status=()=>watch.status().map(x=>({...x,act:Date.now()-((lastAct.get(x.id)||{}).t||0)<600000}));
-  return{macs:()=>db.list().map(c=>({name:c.name,mac:c.mac||'',hw:c.hw||''})),close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
+  return{previewing:id=>streams.m.has(id),macs:()=>db.list().map(c=>({name:c.name,mac:c.mac||'',hw:c.hw||''})),close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
 }
 module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};

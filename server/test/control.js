@@ -206,7 +206,8 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   assert(st.includes("while(state==='on'&&shown()&&!document.hidden)"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
   assert(st.includes('(performance.now()-t0)*2')&&st.includes('MIN[kind]'),'aperçu en retrait si OBS répond lentement : il ne ralentit jamais le direct');
   const gum=st.match(/getUserMedia\(/g)||[];
-  assert(gum.length===1&&st.includes("getUserMedia({audio:false,video:{deviceId:{exact:dev.deviceId}"),"Studio : une seule ouverture de caméra, et seulement par identifiant précis (jamais une autre caméra que « OBS Virtual Camera »)");
+  assert(st.includes("video:{mandatory:{chromeMediaSource:'desktop',chromeMediaSourceId:w.id,"),'Studio : la seconde ouverture lit une fenêtre (le projecteur d\'OBS), pas une caméra');
+  assert(gum.length===2&&st.includes("getUserMedia({audio:false,video:{deviceId:{exact:dev.deviceId}"),"Studio : une seule ouverture de caméra, et seulement par identifiant précis (jamais une autre caméra que « OBS Virtual Camera »)");
   assert(st.includes('const VCAM_RE=')&&st.includes("d.kind==='videoinput'&&VCAM_RE.test(d.label||'')"),'Studio : la caméra virtuelle est reconnue par son nom');
   assert(st.includes('vcamOurs')&&st.includes("requestType:'StopVirtualCam'"),"Studio : on ne coupe que la caméra virtuelle qu'on a lancée");
   assert(html.includes('id="st-prog-vid"')&&html.includes('id="st-vcam"'),'Studio : vidéo fluide du Programme et son bouton');
@@ -231,7 +232,7 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
   /* Caméra PTZ : sa scène ouvre le panneau de contrôle sous l'Aperçu */
   const pz=fs.readFileSync(path.join(__dirname,'../public/ptz.js'),'utf8');
   assert(html.includes('id="st-ptz"')&&html.includes('id="st-ptz-body"')&&html.includes('id="st-ptz-side"'),'Studio : emplacement du panneau PTZ sous l\'Aperçu');
-  assert(st.includes('async function syncPtz()')&&st.includes('GetSceneItemList')&&st.includes('GetInputSettings')&&st.includes('[?&]cam=([a-f0-9]+)'),'Studio : la scène PTZ est reconnue par ce qu\'elle contient (dome.html?cam=…, adresse de la caméra)');
+  assert(st.includes('async function syncPtz()')&&st.includes('GetSceneItemList')&&st.includes('GetInputSettings')&&st.includes('(?:[?&]cam=|\\/dome-)([a-f0-9]+)'),'Studio : la scène PTZ est reconnue par ce qu\'elle contient (dome.html?cam=…, adresse de la caméra)');
   assert(st.includes("for(const id of['cm-ptz','cm-pre'])")&&st.includes('ptzHome'),'Studio : le panneau de l\'onglet Caméras PTZ est déplacé (et remis en place), pas recopié : mêmes identifiants, mêmes réglages');
   assert(pz.includes("const live=()=>tab==='cam'||(tab==='studio'&&ST)")&&pz.includes('window.tprPtz={')&&!/tab!=='cam'\|\|\$\('cm-form'\)/.test(pz),'PTZ : manette, clavier et position actifs aussi dans le Studio quand le panneau y est');
   assert(pz.includes('search|range'),'PTZ : les flèches ne pilotent pas la caméra quand la barre de transition a le focus');

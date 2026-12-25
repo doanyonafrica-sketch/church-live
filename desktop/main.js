@@ -1,4 +1,4 @@
-const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage,session}=require('electron');
+const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage,session,desktopCapturer}=require('electron');
 const fs=require('fs'),path=require('path'),{execFile}=require('child_process');
 const {createServer,loadPin}=require('./server/server');
 let srv,win=null,fwin=null,forceQuit=false;
@@ -124,6 +124,15 @@ function floatSet(on){
   w.on('closed',()=>{if(fwin===w)fwin=null});
 }
 
+/* Aperçu fluide du Studio : on cherche la fenêtre « Projecteur (Aperçu) » ouverte par OBS (titre en anglais, français, espagnol ou allemand).
+   Seule cette fenêtre peut être donnée à la page : jamais un écran entier ni une autre application. */
+const PROJ_RE=/(projector|projecteur|proyector|projektor)/i,PREV_RE=/(preview|aper[çc]u|pr[ée]visualisation|vista previa|vorschau)/i;
+async function findProjector(){
+  const list=await desktopCapturer.getSources({types:['window'],thumbnailSize:{width:0,height:0}});
+  const w=list.find(x=>PROJ_RE.test(x.name)&&PREV_RE.test(x.name));
+  return w?{id:w.id,full:/(full ?screen|plein [ée]cran|pantalla completa|vollbild)/i.test(w.name)}:null;
+}
+
 /* Onglet Studio : la page lit la « caméra virtuelle » d'OBS pour afficher le Programme en vraie vidéo.
    La permission caméra n'est accordée qu'aux pages de cette machine (localhost) ; tout le reste garde le comportement par défaut. */
 function allowLocalMedia(){
@@ -139,7 +148,7 @@ function start(){
   allowLocalMedia();
   /* Empêche Windows de se mettre en veille pendant que TPR Live tourne */
   try{powerSaveBlocker.start('prevent-app-suspension')}catch(e){log('Anti-veille indisponible : '+e.message)}
-  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),floatWin:{get:floatOn,set:floatSet},pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
+  srv=createServer({onFlash:()=>{try{if(win&&!win.isDestroyed()&&typeof win.flashFrame==='function'&&!(win.isFocused&&win.isFocused()))win.flashFrame(true)}catch{}},dataDir:app.getPath('userData'),floatWin:{get:floatOn,set:floatSet},projector:desktopCapturer?{find:findProjector}:undefined,pin:loadPin(app.getPath('userData')),cipher:makeCipher(),firewall:process.platform==='win32'&&app.isPackaged?firewallPort:undefined,firewallNative:process.platform==='win32'&&app.isPackaged?firewallNative:undefined,nativeOpts:app.isPackaged&&process.resourcesPath?{binary:path.join(process.resourcesPath,'mediamtx','mediamtx.exe')}:undefined,autostart:app.isPackaged?{get:()=>{try{return !!app.getLoginItemSettings().openAtLogin}catch{return false}},set:on=>{try{app.setLoginItemSettings({openAtLogin:!!on})}catch(e){log('Démarrage avec Windows : '+e.message)}}}:undefined});
   srv.on('error',e=>{log('Serveur : '+e.message);dialog.showErrorBox('TPR Live','Impossible de démarrer le serveur (port 3000 déjà utilisé ?) : '+e.message);app.quit()});
   srv.listen(PORT,'0.0.0.0',()=>{
     Menu.setApplicationMenu(null);

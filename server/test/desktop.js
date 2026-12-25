@@ -14,7 +14,7 @@ const EE=require('events');
 const g=global.__T=global.__T||{switches:[],reloads:0,dialogs:[],answer:1,psb:0,lock:true,quit:0,focus:0,updater:{checks:0,downloads:0,available:false}};
 const app=Object.assign(new EE(),{commandLine:{appendSwitch(k){g.switches.push(k)}},isPackaged:true,getPath:()=>process.env.TPR_TEST_DATA,requestSingleInstanceLock:()=>g.lock,whenReady:()=>Promise.resolve(),quit(){g.quit++},getLoginItemSettings:()=>({openAtLogin:!!g.login}),setLoginItemSettings(o){g.login=!!o.openAtLogin}});
 class BW extends EE{constructor(o){super();if(g.win){g.fwin=this;g.fwinOpts=o}else{g.win=this;g.winOpts=o};this.webContents=Object.assign(new EE(),{reload(){g.reloads++}})}loadURL(u){if(this===g.win)g.url=u;else g.furl=u}close(){this.emit('closed')}show(){g.fshow=(g.fshow||0)+1}setAlwaysOnTop(a,l){this.top=[a,l]}setMenuBarVisibility(){}isDestroyed(){return false}focus(){g.focus++}isMinimized(){return false}}
-module.exports={app,BrowserWindow:BW,Menu:{setApplicationMenu(){}},powerSaveBlocker:{start(t){g.psb++;g.psbType=t}},
+module.exports={desktopCapturer:{getSources:async()=>g.sources||[]},app,BrowserWindow:BW,Menu:{setApplicationMenu(){}},powerSaveBlocker:{start(t){g.psb++;g.psbType=t}},
  dialog:{showMessageBoxSync(w,o){g.dialogs.push(o);return g.answer},showMessageBox:async()=>({response:1}),showErrorBox(){}},
  session:{defaultSession:{setPermissionCheckHandler(f){g.permCheck=f},setPermissionRequestHandler(f){g.permReq=f}}},
  safeStorage:{isEncryptionAvailable:()=>true,encryptString:t=>Buffer.from('CHIFFRE:'+t),decryptString:b=>b.toString().replace('CHIFFRE:','')}};`);
@@ -35,6 +35,11 @@ module.exports={autoUpdater:u};`);
   let au=await get(port,'/api/autostart');assert.deepStrictEqual([au.available,au.on],[true,false],'proposé dans l\'application installée');
   au=await post(port,'/api/autostart',{on:true});assert.strictEqual(au.on,true);assert.strictEqual(T.login,true,'Windows reçoit « ouvrir au démarrage »');
   au=await post(port,'/api/autostart',{on:false});assert.strictEqual(au.on,false);assert.strictEqual(T.login,false);
+  /* Aperçu fluide : seule la fenêtre « Projecteur (Aperçu) » d'OBS est donnée à la page */
+  T.sources=[{id:'window:1:0',name:'Banque - Navigateur'},{id:'window:2:0',name:'Projecteur fenêtré (Programme)'}];
+  assert.strictEqual((await get(port,'/api/projector')).id,'','aucune autre fenêtre n\'est donnée');
+  for(const [name,full] of [['Windowed Projector (Preview)',false],['Projecteur plein écran (Aperçu)',true]]){
+    T.sources=[{id:'window:9:0',name}];const p=await get(port,'/api/projector');assert.deepStrictEqual([p.id,p.full],['window:9:0',full],name);}
   const upd=require(path.join(app_,'node_modules/electron-updater')).autoUpdater;
   assert.strictEqual(upd.autoDownload,false,'téléchargement automatique désactivé');
   assert.strictEqual(T.updater.downloads,1,'aucun direct : la mise à jour se télécharge');

@@ -137,7 +137,7 @@ async function loadInfo(){
     /* adresse créée dès que la caméra est connectée : un seul bouton pour la copier, à coller dans OBS */
     $('cm-quick').hidden=false;
     if(d.rtspMain){const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},'Adresse'),el('code',{},d.rtspMain),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=d.rtspMain;$('cm-quick-a').append(row);
-      $('cm-quick-h').textContent='Dans OBS : + → Source média → décochez « Fichier local » → collez dans « Entrée ». Pour une image sans retard, utilisez plutôt « Pour OBS sans retard (WebRTC) » plus bas.'}
+      $('cm-quick-h').textContent='Dans OBS : + → Source média → décochez « Fichier local » → collez dans « Entrée ». '+(d.relay?'Cette adresse passe par TPR Live : laissez-le ouvert.':'Si OBS n\'affiche rien, activez le « WebRTC des dômes » plus bas : TPR Live partagera la caméra et cette adresse changera.')}
     else $('cm-quick-h').textContent='La caméra n\'a pas donné son adresse vidéo. Ouvrez « Réglages » et saisissez-la (exemple : rtsp://admin:admin@192.168.1.182:554/stream1).';
     for(const [nm,u] of [['Qualité maximale',d.rtspMain],['Qualité réduite (moins de réseau)',d.rtspSub]]){
       if(!u||(nm.startsWith('Qualité réduite')&&u===d.rtspMain))continue;
@@ -176,7 +176,7 @@ async function domeLoad(){
   if(a.dataset.u!==url){a.dataset.u=url;a.textContent='';
     if(url){const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},'Source Navigateur'),el('code',{},url),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=url;a.append(row)}}}
 $('cm-dome-on').onclick=async()=>{const b=$('cm-dome-on');b.disabled=true;
-  try{await api('POST','/api/native',{dome:b.dataset.want==='1'})}catch(e){$('cm-dome-st').textContent=e.message}
+  try{await api('POST','/api/native',{dome:b.dataset.want==='1'});setTimeout(loadInfo,5000)}catch(e){$('cm-dome-st').textContent=e.message}   /* l'adresse « Source média » change avec le partage */
   b.disabled=false;domeLoad()};
 setInterval(()=>{if(cur&&live()&&!document.hidden)domeLoad()},2000);
 
