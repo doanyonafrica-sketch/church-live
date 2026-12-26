@@ -4,7 +4,7 @@
 (()=>{
 const $=id=>document.getElementById(id);
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre PTZ flottante : jamais de connexion à OBS */
-const SUB=1|4|16|64;   /* abonnements obs-websocket : General (1) + Scenes (4) + Transitions (16) + Outputs (64) */
+const SUB=1|4|8|16|64|128|65536;   /* abonnements obs-websocket : General (1) + Scenes (4) + Transitions (16) + Outputs (64) */
 const RETRY_MS=4000;
 
 /* ── Config (port + mot de passe, mémorisés ; « auto » = rester connecté à OBS) ── */
@@ -82,6 +82,7 @@ function connect(){
     }
     else if(op===5){/* Event */
       const t=d.eventType,ed=d.eventData||{};
+      dispatchEvent(new CustomEvent('obs',{detail:d}));
       if(t==='CurrentPreviewSceneChanged'){preview=ed.sceneName||'';paintScenes()}
       if(t==='CurrentProgramSceneChanged'){program=ed.sceneName||'';paintScenes()}
       if(t==='SceneListChanged'){scenes=(ed.scenes||[]).map(s=>s.sceneName).reverse();paintScenes()}
@@ -328,7 +329,7 @@ async function loop(kind){
   try{
     while(state==='on'&&shown()&&!document.hidden){
       const name=kind==='prog'?program:preview;
-      if(kind==='prog'&&vidOn){await sleep(400);continue}   /* la vidéo fluide remplace les images du Programme */
+      if(kind==='prog'&&(vidOn||(progBox.querySelector('iframe')&&preview!==program))){await sleep(400);continue}   /* la vidéo fluide remplace les images du Programme */
       if(!name||(kind==='prev'&&(name===program||prevBox.querySelector('iframe')||projShown()))){await sleep(250);continue}   /* même scène des deux côtés : une seule image demandée */
       const t0=performance.now();let ok=true;
       try{await frame(name,img,shotW(box,max))}catch{ok=false}
@@ -382,25 +383,31 @@ function mirror(){
     if(v.srcObject!==vstream){v.srcObject=vstream;v.play().catch(()=>{})}
   }
 }
-/* Image directe de la caméra PTZ (WebRTC des dômes) dans l'Aperçu du mode caméra : fluide pour cadrer, mais sans les habillages ajoutés dans OBS */
-let directWant=store.get('tpr-studio-direct')!=='0',directBusy=false;
+/* Image directe de la caméra PTZ (WebRTC des dômes) dans l'Aperçu du mode caméra, ou dans le Programme quand la caméra est à l'antenne : fluide pour cadrer, mais sans les habillages ajoutés dans OBS */
+let directWant=store.get('tpr-studio-direct')!=='0',directBusy=false,directAgain=false;
 const directBtn=$('st-direct');
-const directNeeded=()=>state==='on'&&shown()&&!!camSeen&&stMain.classList.contains('camview')&&!stMain.classList.contains('live')&&!(vidOn&&preview===program);
+const directNeeded=()=>state==='on'&&shown()&&!!camSeen&&stMain.classList.contains('camview')&&!(vidOn&&(stMain.classList.contains('live')||preview===program));   /* la vidéo fluide d'OBS montre déjà la caméra */
 async function directSync(){
-  if(directBusy)return;directBusy=true;
+  if(directBusy){directAgain=true;return}directBusy=true;
   try{
     let id='';
     if(directNeeded()){
-      const cam=camSeen.id;
+      const cam=camSeen.id,open=$('studio').querySelector('iframe[data-cam="'+cam+'"]');
+      /* image déjà affichée : un raté passager (réponse lente, flux qui reprend) ne la retire pas, la page dôme se reconnecte elle-même */
       try{const n=await(await fetch('/api/native')).json(),d=(n.domes||[]).find(x=>x.id===cam);
-        if(n.dome&&n.web&&d&&d.live&&!d.error&&!/^(H265|HEVC)/i.test(d.enc||''))id=cam}catch{}
+        if(n.dome&&(open||(n.web&&d&&d.live&&!d.error&&!/^(H265|HEVC)/i.test(d.enc||''))))id=cam}catch{if(open)id=cam}
       if(!directNeeded()||camSeen.id!==cam)id='';
     }
     directBtn.hidden=!id;directBtn.textContent=directWant?'Voir l\'image d\'OBS':'Voir la caméra en direct';
-    let f=prevBox.querySelector('iframe');
+    const onAir=stMain.classList.contains('live'),box=onAir?progBox:prevBox;
+    let f=$('studio').querySelector('.st-screen iframe');
     if(f&&(!directWant||f.dataset.cam!==id)){f.remove();f=null}
-    if(!f&&id&&directWant){f=document.createElement('iframe');f.dataset.cam=id;f.title='Image directe de la caméra';f.src='/dome.html?cam='+encodeURIComponent(id)+'&mon=1';prevBox.insertBefore(f,prevName)}
-  }finally{directBusy=false}
+    if(f&&f.parentNode!==box){   /* la caméra passe de l'Aperçu au Programme (ou l'inverse) : l'image la suit, sans recharger si le navigateur le permet */
+      const ref=box.querySelector('.st-sname');
+      if(box.moveBefore)box.moveBefore(f,ref);else{f.remove();f=null}
+    }
+    if(!f&&id&&directWant){f=document.createElement('iframe');f.dataset.cam=id;f.title='Image directe de la caméra';f.src='/dome.html?cam='+encodeURIComponent(id)+'&mon=1';box.insertBefore(f,box.querySelector('.st-sname'))}
+  }finally{directBusy=false;if(directAgain){directAgain=false;directSync()}}
 }
 directBtn.onclick=()=>{directWant=!directWant;store.set('tpr-studio-direct',directWant?'1':'0');directSync()};
 setInterval(directSync,2000);
@@ -507,21 +514,22 @@ let ptzSeq=0;
 let camStick=null,camOff=false,camSeen=null;
 async function sceneCam(name,depth=0){
   const hit=ptzMap.get(name);if(hit&&Date.now()-hit.t<30000)return hit.cam;
-  const cams=await window.tprPtz.cams();let cam=null;
+  const cams=await window.tprPtz.cams();let cam=null,failed=false;
   if(cams.length){
-    let items=[];try{items=(await req('GetSceneItemList',{sceneName:name})).sceneItems||[]}catch{}
+    let items=[];try{items=(await req('GetSceneItemList',{sceneName:name})).sceneItems||[]}catch{failed=true}
     for(const it of items){
       if(cam)break;
       const sn=it.sourceName||'';
       if(it.sourceType==='OBS_SOURCE_TYPE_SCENE'){if(depth<2)cam=await sceneCam(sn,depth+1);continue}   /* scène placée dans la scène */
       let txt='';
       if(/^(browser_source|ffmpeg_source)$/.test(it.inputKind||'')){
-        try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{}}
+        try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{failed=true}}
       const m=/(?:[?&]cam=|\/dome-)([a-f0-9]+)/i.exec(txt);   /* page dome.html, ou adresse partagée par TPR Live */
       cam=(m&&cams.find(c=>c.id===m[1]))||cams.find(c=>hasHost(txt,c.host))||cams.find(c=>nameHit(norm(sn),c))||null;
     }
     if(!cam){const ns=norm(name);cam=cams.find(c=>nameHit(ns,c))||(/\b(ptz|dome)\b/.test(ns)&&cams.length===1?cams[0]:null)}
   }
+  if(!cam&&failed)return hit?hit.cam:null;   /* OBS n'a pas répondu : on garde la caméra connue et on relira la scène */
   ptzMap.set(name,{cam,t:Date.now()});return cam;
 }
 function undockPtz(){
@@ -556,6 +564,7 @@ $('st-camx').onclick=()=>{camOff=true;camStick=null;syncPtz()};
 new MutationObserver(()=>{if(!$('st-ptz').hidden)$('st-ptz-msg').textContent=$('cm-info').textContent}).observe($('cm-info'),{childList:true,characterData:true,subtree:true});
 
 /* ── Reconnexion automatique : si l'opérateur était connecté, on se reconnecte au démarrage de TPR Live ── */
+window.tprObs={req,setPreview,state:()=>({on:state==='on',shown:shown(),preview,program,scenes})};   /* pour studio-plus.js */
 paintConn();
 if(!DOCK&&store.get('tpr-obs-auto')==='1'){want=true;setTimeout(connect,800)}
 })();

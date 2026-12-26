@@ -202,7 +202,7 @@ wa=ctx.wifiAlert([wr('<b>x</b>',{trouble:true,ssid:'<img src=x onerror=alert(1)>
 /* Onglet Studio (obs-websocket v5) : points qui ont déjà causé des erreurs */
 {
   const st=fs.readFileSync(path.join(__dirname,'../public/studio.js'),'utf8');
-  assert(st.includes('const SUB=1|4|16|64'),'abonnements OBS : General + Scenes (4) + Transitions (16) + Outputs, sinon les changements de scène ou de transition faits dans OBS ne sont pas vus');
+  assert(st.includes('const SUB=1|4|8|16|64|128|65536'),'abonnements OBS : General + Scenes (4) + Transitions (16) + Outputs, sinon les changements de scène ou de transition faits dans OBS ne sont pas vus');
   assert(st.includes("while(state==='on'&&shown()&&!document.hidden)"),'captures demandées à OBS seulement quand l\'onglet Studio est affiché');
   assert(st.includes('(performance.now()-t0)*2')&&st.includes('MIN[kind]'),'aperçu en retrait si OBS répond lentement : il ne ralentit jamais le direct');
   const gum=st.match(/getUserMedia\(/g)||[];

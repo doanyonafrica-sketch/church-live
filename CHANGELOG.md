@@ -4,6 +4,10 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 
 ## Non publié
 
+### Studio et caméra PTZ
+- Nouveaux outils en cartes flottantes : son, titres et versets, santé du direct, enregistrement, éléments de scène, raccourcis clavier.
+- L'image directe de la caméra reste affichée quand elle passe à l'antenne (elle va dans le moniteur Programme) et ne disparaît plus au moindre raté passager ; une réponse manquée d'OBS ne ferme plus le panneau PTZ.
+
 ### Ajouts
 - **Caméras PTZ : « Source média » d'OBS quand le WebRTC marche.** L'adresse affichée passe maintenant par TPR Live (`rtsp://127.0.0.1:8554/dome-…`) au lieu d'ouvrir une seconde connexion sur la caméra, que beaucoup de caméras refusent. Remplacez l'ancienne adresse dans OBS. L'aperçu de TPR Live n'est plus compté comme « à l'antenne ». À essayer avec la vraie caméra.
 - **Onglet Studio : Aperçu en vraie vidéo** (application Windows seulement). Bouton « Aperçu fluide » : OBS ouvre sa fenêtre « Projecteur (Aperçu) » et TPR Live l'affiche à la place des images, habillages compris. La fenêtre du projecteur peut rester cachée derrière les autres, mais pas réduite. Si elle est fermée ou introuvable, les images reprennent. À essayer avec le vrai OBS.
