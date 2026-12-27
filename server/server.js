@@ -75,6 +75,10 @@ function createServer(opts={}){
   let apkAt=0,apkV='';
   const apkVer=()=>{if(opts.apkVersion!==undefined)return opts.apkVersion;if(Date.now()-apkAt>60000){apkAt=Date.now();apkV=readApkVersion(path.join(__dirname,'public','apk-version.json'))}return apkV};
   const app=express();
+  app.disable('x-powered-by');
+  app.use((q,r,n)=>{r.set({'X-Content-Type-Options':'nosniff','X-Frame-Options':'SAMEORIGIN','Referrer-Policy':'no-referrer'});n()});
+  /* Toute l'API est réservée au PC : refus AVANT de lire la demande (vaut aussi pour les routes ajoutées plus tard) */
+  app.use('/api',(q,r,n)=>localRequestOk(q)?n():r.status(403).json({ok:false,error:'Réservé au PC qui exécute TPR Live.'}));
   /* Le téléphone (origine http://localhost dans l'APK) doit pouvoir lire la version de l'APK proposée par le PC */
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
@@ -443,6 +447,8 @@ function createServer(opts={}){
   /* Nombre de téléphones en direct : le PC s'en sert pour demander confirmation avant de quitter et pour ne pas se mettre à jour pendant un direct */
   srv.liveCount=()=>[...rooms.values()].filter(x=>live(x.publisher)).length;
   srv.shutdown=()=>{try{if(NAT)NAT.killNow()}catch{}try{UP.close().catch(()=>{})}catch{}try{TUN.stop()}catch{}try{if(cams)cams.close()}catch{}for(const w of wss.clients){try{w.terminate()}catch{}}try{srv.close()}catch{}if(srv.closeAllConnections)try{srv.closeAllConnections()}catch{}};
+  /* Dernier filet : jamais de détail interne (chemins des fichiers) dans la réponse à une erreur */
+  app.use((e,q,r,n)=>{if(r.headersSent)return n(e);r.status(e&&e.status>=400&&e.status<500?e.status:500).json({ok:false,error:'Requête illisible.'})});
   wss.on('connection',(ws,req)=>{
     let room=null,role=null;ws.dead=false;ws._ip=req.socket.remoteAddress||'';const tConn=Date.now();
     ws.on('pong',()=>{ws.dead=false});
@@ -455,7 +461,9 @@ function createServer(opts={}){
       let m;try{m=JSON.parse(d)}catch{return}
       if(!m||typeof m!=='object')return;
       if(m.type==='join'){
-        const nr=String(m.room||'main').slice(0,64),nrole=m.role==='publisher'?'publisher':'viewer',cid=typeof m.id==='string'?m.id.slice(0,40):'';
+        const nr=String(m.room||'main').replace(/[^\w-]/g,'').slice(0,64)||'main',nrole=m.role==='publisher'?'publisher':'viewer',cid=typeof m.id==='string'?m.id.slice(0,40):'';
+        /* Une connexion = une seule place : sinon un appareil pourrait occuper les 16 caméras */
+        if(room!==null&&(nr!==room||nrole!==role)){ws.close(1008,'join');return}
         /* Code d'appairage (sauf pour le PC lui-même) */
         const ip=ws._ip||'';
         /* Un téléphone venu par le relais Internet présente le « code Internet » (jamais le code Wi-Fi) et ne peut être que caméra */

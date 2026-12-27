@@ -17,7 +17,9 @@ const q=s=>"'"+String(s).replace(/'/g,"''")+"'";   /* texte YAML entre apostroph
 
 /* Caméras IP (dômes) lues par MediaMTX puis données à OBS en WebRTC : seuls des noms simples et des adresses rtsp:// sont acceptés. */
 const NAME=/^[a-z0-9][a-z0-9-]{0,40}$/;
-const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.url))).map(x=>{const o={name:String(x.name),url:String(x.url)};if(/^rtsp:\/\/[^\s]{4,400}$/i.test(String(x.sub||'')))o.sub=String(x.sub);return o});
+/* Ce que MediaMTX sait lire lui-même : RTSP, RTMP, SRT et HLS (.m3u8). Le MJPEG se lit directement dans OBS. */
+const SRC=/^((rtsps?|rtmps?|srt):\/\/[^\s]{4,400}|https?:\/\/[^\s]{4,400}\.m3u8(\?[^\s]*)?)$/i;
+const cleanSources=a=>(Array.isArray(a)?a:[]).filter(x=>x&&NAME.test(String(x.name))&&SRC.test(String(x.url))).map(x=>{const o={name:String(x.name),url:String(x.url)};if(SRC.test(String(x.sub||'')))o.sub=String(x.sub);return o});
 
 /* Chemins MediaMTX d'une liste de dômes : nom → réglages (les mêmes que dans le fichier de configuration). Sert à comparer deux listes et à parler à l'API. */
 const pathMap=a=>{const m=new Map();for(const x of cleanSources(a)){
@@ -28,23 +30,24 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 /* Configuration MediaMTX. level 0 = complète (RTSP/RTP seulement sur 127.0.0.1, API locale pour savoir quelle caméra envoie, WebRTC local pour les dômes).
    level 1 = secours : on retire les réglages facultatifs (si une version de MediaMTX refuse l'un d'eux, le mode natif démarre quand même).
    srt:false = le port SRT des téléphones reste fermé (dômes seulement). web:true = WebRTC (lecture par OBS, depuis ce PC seulement). */
-function buildConfig({pin,ports,level=0,sources,web=false,srt=true,logLevel='info'}={}){
+function buildConfig({pin,ports,level=0,sources,web=false,srt=true,logLevel='info',apiPass=''}={}){
   const P={...PORTS,...ports},full=level===0,src=cleanSources(sources),wr=full&&!!web;
   const L=[
     '# Généré par TPR Live (mode natif) : réécrit à chaque démarrage, ne pas modifier.',
     'logLevel: '+logLevel,
     'rtmp: no','hls: no',
-    ...(wr?['webrtc: yes','webrtcAddress: 127.0.0.1:'+P.web,'webrtcLocalUDPAddress: :'+P.ice,"webrtcAdditionalHosts: ['127.0.0.1']"]:['webrtc: no']),
+    ...(wr?['webrtc: yes','webrtcAddress: 127.0.0.1:'+P.web,'webrtcLocalUDPAddress: :'+P.ice,'webrtcAllowOrigins: []',"webrtcAdditionalHosts: ['127.0.0.1']"]:['webrtc: no']),
     ...(srt?['srt: yes','srtAddress: :'+P.srt]:['srt: no']),
     ...(level===0?['moq: no']:[]),     /* MoQ (v1.21+) est actif par défaut et ouvre le port 8892 sur toutes les interfaces : inutile ici, et il bloquait un 2e MediaMTX */
     'rtspAddress: 127.0.0.1:'+P.rtsp
   ];
-  if(full)L.push('rtpAddress: 127.0.0.1:'+P.rtp,'rtcpAddress: 127.0.0.1:'+P.rtcp,'api: yes','apiAddress: 127.0.0.1:'+P.api);
+  if(full)L.push('rtpAddress: 127.0.0.1:'+P.rtp,'rtcpAddress: 127.0.0.1:'+P.rtcp,'api: yes','apiAddress: 127.0.0.1:'+P.api,'apiAllowOrigins: []');
   L.push('authMethod: internal','authInternalUsers:');
   if(pin)L.push('- user: tpr','  pass: '+q(pin),'  ips: []','  permissions:','  - action: publish');   /* envoi : seulement avec le code d'appairage */
   else L.push('- user: any','  pass:','  ips: []','  permissions:','  - action: publish');
   L.push('- user: any','  pass:',"  ips: ['127.0.0.1', '::1']",'  permissions:','  - action: read');       /* lecture (OBS) : seulement depuis ce PC */
-  if(full)L.push('  - action: api');
+  /* API (ajout de chemins, donc de commandes) : mot de passe obligatoire. Sans lui, n'importe quel site web ouvert sur ce PC pouvait la piloter. */
+  if(full&&apiPass)L.push('- user: tprapi','  pass: '+q(apiPass),"  ips: ['127.0.0.1', '::1']",'  permissions:','  - action: api');
   L.push('paths:');
   for(const x of src){L.push('  '+x.name+':','    source: '+q(x.url));if(full)L.push('    sourceOnDemand: no','    rtspTransport: tcp');if(full&&x.sub)L.push('  '+x.name+'-sub:','    source: '+q(x.sub),'    sourceOnDemand: yes','    rtspTransport: tcp')}
   L.push('  all_others:');
@@ -76,6 +79,7 @@ const instances=new Set();let exitHook=false;
 function create(opts={}){
   const ports={...PORTS,...opts.ports};
   const log=opts.log||(()=>{});
+  const apiPass=require('crypto').randomBytes(24).toString('hex'),apiAuth='Basic '+Buffer.from('tprapi:'+apiPass).toString('base64');   /* nouveau à chaque lancement de TPR Live */
   const binary=opts.binary||process.env.MEDIAMTX||'mediamtx';
   const pre=opts.argsPrefix||[];            /* tests : faux MediaMTX lancé par node */
   const pollMs=opts.pollMs||2000,quickMs=opts.quickMs||QUICK;
@@ -108,7 +112,7 @@ function create(opts={}){
       if(my!==gen||st!=='running')return;
       let done=false;
       const next=ok=>{if(done)return;done=true;if(!ok)paths=[];if(my===gen&&st==='running')tPoll=setTimeout(tick,pollMs),tPoll.unref&&tPoll.unref()};
-      const rq=http.get({host:'127.0.0.1',port:ports.api,path:'/v3/paths/list',timeout:1500},res=>{
+      const rq=http.get({host:'127.0.0.1',port:ports.api,path:'/v3/paths/list',timeout:1500,headers:{Authorization:apiAuth}},res=>{
         let b='';res.on('data',d=>{b+=d;if(b.length>1e6)res.destroy()});
         res.on('end',()=>{try{const j=JSON.parse(b);paths=(Array.isArray(j.items)?j.items:[]).map(x=>({name:String(x&&x.name),ready:!!(x&&x.ready),readers:Array.isArray(x&&x.readers)?x.readers.length:0}));if(my===gen&&!stopping&&st==='running')noteFlux(paths);next(true)}catch{next(false)}});
         res.on('error',()=>next(false))});
@@ -135,7 +139,7 @@ function create(opts={}){
     const my=++gen;stopping=false;cur=o;level=lv;err='';lines=[];paths=[];clearT();
     if(!available()){st='missing';err='Le serveur vidéo (MediaMTX) n\'est pas inclus dans cette version de TPR Live.';return}
     let cfg;
-    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt,logLevel:opts.logLevel||'info'}),{mode:0o600})}
+    try{cfg=path.join(cfgDir(),'mediamtx.yml');fs.writeFileSync(cfg,buildConfig({pin:o.pin,ports,level:lv,sources:o.sources,web:o.web,srt:o.srt,logLevel:opts.logLevel||'info',apiPass}),{mode:0o600})}
     catch(e){st='error';err='Configuration impossible : '+e.message;return}
     applied=pathMap(o.sources);
     st='starting';startedAt=Date.now();
@@ -173,7 +177,7 @@ function create(opts={}){
      L'API locale le fait chemin par chemin ; `applied` = ce que le MediaMTX en marche possède vraiment. Si l'API ne répond pas : retour à l'ancien comportement (redémarrage). */
   const apiCall=(method,p,body)=>new Promise((res,rej)=>{
     const d=body?JSON.stringify(body):'';
-    const rq=http.request({host:'127.0.0.1',port:ports.api,path:p,method,timeout:3000,headers:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(d)}},r=>{r.resume();r.on('end',()=>res(r.statusCode))});
+    const rq=http.request({host:'127.0.0.1',port:ports.api,path:p,method,timeout:3000,headers:{Authorization:apiAuth,'Content-Type':'application/json','Content-Length':Buffer.byteLength(d)}},r=>{r.resume();r.on('end',()=>res(r.statusCode))});
     rq.on('timeout',()=>rq.destroy(new Error('délai')));rq.on('error',rej);rq.end(d)});
   const queue=f=>chain=chain.then(f,f);
   async function syncPaths(my){

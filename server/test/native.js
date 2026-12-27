@@ -47,7 +47,7 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   assert(/^pass: ?/m.test(c1.replace(/^ +/gm,''))&&c1.includes("pass: '482916'"),'code d\'appairage = mot de passe de l\'utilisateur qui publie');
   assert(/- user: tpr[\s\S]*- action: publish/.test(c1),'seul « tpr » peut publier');
   assert(/rtmp: no\nhls: no\nwebrtc: no/.test(c1),'RTMP, HLS et WebRTC fermés (un seul chemin d\'entrée)');
-  assert(c1.includes("ips: ['127.0.0.1', '::1']")&&/- action: read[\s\S]*- action: api/.test(c1),'lecture et API réservées à ce PC');
+  assert(c1.includes("ips: ['127.0.0.1', '::1']")&&/- action: read/.test(c1)&&!/- action: api/.test(c1),'lecture et API réservées à ce PC');
   assert(c1.includes('rtspAddress: 127.0.0.1:8554')&&c1.includes('srtAddress: :8890'),'RTSP local seulement, SRT ouvert au réseau');
   assert(/paths:\n  all_others:/.test(c1),'chemins libres (cam1, cam2…) : sans eux MediaMTX refuse toute publication');
   const c0=native.buildConfig({pin:null});
@@ -206,7 +206,8 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
     await until(()=>real.status().state==='running',15000,'vrai MediaMTX prêt : '+JSON.stringify(real.status()));
     assert.strictEqual(real.status().degraded,false,'la configuration complète est acceptée par ce MediaMTX (sinon un réglage est à corriger) : '+JSON.stringify(real.status()));
     const api=await getJson(ports.api,'/v3/paths/list');
-    assert.strictEqual(api.status,200,'API locale lisible sans mot de passe depuis 127.0.0.1');assert(Array.isArray(api.json&&api.json.items),'liste de chemins : '+JSON.stringify(api.json));
+    assert.strictEqual(api.status,401,'API locale fermée sans mot de passe');
+    await until(()=>real.status().state==='running'&&!real.status().degraded,3000,'TPR Live lit l\'API avec son mot de passe');
     await new Promise((res,rej)=>{const u=dgram.createSocket('udp4');u.once('error',e=>{u.close();e.code==='EADDRINUSE'?res():rej(e)});u.bind(ports.srt,()=>{u.close();rej(new Error('le port SRT n\'est pas ouvert'))})});
     console.log('OK vrai MediaMTX : configuration acceptée, API locale, port SRT ouvert');
     const ff=spawnSync('ffmpeg',['-hide_banner','-protocols']),ffe=spawnSync('ffmpeg',['-hide_banner','-encoders']);
@@ -370,3 +371,9 @@ const FAKE=path.join(__dirname,'fake-mediamtx.js');
   }
   console.log('TOUS LES TESTS DU MODE NATIF PASSENT');process.exit(0);
 })().catch(e=>{console.error('ÉCHEC',e&&e.stack||e);process.exit(1)});
+
+/* Sécurité : l'API du serveur vidéo exige un mot de passe et aucun site web n'est autorisé */
+{const s=require('../native').buildConfig({pin:'482916',web:true,apiPass:'secret-test'});
+  require('assert')(/- user: tprapi\n  pass: 'secret-test'[\s\S]*- action: api/.test(s)&&!/- user: any[^-]*permissions:\n  - action: read\n  - action: api/.test(s),'API protégée');
+  require('assert')(s.includes('apiAllowOrigins: []')&&s.includes('webrtcAllowOrigins: []'),'aucun site web autorisé');
+  console.log('OK serveur vidéo : API protégée, aucun site web autorisé');}

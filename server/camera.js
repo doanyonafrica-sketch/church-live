@@ -18,6 +18,11 @@ const http=require('http'),net=require('net'),crypto=require('crypto'),fs=requir
 const isLan=h=>{const m=/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(h||''));if(!m)return false;
   const [a,b,c,d]=m.slice(1).map(Number);if([a,b,c,d].some(n=>n>255))return false;
   return a===10||a===127||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===169&&b===254)};
+/* Adresses vidéo acceptées à la main : RTSP, RTMP, SRT, HTTP (MJPEG ou HLS). Hors RTSP, seulement une caméra du réseau local. null = refusée. */
+const videoUrl=v=>{const s=String(v||'').trim().slice(0,300);if(/^rtsps?:\/\//i.test(s))return s;
+  if(!/^(rtmps?|srt|https?):\/\//i.test(s))return null;try{return isLan(new URL(s).hostname)?s:null}catch{return null}};
+const inputArgs=u=>/^rtsps?:/i.test(u)?['-rtsp_transport','tcp']:[];
+const urlPort=u=>{try{const x=new URL(u);return +x.port||({'rtmp:':1935,'http:':80,'https:':443}[x.protocol])||0}catch{return 0}};
 const isLocalReq=q=>{const a=q.socket.remoteAddress||'';return a==='127.0.0.1'||a==='::1'||a==='::ffff:127.0.0.1'};
 
 /* ───────────── XML minimal (pas de dépendance) ───────────── */
@@ -96,7 +101,7 @@ async function open(cam){
   const byRes=[...profiles].sort((a,b)=>b.w*b.h-a.w*a.h);
   const main=byRes[0],sub=byRes.find(p=>p.w*p.h>0&&p.w*p.h<main.w*main.h&&p.w>=320)||main;
   const uri=async p=>{try{const x=await call(c,media,'<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport></trt:StreamSetup><trt:ProfileToken>'+esc(p.token)+'</trt:ProfileToken></trt:GetStreamUri>');
-    return fixHost(unesc(tag(tag(x,'MediaUri')||x,'Uri')||''),c.host)||null}catch{return null}};
+    const u=fixHost(unesc(tag(tag(x,'MediaUri')||x,'Uri')||''),c.host);return /^rtsps?:\/\//i.test(u)?u:null}   /* jamais file:, concat:… donnés à ffmpeg par un faux appareil */catch{return null}};
   const [rtspMain,rtspSub]=await Promise.all([uri(main),sub===main?null:uri(sub)]);
   const ptzProfile=profiles.find(p=>p.ptz)||main;
   return{c,media,ptz,info,net,profiles,main,sub,enc:main.enc,rtspMain,rtspSub:rtspSub||rtspMain,ptzToken:ptzProfile.token,canPtz:!!ptz&&profiles.some(p=>p.ptz),imaging,vs:(profiles.find(p=>p.vs)||{}).vs||'',canImaging:!!imaging&&!!(profiles.find(p=>p.vs)||{}).vs};
@@ -180,7 +185,7 @@ async function applySettings(s,o,delay=2500){
 function snapshot(url,ms=8000){
   return new Promise(res=>{
     let p,done=false,t;const out=[];const fin=b=>{if(done)return;done=true;clearTimeout(t);try{p&&quit(p)}catch{}res(b)};
-    try{p=spawn(ffmpegPath(),['-hide_banner','-loglevel','error','-rtsp_transport','tcp','-i',url,'-frames:v','1','-an','-vf','scale=320:-2','-q:v','5','-f','image2pipe','-c:v','mjpeg','pipe:1'],{stdio:['pipe','pipe','ignore'],windowsHide:true})}catch{return res(null)}
+    try{p=spawn(ffmpegPath(),['-hide_banner','-loglevel','error',...inputArgs(url),'-i',url,'-frames:v','1','-an','-vf','scale=320:-2','-q:v','5','-f','image2pipe','-c:v','mjpeg','pipe:1'],{stdio:['pipe','pipe','ignore'],windowsHide:true})}catch{return res(null)}
     p.stdout.on('data',d=>{out.push(d)});if(p.stdin)p.stdin.on('error',()=>{});p.on('error',()=>fin(null));
     p.on('close',()=>{const b=Buffer.concat(out);fin(b.length>200&&b[0]===0xff&&b[1]===0xd8?b:null)});
     t=setTimeout(()=>fin(null),ms)})}
@@ -197,7 +202,7 @@ class Streams{
     let s=this.m.get(id);
     if(s&&s.url!==url){this.kill(id);s=null}
     if(!s){
-      const p=spawn(ffmpegPath(),['-hide_banner','-loglevel','error','-rtsp_transport','tcp','-fflags','nobuffer','-flags','low_delay','-i',url,
+      const p=spawn(ffmpegPath(),['-hide_banner','-loglevel','error',...inputArgs(url),'-fflags','nobuffer','-flags','low_delay','-i',url,
         '-an','-vf','scale=960:-2','-r','10','-c:v','mjpeg','-q:v','6','-f','mpjpeg','-boundary_tag','frame','pipe:1'],{stdio:['pipe','pipe','pipe'],windowsHide:true});
       s={url,p,clients:new Set(),err:'',got:false,timer:null};this.m.set(id,s);if(p.stdin)p.stdin.on('error',()=>{});
       p.stdout.on('data',d=>{s.got=true;for(const r of s.clients){if(r.writableLength>1<<21){r.destroy();s.clients.delete(r)}else r.write(d)}});
@@ -281,7 +286,7 @@ function mount(app,express,opts={}){
     if(!isLan(host))return{error:'Saisissez l\'adresse IP de la caméra sur le réseau local (ex. 192.168.1.182).'};
     if(port<1||port>65535)return{error:'Port invalide.'};
     return{v:{name:String(b.name||'').trim().slice(0,60)||host,host,port,user:String(b.user||'').slice(0,80),pass:String(b.pass||'').slice(0,80),
-      rtsp:/^rtsp:\/\//i.test(b.rtsp||'')?String(b.rtsp).slice(0,300):''}}};
+      rtsp:videoUrl(b.rtsp)||''},...(String(b.rtsp||'').trim()&&!videoUrl(b.rtsp)?{error:'Adresse vidéo non reconnue : rtsp://, ou rtmp://, srt://, http:// avec l\'adresse IP de la caméra.'}:{})}};
 
   app.use(A,guard);
   app.get(A,(q,r)=>r.json(db.list().map(pub)));
@@ -324,7 +329,7 @@ function mount(app,express,opts={}){
   /* Flux local de MediaMTX (un seul lecteur sur la caméra) : l'aperçu et les vignettes le préfèrent à la caméra ; pause de 60 s si MediaMTX n'a pas donné d'image */
   const localOk=id=>{if(!opts.localFeed||(noLocal.get(id)||0)>Date.now())return null;try{return opts.localFeed(id)||null}catch{return null}};
   /* Test léger : UNE connexion, sur le dernier port qui a répondu (les autres ports seulement si celui-là ne répond plus) */
-  const aliveOne=async c=>{const ps=[...new Set([c.port,...rtspPorts(c)])],f=lastOk.get(c.id),order=f&&ps.includes(f)?[f,...ps.filter(p=>p!==f)]:ps;
+  const aliveOne=async c=>{const ps=[...new Set([c.port,urlPort(c.rtsp),...rtspPorts(c)].filter(Boolean))],f=lastOk.get(c.id),order=f&&ps.includes(f)?[f,...ps.filter(p=>p!==f)]:ps;
     for(const p of order)if(await tcpTime(c.host,p,1500)!=null){lastOk.set(c.id,p);return true}return false};
   /* Mesures détaillées, seulement pendant une coupure : ping, ports, adresse MAC vue */
   const probe=async c=>{const ps=[...new Set([c.port,...rtspPorts(c)])];
@@ -535,7 +540,8 @@ function mount(app,express,opts={}){
     return Promise.all(db.list().map(async c=>{
       const o={id:c.id,name:c.name,path:'dome-'+c.id,url:null,enc:'',error:''};
       try{
-        const f=await feed(c);o.url=f.main?withAuth(f.main,c.user,c.pass):null;o.enc=f.enc||'';if(f.sub&&f.sub!==f.main)o.sub=withAuth(f.sub,c.user,c.pass);
+        const f=await feed(c);if(/^https?:/i.test(f.main)&&!/\.m3u8(\?|$)/i.test(f.main)){o.error='Caméra MJPEG : ajoutez-la dans OBS en « Source média » avec son adresse http.';return o}
+        o.url=f.main?withAuth(f.main,c.user,c.pass):null;o.enc=f.enc||'';if(f.sub&&f.sub!==f.main)o.sub=withAuth(f.sub,c.user,c.pass);
         if(!o.url)o.error='Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.';
       }catch(e){sessions.delete(c.id);o.error=e.message||'Caméra injoignable.'}
       const k=[c.host,c.port,c.user,c.pass,c.rtsp||''].join('|'),g=good.get(c.id),same=!!g&&g.key===k,now=Date.now(),freshSub=!!o.sub;
@@ -549,4 +555,4 @@ function mount(app,express,opts={}){
   const status=()=>watch.status().map(x=>({...x,act:Date.now()-((lastAct.get(x.id)||{}).t||0)<600000}));
   return{previewing:id=>streams.m.has(id),macs:()=>db.list().map(c=>({name:c.name,mac:c.mac||'',hw:c.hw||''})),close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
 }
-module.exports={mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};
+module.exports={videoUrl,mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};

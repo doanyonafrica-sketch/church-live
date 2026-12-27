@@ -2,6 +2,27 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Studio intelligent (27/12/2026)
+
+- Carte « Titres » : taper « Jean 3:16 » affiche le verset (Louis Segond 1910, sans Internet) ; Entrée le met à l'écran ; verset précédent / suivant.
+- Veille pendant la diffusion ou l'enregistrement : micro coupé, silence de 15 s, image figée, avec correction en un clic et scène de secours.
+
+## Caméras (27/12/2026)
+
+- L'adresse vidéo saisie à la main accepte RTSP, RTSPS, RTMP, SRT, HTTP (MJPEG et HLS).
+- Recherche automatique : adresses ajoutées (Hanwha/Samsung, D-Link, Zavio, Panasonic, Tiandy, Bosch, Mobotix, GeoVision).
+- MJPEG : à ajouter dans OBS en « Source média » (pas de relais WebRTC).
+
+## Sécurité (27/12/2026)
+
+- **Faille grave corrigée** : en mode dômes ou natif, un site web ouvert sur le PC pouvait piloter le serveur vidéo et lancer une commande. Son API exige maintenant un mot de passe (nouveau à chaque lancement) et aucun site web n'est autorisé.
+- API du PC fermée aux autres appareils avant lecture de la demande ; erreurs sans détails internes ; en-têtes de protection.
+- Noms de caméra nettoyés (injection dans la fenêtre du PC) ; une connexion = une seule place.
+- Adresses vidéo annoncées par une caméra : RTSP seulement.
+- Fenêtres de TPR Live : pas de navigation hors de ce PC.
+- MediaMTX Windows : empreinte SHA-256 vérifiée à la compilation.
+- Relais : limite d'essais par téléphone aussi derrière le tunnel (si le tunnel transmet l'adresse).
+
 ## Non publié
 
 ### Studio et caméra PTZ

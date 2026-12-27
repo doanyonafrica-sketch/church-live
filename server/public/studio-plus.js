@@ -53,10 +53,36 @@ async function showTitle(text){
   else{try{id=(await req('GetSceneItemId',{sceneName,sourceName:TITLE})).sceneItemId}catch{id=(await req('CreateSceneItem',{sceneName,sourceName:TITLE,sceneItemEnabled:false})).sceneItemId}}
   await req('SetInputSettings',{inputName:TITLE,inputSettings:{text}});await req('SetSceneItemEnabled',{sceneName,sceneItemId:id,sceneItemEnabled:true})}
 async function hideTitle(){for(const sceneName of O.state().scenes){try{const{sceneItemId}=await req('GetSceneItemId',{sceneName,sourceName:TITLE});await req('SetSceneItemEnabled',{sceneName,sceneItemId,sceneItemEnabled:false})}catch{}}}
+/* Versets : « Jean 3:16 », « 1 co 13 4-7 », « Ps 23 ». Texte Louis Segond 1910 (domaine public), dans vendor/lsg.json : marche sans Internet. */
+const BOOKS='Genèse|Exode|Lévitique|Nombres|Deutéronome|Josué|Juges|Ruth|1 Samuel|2 Samuel|1 Rois|2 Rois|1 Chroniques|2 Chroniques|Esdras|Néhémie|Esther|Job|Psaumes|Proverbes|Ecclésiaste|Cantique des cantiques|Ésaïe|Jérémie|Lamentations|Ézéchiel|Daniel|Osée|Joël|Amos|Abdias|Jonas|Michée|Nahum|Habacuc|Sophonie|Aggée|Zacharie|Malachie|Matthieu|Marc|Luc|Jean|Actes|Romains|1 Corinthiens|2 Corinthiens|Galates|Éphésiens|Philippiens|Colossiens|1 Thessaloniciens|2 Thessaloniciens|1 Timothée|2 Timothée|Tite|Philémon|Hébreux|Jacques|1 Pierre|2 Pierre|1 Jean|2 Jean|3 Jean|Jude|Apocalypse'.split('|');
+const plain=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]/g,'');
+const KEYS=BOOKS.map(plain),ALIAS={gn:0,ex:1,lv:2,nb:3,dt:4,ps:18,psaume:18,pr:19,ec:20,ca:21,es:22,isaie:22,jr:23,mt:39,mc:40,lc:41,jn:42,ac:43,rm:44,ro:44,ga:47,ep:48,ph:49,col:50,he:57,jc:58,ap:65,'1co':45,'2co':46,'1th':51,'2th':52,'1tm':53,'2tm':54,'1p':59,'2p':60,'1jn':61,'2jn':62,'3jn':63};
+let bible=null;
+async function findVerses(txt){
+  const m=/^\s*([1-3]?\s*[^\d:.,]+?)\.?\s*(\d{1,3})(?:\s*[:.,\s]\s*(\d{1,3})(?:\s*[-–à]\s*(\d{1,3}))?)?\s*$/i.exec(txt);if(!m)return null;
+  const k=plain(m[1]);if(k.length<2)return null;
+  let n=KEYS.indexOf(k);if(n<0)n=ALIAS[k]??KEYS.findIndex(x=>x.startsWith(k));if(n<0)return null;
+  if(!bible){const r=await fetch('vendor/lsg.json');if(!r.ok)throw new Error('Texte biblique introuvable.');bible=await r.json()}
+  let ch=+m[2],v=+m[3]||0;if(bible[n].length===1&&!v){v=ch;ch=1}   /* Jude 3 = verset 3 */
+  const list=bible[n][ch-1];if(!list)return null;
+  const a=v||1,z=Math.min(list.length,v?Math.max(v,+m[4]||v):list.length);if(a>list.length)return null;
+  return{n,ch,a,z}}
+const verseRef=(n,ch,v)=>BOOKS[n]+' '+ch+':'+v;
+/* Lignes courtes : un verset long ne sort pas de l'écran */
+const wrapText=(t,w=52)=>t.replace(new RegExp('(.{1,'+w+'})(\\s+|$)','g'),'$1\n').trim();
+let shownVerse=null;
+async function showVerse(n,ch,v){const t=bible[n][ch-1][v-1];await showTitle(wrapText(t)+'\n— '+verseRef(n,ch,v));shownVerse={n,ch,v}}
+async function stepVerse(d){const s=shownVerse;if(!s)return;const v=s.v+d;if(v>=1&&v<=bible[s.n][s.ch-1].length)await showVerse(s.n,s.ch,v)}
 card('titles','✍ Titres',function draw(body){
-  const i=el('input');i.placeholder='Nom, thème ou verset (Jean 3:16…)';i.value=draft;i.oninput=()=>draft=i.value;
-  const act=el('div','sx-row');act.append(btn('Afficher',()=>draft.trim()&&showTitle(draft.trim()),'on'),btn('Masquer',hideTitle),btn('Préparer',()=>{if(draft.trim()){titles.push(draft.trim());put('sx-titles',titles);draft='';draw(body)}}));
-  body.replaceChildren(i,act,...titles.map((t,n)=>{const r=el('div','sx-row');r.append(btn('▶ '+t,()=>showTitle(t)),btn('🗑',()=>{titles.splice(n,1);put('sx-titles',titles);draw(body)}));return r}))});
+  const i=el('input');i.placeholder='Nom, thème ou verset (Jean 3:16…)';i.value=draft;const found=el('div');let seq=0;
+  const show=async t=>{const r=await findVerses(t);return r?showVerse(r.n,r.ch,r.a):(shownVerse=null,showTitle(t))};
+  const look=async()=>{const my=++seq,r=await findVerses(draft);if(my!==seq)return;
+    found.replaceChildren(...(r?[el('b','',verseRef(r.n,r.ch,r.a)+(r.z>r.a?'-'+r.z:'')),el('div','',bible[r.n][r.ch-1][r.a-1])]:[]))};
+  i.oninput=()=>{draft=i.value;look().catch(e=>found.textContent=e.message)};
+  i.onkeydown=e=>{if(e.key==='Enter'&&draft.trim())show(draft.trim()).catch(x=>alertBox(x.message))};look().catch(()=>{});
+  const nav=el('div','sx-row');nav.append(btn('◀ Verset précédent',()=>stepVerse(-1)),btn('Verset suivant ▶',()=>stepVerse(1)));
+  const act=el('div','sx-row');act.append(btn('Afficher',()=>draft.trim()&&show(draft.trim()),'on'),btn('Masquer',hideTitle),btn('Préparer',()=>{if(draft.trim()){titles.push(draft.trim());put('sx-titles',titles);draft='';draw(body)}}));
+  body.replaceChildren(i,found,act,nav,...titles.map((t,n)=>{const r=el('div','sx-row');r.append(btn('▶ '+t,()=>show(t)),btn('🗑',()=>{titles.splice(n,1);put('sx-titles',titles);draw(body)}));return r}))});
 /* Santé du direct */
 const h=card('health','📶 Santé',()=>{});
 const hTime=el('div','sx-big','Hors antenne'),hInfo=el('div'),hState=el('div');h.msg=el('div','sx-warn');h.body.append(hTime,hInfo,hState,h.msg);
@@ -95,10 +121,43 @@ addEventListener('keydown',e=>{const s=O.state();if(!s.on||!s.shown||e.repeat||e
   else return;
   e.preventDefault()});
 addEventListener('obs',e=>{const t=e.detail.eventType,d=e.detail.eventData||{};
-  if(t==='InputVolumeMeters'){for(const i of d.inputs||[]){const f=vu[i.inputName];if(!f)continue;const p=Math.max(0,...(i.inputLevelsMul||[]).map(c=>c[1]));f.style.width=Math.max(0,Math.min(100,(20*Math.log10(p||1e-6)+60)/60*100))+'%'}return}
+  if(t==='InputVolumeMeters'){meters(d);for(const i of d.inputs||[]){const f=vu[i.inputName];if(!f)continue;const p=Math.max(0,...(i.inputLevelsMul||[]).map(c=>c[1]));f.style.width=Math.max(0,Math.min(100,(20*Math.log10(p||1e-6)+60)/60*100))+'%'}return}
   const redraw=c=>{if(!c.box.hidden)Promise.resolve(c.draw(c.body)).catch(()=>{})};
   if(/^Input(Created|Removed|NameChanged|MuteStateChanged)$/.test(t))redraw(cards.audio);
   if(/^(SceneItem(EnableStateChanged|Created|Removed)|Current(Preview|Program)SceneChanged)$/.test(t))redraw(cards.items)});
+/* Veille intelligente : micro coupé, silence, image figée, avec la correction en un clic. Seulement quand on diffuse ou enregistre. */
+const warn=el('div');warn.id='sx-warns';document.body.append(warn);
+css.textContent+=`#sx-warns{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:80;display:flex;flex-direction:column;gap:6px;max-width:96vw}
+#sx-warns>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:9px 14px;border-radius:14px;background:#5c1712;color:#fff;box-shadow:0 8px 30px rgba(0,0,0,.4)}`;
+let lastSound=Date.now(),shot='',moved=false,same=0,shotScene='',watching=false,painted='';
+const meters=d=>{for(const i of d.inputs||[])if((i.inputLevelsMul||[]).some(c=>c[1]>.003))lastSound=Date.now()};
+async function watchLive(){
+  const s=O.state(),list=[];
+  if(!s.on){paintWarns(list);return}
+  const on=async t=>{try{return (await req(t)).outputActive}catch{return false}};
+  if(!(await on('GetStreamStatus')||await on('GetRecordStatus'))){lastSound=Date.now();same=0;paintWarns(list);return}
+  let inputs=[];try{inputs=(await req('GetInputList')).inputs||[]}catch{}
+  for(const{inputName,inputKind}of inputs){if(!/input_capture|pulse_input/.test(inputKind||''))continue;
+    try{if((await req('GetInputMute',{inputName})).inputMuted)list.push(['Micro « '+inputName+' » coupé','Réactiver',()=>req('SetInputMute',{inputName,inputMuted:false})])}catch{}}
+  const quiet=Math.round((Date.now()-lastSound)/1000);
+  if(quiet>=15)list.push(['Aucun son depuis '+(quiet<60?quiet+' s':Math.floor(quiet/60)+' min'),'Ouvrir Son',()=>cards.audio.open(true)]);
+  if(s.program!==shotScene){shotScene=s.program;shot='';moved=false;same=0}
+  try{const x=(await req('GetSourceScreenshot',{sourceName:s.program,imageFormat:'jpeg',imageWidth:160,imageCompressionQuality:90})).imageData;
+    if(shot){if(x===shot)same++;else{moved=true;same=0}}shot=x}catch{}
+  /* « moved » : une image fixe voulue (titre, annonce) n'a jamais bougé, elle ne déclenche rien */
+  if(moved&&same>=4){list.push(['Image figée sur « '+s.program+' »','Relancer la source',()=>restartScene(s.program)]);
+    if(s.preview&&s.preview!==s.program)list.push(['Secours : « '+s.preview+' »','Mettre à l\'antenne',()=>req('TriggerStudioModeTransition')])}
+  paintWarns(list)}
+async function restartScene(sceneName,depth=0){
+  for(const it of(await req('GetSceneItemList',{sceneName})).sceneItems||[]){const inputName=it.sourceName;if(!it.sceneItemEnabled)continue;
+    if(it.inputKind==='ffmpeg_source'||it.inputKind==='vlc_source')await req('TriggerMediaInputAction',{inputName,mediaAction:'OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART'});
+    else if(it.inputKind==='browser_source')await req('PressInputPropertiesButton',{inputName,propertyName:'refreshnocache'});
+    else if(it.sourceType==='OBS_SOURCE_TYPE_SCENE'&&depth<2)await restartScene(inputName,depth+1)}
+  same=0}
+function paintWarns(list){
+  const sig=list.map(x=>x[0]).join('|');if(sig===painted)return;painted=sig;
+  warn.replaceChildren(...list.map(([t,label,fix])=>{const r=el('div');r.append(el('span','','⚠ '+t),btn(label,fix,'on'));return r}))}
+setInterval(()=>{if(watching)return;watching=true;watchLive().catch(()=>{}).finally(()=>watching=false)},3000);
 /* La barre n'existe que dans l'onglet Studio connecté ; les cartes ouvertes reviennent */
 let vis=false;
 setInterval(()=>{const s=O.state(),v=s.on&&s.shown;if(v===vis)return;vis=v;bar.hidden=!v;

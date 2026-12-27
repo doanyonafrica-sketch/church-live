@@ -43,6 +43,14 @@ const PATHS=[
   ['/live',null],
   ['/mpeg4/ch1/main/av_stream',null],
   ['/live1.sdp',null],
+  ['/profile2/media.smp','/profile3/media.smp'],                                                   /* Hanwha / Samsung */
+  ['/play1.sdp','/play2.sdp'],                                                                     /* D-Link */
+  ['/video.pro1','/video.pro2'],                                                                   /* Zavio */
+  ['/Src/MediaInput/stream_1','/Src/MediaInput/stream_2'],                                         /* Panasonic récentes */
+  ['/1/1','/1/2'],                                                                                 /* Tiandy */
+  ['/rtsp_tunnel',null],                                                                           /* Bosch */
+  ['/mobotix.h264',null],
+  ['/CH001.sdp',null],                                                                             /* GeoVision */
   ['/video',null],
   ['/stream',null],
   ['/main',null],

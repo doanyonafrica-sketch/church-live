@@ -186,6 +186,10 @@ function start(){
 /* Une seule copie de TPR Live à la fois : relancer le programme ramène simplement la fenêtre au premier plan */
 if(!app.requestSingleInstanceLock()){app.quit()}
 else{
+  /* Les fenêtres de TPR Live n'affichent que les pages de ce PC : aucune nouvelle fenêtre, aucune navigation ailleurs */
+  app.on('web-contents-created',(e,wc)=>{
+    try{wc.setWindowOpenHandler(()=>({action:'deny'}));
+      wc.on('will-navigate',(ev,url)=>{let h='';try{h=new URL(url).host}catch{}if(h!=='localhost:'+PORT)ev.preventDefault()})}catch(er){log('Protection des fenêtres : '+er.message)}});
   app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
   app.whenReady().then(start);
 }

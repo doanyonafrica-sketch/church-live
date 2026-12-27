@@ -25,7 +25,9 @@ function create(o={}){
     MAX_PHONES=o.maxPhones??16,PER_IP=o.perIp??8,PAIR_MS=o.pairMs??8000,JOIN_MS=o.joinMs??5000;
   let ctl=null,codeHash='';const pending=new Map(),perIp=new Map(),fails=new Map();let phones=0,anon=0;   /* anon : connexions pas encore authentifiées (limitées à part, pour qu'un inconnu ne puisse pas occuper les places des vrais téléphones) */
   /* Adresse du client : derrière notre reverse proxy, la DERNIÈRE adresse de X-Forwarded-For est celle qu'il a vue (les autres peuvent être inventées) */
-  const ipOf=req=>{if(TRUST){const x=String(req.headers['x-forwarded-for']||'').split(',').map(s=>s.trim()).filter(Boolean);if(x.length)return x[x.length-1].slice(0,45)}return String(req.socket.remoteAddress||'').replace(/^::ffff:/,'').slice(0,45)};
+  /* Venu de ce PC (tunnel gratuit) : sans cela tous les téléphones partageraient la même adresse, et un inconnu les bloquerait tous */
+  const loop=req=>/^(::ffff:)?127\.|^::1$/.test(String(req.socket.remoteAddress||''));
+  const ipOf=req=>{if(TRUST||loop(req)){const x=String(req.headers['x-forwarded-for']||'').split(',').map(s=>s.trim()).filter(Boolean);if(x.length)return x[x.length-1].slice(0,45)}return String(req.socket.remoteAddress||'').replace(/^::ffff:/,'').slice(0,45)};
   const authed=req=>{const h=String(req.headers.authorization||'');return h.startsWith('Bearer ')&&same(h.slice(7),SECRET)};
   /* Liste STUN/TURN. Identifiants temporaires : nom = « échéance:tpr », mot de passe = HMAC-SHA1(TURN_SECRET, nom) en base64 (méthode de coturn « use-auth-secret ») */
   /* Sans serveur TURN (relais installé sur un simple PC) : serveurs STUN publics gratuits, pour au moins permettre le chemin direct entre le téléphone et OBS.
