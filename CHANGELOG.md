@@ -4,7 +4,7 @@ Les numéros de version sont attribués automatiquement à chaque envoi sur `mai
 
 ## Installer l'application avec un QR code (01/01/2027)
 
-- Onglet Connexion, carte « Nouveau téléphone » : un QR code à viser avec l'appareil photo télécharge l'application depuis le PC (Wi-Fi, sans Internet) ou depuis GitHub.
+- Onglet Connexion, bouton « Installer sur un nouveau téléphone » : un QR code à viser avec l'appareil photo télécharge l'application depuis le PC (Wi-Fi, sans Internet) ou depuis GitHub.
 - Dans l'application, scanner ce QR code par erreur donne un message clair.
 - Test : `server/test/installer.js`.
 

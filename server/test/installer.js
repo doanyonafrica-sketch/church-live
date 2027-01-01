@@ -23,7 +23,8 @@ async function page(ua,apk,mem={},touch=0){
   p=await page('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)','1.2.3');assert(!p.loc.href&&p.$('get').hidden&&/Android/.test(p.$('st').textContent),'iPhone : expliqué');
   p=await page('Mozilla/5.0 (Windows NT 10.0)','1.2.3');assert(!p.loc.href&&!p.$('get').hidden,'ordinateur : rien ne part tout seul');
 
-  const c=pub('control.html'),appUrl=vm.runInNewContext(cut(c,'const okQrAddr=','function qrPayload')+cut(c,'const APKGH=','let APPLAST')+';appUrl');
+  const c=pub('control.html');assert(/<dialog[^>]*id="appdlg"/.test(c)&&!/<dialog[^>]*id="appdlg"[^>]* open/.test(c),'QR code d\'installation caché par défaut');
+  const appUrl=vm.runInNewContext(cut(c,'const okQrAddr=','function qrPayload')+cut(c,'const APKGH=','let APPLAST')+';appUrl');
   assert.strictEqual(appUrl('192.168.1.10:3000'),'http://192.168.1.10:3000/app');assert.strictEqual(appUrl('internet'),GH);assert.strictEqual(appUrl('evil/x'),'');assert.strictEqual(appUrl(''),'');
   const sb=vm.createContext({});for(const f of['qrcode.js','jsQR.js'])vm.runInContext(pub('vendor/'+f),sb);
   for(const u of[appUrl('192.168.1.10:3000'),GH]){const q=sb.qrcode(0,'M');q.addData(u);q.make();const n=q.getModuleCount(),S=6,W=(n+8)*S,px=new Uint8ClampedArray(W*W*4).fill(255);

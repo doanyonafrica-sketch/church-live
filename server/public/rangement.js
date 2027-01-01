@@ -17,8 +17,8 @@
     h.addEventListener('click',flip);
     h.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();flip()}});
   };
-  /* Connexion : « Avant le culte » et les QR codes restent ouverts, le reste est replié */
-  all('#link>.card').forEach((c,i)=>make(c,i===0||c.id==='qrcard'||c.id==='appcard'));
+  /* Connexion : « Avant le culte » et le QR code restent ouverts, le reste est replié */
+  all('#link>.card').forEach((c,i)=>make(c,i===0||c.id==='qrcard'));
   /* Aide : tout replié, on ouvre ce dont on a besoin */
   all('#help>.card').forEach(c=>make(c,false));
   /* Direct : le message aux téléphones ne sert qu'au besoin */
