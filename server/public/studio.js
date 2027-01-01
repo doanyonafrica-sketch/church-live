@@ -11,7 +11,16 @@ const RETRY_MS=4000;
 let cfg={port:4455,pass:''};
 const store={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}}};
 try{const s=store.get('tpr-obs-cfg');if(s)Object.assign(cfg,JSON.parse(s))}catch{}
-function saveCfg(){cfg.port=+$('st-port').value||4455;cfg.pass=$('st-pass').value;store.set('tpr-obs-cfg',JSON.stringify(cfg))}
+/* Application Windows : le mot de passe est chiffré par le PC (/api/obs-pass), plus dans la mémoire du navigateur. Ailleurs (pas de chiffrement) : comme avant. */
+let safePass=false;
+const keepPass=p=>fetch('/api/obs-pass',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pass:p})}).then(r=>r.json()).then(j=>!!j.ok).catch(()=>false);
+const storeCfg=()=>store.set('tpr-obs-cfg',JSON.stringify(safePass?{port:cfg.port}:cfg));
+function saveCfg(){const p=$('st-pass').value,ch=p!==cfg.pass;cfg.port=+$('st-port').value||4455;cfg.pass=p;storeCfg();if(safePass&&ch)keepPass(p).then(ok=>{if(!ok)setErr('Le mot de passe d\'OBS n\'a pas pu être enregistré : il sera redemandé.')})}
+const passReady=DOCK?Promise.resolve():fetch('/api/obs-pass').then(r=>r.json()).then(async j=>{
+  if(!j.available)return;
+  if(cfg.pass){if(!await keepPass(cfg.pass))return}   /* ancien mot de passe en clair : chiffré une fois, puis effacé du navigateur */
+  else{cfg.pass=j.pass||'';if(!$('st-pass').value)$('st-pass').value=cfg.pass}
+  safePass=true;storeCfg()}).catch(()=>{});
 $('st-port').value=cfg.port;$('st-pass').value=cfg.pass;
 
 /* ── État ── */
@@ -48,6 +57,7 @@ async function obsAuth(challenge,salt,pass){
 let reqId=0;const pending=new Map();
 function wsSend(op,d){if(ws&&ws.readyState===1)ws.send(JSON.stringify({op,d}))}
 function req(type,data={}){return new Promise((ok,fail)=>{
+  if(!ws||ws.readyState!==1){fail(new Error('OBS n\'est pas connecté.'));return}   /* réponse tout de suite, pas après 6 s */
   const id=String(++reqId);pending.set(id,{ok,fail,type});
   wsSend(6,{requestType:type,requestId:id,requestData:data});
   setTimeout(()=>{if(pending.has(id)){pending.delete(id);fail(new Error('Pas de réponse d\'OBS ('+type+')'))}},6000);
@@ -360,7 +370,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state==='
 /* en entrant dans l'onglet Studio : on relit l'état d'OBS tout de suite */
 document.querySelector('.tabs').addEventListener('click',e=>{
   const b=e.target.closest('button');
-  if(b)setTimeout(()=>{if(shown())ptzMap.clear();syncPtz();if(state!=='on')return;if(shown()){refresh();shots()}vcamSync()},0);
+  if(b)setTimeout(()=>{if(shown()){ptzMap.clear();entering=true}syncPtz().finally(()=>{entering=false;directSync()});if(state!=='on')return;if(shown()){refresh();shots()}vcamSync()},0);
 });
 
 /* ── Vidéo fluide : le Programme en vraie vidéo grâce à la « caméra virtuelle » d'OBS ──
@@ -385,9 +395,13 @@ function mirror(){
 }
 /* Image directe de la caméra PTZ (WebRTC des dômes) dans l'Aperçu du mode caméra, ou dans le Programme quand la caméra est à l'antenne : fluide pour cadrer, mais sans les habillages ajoutés dans OBS */
 let directWant=store.get('tpr-studio-direct')!=='0',directBusy=false,directAgain=false;
+/* Quitter l'onglet Studio puis y revenir ne rouvre pas la caméra : son image reste ouverte (cachée) 2 min, puis est libérée */
+const DIRECT_KEEP=120000;let leftAt=0,entering=false;
+const directHeld=()=>{if(state!=='on')return false;if(shown()){leftAt=0;return entering}leftAt=leftAt||Date.now();return Date.now()-leftAt<DIRECT_KEEP};
 const directBtn=$('st-direct');
 const directNeeded=()=>state==='on'&&shown()&&!!camSeen&&stMain.classList.contains('camview')&&!(vidOn&&(stMain.classList.contains('live')||preview===program));   /* la vidéo fluide d'OBS montre déjà la caméra */
 async function directSync(){
+  if(directHeld())return;
   if(directBusy){directAgain=true;return}directBusy=true;
   try{
     let id='';
@@ -396,6 +410,7 @@ async function directSync(){
       /* image déjà affichée : un raté passager (réponse lente, flux qui reprend) ne la retire pas, la page dôme se reconnecte elle-même */
       try{const n=await(await fetch('/api/native')).json(),d=(n.domes||[]).find(x=>x.id===cam);
         if(n.dome&&(open||(n.web&&d&&d.live&&!d.error&&!/^(H265|HEVC)/i.test(d.enc||''))))id=cam}catch{if(open)id=cam}
+      if(directHeld())return;   /* onglet quitté pendant la question : on ne touche à rien */
       if(!directNeeded()||camSeen.id!==cam)id='';
     }
     directBtn.hidden=!id;directBtn.textContent=directWant?'Voir l\'image d\'OBS':'Voir la caméra en direct';
@@ -510,6 +525,18 @@ const hasHost=(txt,h)=>!!h&&new RegExp('(?<![0-9.])'+String(h).replace(/[^0-9a-z
 const nameHit=(ns,c)=>{const n=norm(c.name);return n.length>=3&&ns.includes(n)};
 const ptzMap=new Map(),ptzHome=new Map();   /* scène → {cam, t} (relu au bout de 30 s) ; emplacements d'origine des panneaux déplacés */
 let ptzSeq=0;
+/* Réglages d'OBS qui ferment puis rouvrent la caméra à chaque changement de scène (et, pour « Arrêter la source quand elle n'est pas visible », à chaque miniature demandée à OBS).
+   OBS ne renvoie que les réglages modifiés : « Redémarrer la lecture… » d'une Source média est coché d'origine. Corrigé seulement si l'opérateur appuie : OBS relance la source une dernière fois. */
+const keepMap=new Map();   /* caméra → source à régler, ou null */
+const reopens=({kind,st})=>kind==='browser_source'?!!(st.shutdown||st.restart_when_active):kind==='ffmpeg_source'&&!st.is_local_file&&(st.restart_on_activate!==false||!!st.close_when_inactive);
+function paintKeep(){
+  const k=camSeen&&state==='on'&&keepMap.get(camSeen.id),p=$('st-keep');p.hidden=!k;p.style.display=k?'flex':'none';
+  if(k)$('st-keep-t').textContent='OBS ferme puis rouvre la source « '+k.name+' » quand on change de scène.'}
+$('st-keep-b').onclick=async()=>{
+  const cam=camSeen,k=cam&&keepMap.get(cam.id);if(!k)return;
+  if(program&&ptzMap.get(program)&&(ptzMap.get(program).cam||{}).id===cam.id&&!confirm('Cette caméra est en direct : son image se coupera un instant. Continuer ?'))return;
+  try{await req('SetInputSettings',{inputName:k.name,overlay:true,inputSettings:k.kind==='browser_source'?{shutdown:false,restart_when_active:false}:{restart_on_activate:false,close_when_inactive:false}});
+    keepMap.set(cam.id,null);paintKeep()}catch(e){setErr(e.message)}};
 /* Mode caméra : toucher une scène PTZ (Aperçu) réorganise le Studio autour de la caméra. camStick : caméra qu'on pilotait (on reste dessus quand elle passe en direct) ; camOff : « Retour au studio » */
 let camStick=null,camOff=false,camSeen=null;
 async function sceneCam(name,depth=0){
@@ -521,11 +548,12 @@ async function sceneCam(name,depth=0){
       if(cam)break;
       const sn=it.sourceName||'';
       if(it.sourceType==='OBS_SOURCE_TYPE_SCENE'){if(depth<2)cam=await sceneCam(sn,depth+1);continue}   /* scène placée dans la scène */
-      let txt='';
+      let txt='',set=null;
       if(/^(browser_source|ffmpeg_source)$/.test(it.inputKind||'')){
-        try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{failed=true}}
+        try{const st=(await req('GetInputSettings',{inputName:sn})).inputSettings||{};set={name:sn,kind:it.inputKind,st};txt=[st.url,st.input,st.local_file].filter(v=>typeof v==='string').join(' ')}catch{failed=true}}
       const m=/(?:[?&]cam=|\/dome-)([a-f0-9]+)/i.exec(txt);   /* page dome.html, ou adresse partagée par TPR Live */
       cam=(m&&cams.find(c=>c.id===m[1]))||cams.find(c=>hasHost(txt,c.host))||cams.find(c=>nameHit(norm(sn),c))||null;
+      if(cam&&set)keepMap.set(cam.id,reopens(set)?set:null);
     }
     if(!cam){const ns=norm(name);cam=cams.find(c=>nameHit(ns,c))||(/\b(ptz|dome)\b/.test(ns)&&cams.length===1?cams[0]:null)}
   }
@@ -553,7 +581,7 @@ async function syncPtz(){
   let cam=null,side='';
   try{for(const[nm,sd]of[[preview,'prev'],[program,'prog']]){if(!nm)continue;const c=await sceneCam(nm);if(seq!==ptzSeq)return;if(c){cam=c;side=sd;break}}}catch{}
   if(seq!==ptzSeq)return;
-  camSeen=cam;
+  camSeen=cam;paintKeep();
   if(cam&&!camOff&&(side==='prev'||camStick===cam.id)){camStick=cam.id;$('st-camgo').hidden=true;dockPtz(cam,side);return}
   undockPtz();
   if(cam){const g=$('st-camgo');g.textContent='🎮 Piloter « '+cam.name+' »'+(side==='prog'?' (en direct)':'');g.hidden=false}
@@ -566,5 +594,5 @@ new MutationObserver(()=>{if(!$('st-ptz').hidden)$('st-ptz-msg').textContent=$('
 /* ── Reconnexion automatique : si l'opérateur était connecté, on se reconnecte au démarrage de TPR Live ── */
 window.tprObs={req,setPreview,state:()=>({on:state==='on',shown:shown(),preview,program,scenes})};   /* pour studio-plus.js */
 paintConn();
-if(!DOCK&&store.get('tpr-obs-auto')==='1'){want=true;setTimeout(connect,800)}
+if(!DOCK&&store.get('tpr-obs-auto')==='1'){want=true;passReady.then(()=>setTimeout(()=>{if(want&&state==='off')connect()},800))}
 })();

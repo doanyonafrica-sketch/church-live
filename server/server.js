@@ -97,7 +97,8 @@ function createServer(opts={}){
   let hubCfg=null;
   if(opts.hub!==undefined)hubCfg=opts.hub;
   else if(hubFile)try{const c=JSON.parse(fs.readFileSync(hubFile,'utf8'));if(c&&typeof c.url==='string'&&typeof c.secret==='string')hubCfg={url:c.url,secret:c.secret,code:typeof c.code==='string'?c.code:'',own:Number.isInteger(c.own)&&c.own>=1024&&c.own<=65535?c.own:0,upnp:c.upnp===false?false:undefined,tunnel:c.tunnel===true?true:undefined}}catch{}
-  const saveHub=()=>{if(!hubFile)return;try{if(hubCfg){fs.mkdirSync(path.dirname(hubFile),{recursive:true});fs.writeFileSync(hubFile,JSON.stringify(hubCfg),{mode:0o600})}else fs.rmSync(hubFile,{force:true})}catch{}};
+  let frozen=false;   /* réglages restaurés depuis une sauvegarde : plus rien n'est écrit avant le redémarrage */
+  const saveHub=()=>{if(!hubFile||frozen)return;try{if(hubCfg){fs.mkdirSync(path.dirname(hubFile),{recursive:true});fs.writeFileSync(hubFile,JSON.stringify(hubCfg),{mode:0o600})}else fs.rmSync(hubFile,{force:true})}catch{}};
   if(hubCfg&&!hubCfg.code){hubCfg.code=newCode();saveHub()}
   /* Relais intégré : ce PC fait lui-même le relais Internet (rien à installer, secret créé tout seul). Le code vient de relay/hub.js,
      copié à côté du serveur dans l'application Windows (relay-hub.js). */
@@ -199,6 +200,31 @@ function createServer(opts={}){
   app.get('/api/projector',async(q,r)=>{if(!localOnly(q,r))return;const p=opts.projector;
     if(!p)return r.json({ok:true,available:false});
     try{const w=await p.find();r.json({ok:true,available:true,id:w?w.id:'',full:!!(w&&w.full)})}catch{r.json({ok:false,available:true,id:''})}});
+  /* Mot de passe d'OBS : chiffré sur le disque par Windows (comme ceux des caméras), au lieu d'être en clair dans la mémoire du navigateur. Sans chiffrement disponible, la fenêtre garde l'ancien système. */
+  const obsFile=opts.dataDir?path.join(opts.dataDir,'obs.json'):null,obsCan=!!(obsFile&&opts.cipher);
+  const readObs=()=>{try{const p=JSON.parse(fs.readFileSync(obsFile,'utf8')).pass;return typeof p==='string'&&p.startsWith('enc:')?opts.cipher.dec(p.slice(4)):''}catch{return''}};
+  app.get('/api/obs-pass',(q,r)=>{if(!localOnly(q,r))return;r.set('Cache-Control','no-store');r.json({ok:true,available:obsCan,pass:obsCan?readObs():''})});
+  app.post('/api/obs-pass',express.json({limit:'2kb'}),(q,r)=>{if(!localOnly(q,r))return;const p=q.body&&q.body.pass;
+    if(typeof p!=='string'||p.length>200)return r.status(400).json({ok:false,error:'Demande invalide.'});
+    if(!obsCan||frozen)return r.json({ok:false,available:obsCan});
+    try{fs.mkdirSync(opts.dataDir,{recursive:true});fs.writeFileSync(obsFile,JSON.stringify({pass:p?'enc:'+opts.cipher.enc(p):''}),{mode:0o600});r.json({ok:true,available:true})}catch{r.status(500).json({ok:false,error:'Écriture impossible.'})}});
+  /* Sauvegarde et restauration des réglages (voir backup.js). Réservé au PC ; jamais pendant un direct. */
+  const BK=require('./backup'),bkJson=express.json({limit:'2mb'});
+  app.post('/api/backup',bkJson,async(q,r)=>{if(!localOnly(q,r))return;const b=q.body||{};
+    if(!opts.dataDir)return r.status(501).json({ok:false,error:'Sauvegarde indisponible.'});
+    if(!BK.passOk(b.pass))return r.status(400).json({ok:false,error:'Choisissez un mot de passe d\'au moins '+BK.MIN+' caractères.'});
+    try{const file=await BK.seal({cameras:cams?cams.all():[],pin:PIN,hub:hubCfg,native:{on:natOn,dome:domeOn},obsPass:obsCan?readObs():'',ui:BK.cleanUi(b.ui)},b.pass);
+      jlog('backup',{});r.set('Cache-Control','no-store');r.json({ok:true,file})}catch{r.status(500).json({ok:false,error:'Sauvegarde impossible.'})}});
+  app.post('/api/backup/restore',bkJson,async(q,r)=>{if(!localOnly(q,r))return;const b=q.body||{};
+    if(!opts.dataDir)return r.status(501).json({ok:false,error:'Restauration indisponible.'});
+    if(srv.liveCount()>0)return r.status(409).json({ok:false,error:'Un téléphone est en direct : restaurez après le direct.'});
+    if(!BK.passOk(b.pass))return r.status(400).json({ok:false,error:'Saisissez le mot de passe de la sauvegarde.'});
+    let o;try{const c=require('./camera');o=BK.clean(await BK.unseal(b.file,b.pass),{isLan:c.isLan,videoUrl:c.videoUrl})}catch(e){return r.status(400).json({ok:false,error:e.message})}
+    frozen=true;if(cams)cams.freeze();
+    try{BK.write(opts.dataDir,o,t=>opts.cipher?'enc:'+opts.cipher.enc(t):t)}catch{return r.status(500).json({ok:false,error:'Écriture impossible sur le disque. Redémarrez TPR Live avant de continuer.'})}
+    jlog('backup-restore',{cams:o.cameras.length});
+    r.json({ok:true,cameras:o.cameras.length,ui:o.ui,obsPass:obsCan?'':o.obsPass,relaunch:!!opts.relaunch})});
+  app.post('/api/backup/relaunch',(q,r)=>{if(!localOnly(q,r))return;if(!opts.relaunch||!frozen)return r.status(409).json({ok:false});r.json({ok:true});setTimeout(opts.relaunch,300)});
   /* Fenêtre flottante du panneau PTZ (application Windows seulement : c'est elle qui fournit opts.floatWin) : toujours au-dessus, déplaçable partout sur l'écran */
   app.get('/api/float',(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;r.json({ok:true,available:!!f,on:f?!!f.get():false})});
   app.post('/api/float',express.json({limit:'1kb'}),(q,r)=>{if(!localOnly(q,r))return;const f=opts.floatWin;if(!f)return r.status(501).json({ok:false,error:'Disponible seulement dans l\'application TPR Live pour Windows.'});f.set(!!(q.body&&q.body.on));r.json({ok:true,available:true,on:!!f.get()})});
@@ -211,7 +237,7 @@ function createServer(opts={}){
   const natFile=opts.dataDir?path.join(opts.dataDir,'native.json'):null;
   let natOn=false,domeOn=false,natFw='',domeList=[],domeBusy=false;
   if(NAT&&natFile)try{const c=JSON.parse(fs.readFileSync(natFile,'utf8'));natOn=c.on===true;domeOn=c.dome===true}catch{}
-  const saveNat=()=>{if(!natFile)return;try{fs.mkdirSync(path.dirname(natFile),{recursive:true});fs.writeFileSync(natFile,JSON.stringify({on:natOn,dome:domeOn}),{mode:0o600})}catch{}};
+  const saveNat=()=>{if(!natFile||frozen)return;try{fs.mkdirSync(path.dirname(natFile),{recursive:true});fs.writeFileSync(natFile,JSON.stringify({on:natOn,dome:domeOn}),{mode:0o600})}catch{}};
   const domeSources=()=>opts.domeSources?Promise.resolve(opts.domeSources()):cams&&cams.sources?cams.sources():Promise.resolve([]);
   /* (Re)lance le serveur vidéo selon ce qui est demandé ; même demande = aucun redémarrage (appelé aussi toutes les 10 s pour reprendre un dôme qui revient) */
   let natAgain=false;

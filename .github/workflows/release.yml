@@ -161,7 +161,7 @@ jobs:
           cp apk/church-live.apk desktop/server/public/church-live.apk
           SHA=$(sha256sum apk/church-live.apk | cut -d' ' -f1)
           printf '{"version":"%s","sha256":"%s"}' "${{ needs.version.outputs.v }}" "$SHA" > desktop/server/public/apk-version.json
-          cd desktop && npm install
+          cd desktop && npm ci
           npm version "${{ needs.version.outputs.v }}" --no-git-tag-version --allow-same-version
           npx electron-builder --win --publish always
   attach:

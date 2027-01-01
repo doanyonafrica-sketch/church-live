@@ -585,6 +585,11 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <div class="card" id="autocard" hidden><h2>Au démarrage de Windows</h2>
 <label style="display:flex;gap:10px;align-items:center;margin:8px 0"><input type="checkbox" id="autostart"> Ouvrir TPR Live automatiquement quand Windows démarre</label>
 <p class="hint">Pratique si l'ordinateur est éteint chaque soir : TPR Live (et le relais intégré) repartent tout seuls.</p></div>
+<div class="card" id="bkcard"><h2>Sauvegarde des réglages</h2>
+<p class="hint">Un fichier à garder sur une clé USB : caméras et positions, code d'appairage, relais, connexion à OBS, titres préparés et disposition. Il est chiffré avec votre mot de passe ; sans lui, personne ne peut l'ouvrir, et il ne peut pas être retrouvé.</p>
+<label for="bkpass">Mot de passe de la sauvegarde (8 caractères au moins)</label>
+<div class="nrow" style="gap:10px;margin-top:6px"><input id="bkpass" type="password" maxlength="200" autocomplete="new-password"><button class="btn" id="bksave" type="button">Sauvegarder</button><button class="btn sec2" id="bkload" type="button">Restaurer…</button></div>
+<input type="file" id="bkfile" accept=".json,application/json" hidden><p class="hint" id="bkmsg" role="status"></p></div>
 <div class="card" id="natcard" hidden><h2>Mode natif (essai)</h2>
 <p class="hint">Un second système, à côté du mode actuel qui ne change pas : le téléphone envoie l'image de sa caméra sans navigateur (liaison SRT) et OBS la lit avec une « Source média ». À essayer un jour sans culte avant de s'en servir.</p>
 <div id="nsum" class="hsum off" role="status"><i></i><div><b id="nsumt">Le mode natif est arrêté</b><span id="nsumd"></span></div></div>
@@ -637,6 +642,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
     <div class="fld"><label for="st-pass">Mot de passe</label><input type="password" id="st-pass" autocomplete="off" placeholder="(aucun si vide)"></div>
   </div>
 </div>
+<p class="hint" id="st-keep" hidden style="margin:0 0 10px;display:none;gap:10px;align-items:center;flex-wrap:wrap"><span id="st-keep-t"></span><button class="btn sec2 sm" id="st-keep-b" type="button">Garder la caméra ouverte</button></p>
 <div id="st-main" hidden>
   <div class="st-monitors">
     <div class="st-mon">
@@ -1247,6 +1253,23 @@ $('chk').onclick=async()=>{const b=$('chk'),o=$('chkout');b.disabled=true;b.text
 $('upnpretry').onclick=async()=>{try{const j=await hubCall('POST',{on:true},'/api/hub/upnp');if(j.ok)hubShow(j)}catch{}};
 hubTwice('ownoff','Confirmer : arrêter le relais sur ce PC',()=>hubCall('POST',{on:false},'/api/hub/own'));
 /* Démarrage avec Windows : la case n'apparaît que dans l'application Windows installée */
+/* Sauvegarde des réglages : le PC chiffre ; la fenêtre ajoute sa propre mémoire (titres, disposition, options) */
+{const say=(t,bad)=>{$('bkmsg').textContent=t;$('bkmsg').style.color=bad?'#ff8a80':''},pw=()=>{const p=$('bkpass').value;if(p.length<8){say('Choisissez un mot de passe d\'au moins 8 caractères.',true);$('bkpass').focus();return''}return p};
+$('bksave').onclick=async()=>{const pass=pw();if(!pass)return;say('Sauvegarde en cours…');
+  try{const ui={};for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);ui[k]=localStorage.getItem(k)}
+    const j=await hubCall('POST',{pass,ui},'/api/backup');if(!j.ok)throw new Error(j.error);
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(j.file)],{type:'application/json'}));a.download='TPR-Live-reglages-'+j.file.date.slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    $('bkpass').value='';say('Fichier prêt. Gardez-le sur une clé USB et notez le mot de passe.')}catch(e){say(e.message||'Sauvegarde impossible.',true)}};
+$('bkload').onclick=()=>{if(pw())$('bkfile').click()};
+$('bkfile').onchange=async()=>{const f=$('bkfile').files[0];$('bkfile').value='';const pass=pw();if(!f||!pass)return;
+  if(f.size>1500000)return say('Ce fichier n\'est pas une sauvegarde de TPR Live.',true);
+  if(!confirm('Remplacer les réglages de ce PC par ceux de la sauvegarde ?'))return;say('Restauration en cours…');
+  try{let file;try{file=JSON.parse(await f.text())}catch{throw new Error('Ce fichier n\'est pas une sauvegarde de TPR Live.')}
+    const j=await hubCall('POST',{pass,file},'/api/backup/restore');if(!j.ok)throw new Error(j.error);
+    localStorage.clear();for(const[k,v]of Object.entries(j.ui))localStorage.setItem(k,v);
+    if(j.obsPass)try{const c=JSON.parse(localStorage.getItem('tpr-obs-cfg')||'{}');c.pass=j.obsPass;localStorage.setItem('tpr-obs-cfg',JSON.stringify(c))}catch{}
+    $('bkpass').value='';say('Réglages restaurés ('+j.cameras+' caméra'+(j.cameras>1?'s':'')+'). '+(j.relaunch?'TPR Live redémarre…':'Fermez puis rouvrez TPR Live.'));
+    if(j.relaunch)await hubCall('POST',{},'/api/backup/relaunch')}catch(e){say(e.message||'Restauration impossible.',true)}}}
 async function autoLoad(){try{const j=await hubCall('GET',null,'/api/autostart');if(j.ok&&j.available){$('autocard').hidden=false;$('autostart').checked=!!j.on}}catch{}}
 $('autostart').onchange=async()=>{try{const j=await hubCall('POST',{on:$('autostart').checked},'/api/autostart');if(j.ok)$('autostart').checked=!!j.on}catch{}};
 /* Mode natif (essai) : état du serveur vidéo et adresses. Réservé au PC, comme l'Internet. */

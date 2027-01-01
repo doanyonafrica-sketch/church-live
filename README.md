@@ -52,6 +52,15 @@ Onglet **Caméras PTZ** dans la fenêtre du PC : image en direct, rotation (haut
 5. Les caméras et leurs mots de passe sont enregistrés sur le PC (dossier de données de TPR Live), jamais envoyés ailleurs. Seul le PC lui-même peut les voir et les commander : les téléphones du réseau n'y ont pas accès.
 6. Sécurité : un ordre de déplacement s'arrête tout seul au bout de 1,5 s si l'ordre « stop » se perd. Réservez les caméras à un réseau privé et changez le mot de passe d'usine.
 
+## Outils du Studio
+Onglet **Studio**, une fois connecté à OBS : la barre du bas ouvre des cartes à déplacer (Son, Titres, Santé, Enregistrer, Éléments, Raccourcis) ; **Ranger** les remet en place.
+- **Titres** : tapez un nom ou un verset (« Jean 3:16 », « 1 co 13 4-7 ») puis Entrée. La source « TPR Titre » est créée dans OBS, centrée en bas ; changez-y sa police et sa place si besoin, elles sont gardées. Le titre est retiré quand la scène en direct change, sauf si la case « Garder le titre » est cochée.
+- **Clavier** : 1 à 9 = scène en Aperçu, Espace ou Entrée = passer en direct, T = titre, M = son, Échap = fermer. Caméra PTZ ouverte : 1 à 9 = positions, Échap = STOP.
+- **Alertes** pendant la diffusion ou l'enregistrement : micro coupé, silence, image figée, disque presque plein. « Ignorer » fait taire une alerte jusqu'à ce que le problème cesse puis revienne.
+
+## Sauvegarder les réglages
+Onglet **Connexion → Sauvegarde des réglages** : choisissez un mot de passe (8 caractères au moins), **Sauvegarder**, puis gardez le fichier sur une clé USB. Sur un nouveau PC : installez TPR Live, même onglet, saisissez le mot de passe, **Restaurer…**. Le programme redémarre avec vos caméras, le même code d'appairage et les mêmes adresses OBS. Un mot de passe oublié ne peut pas être retrouvé. Refaites une sauvegarde après chaque changement important.
+
 ## Téléphones faibles et mode Internet (nouveau)
 
 - **Qualité automatique** et **mode économique** : l'application s'adapte seule au réseau et au téléphone (réglage « Automatique » par défaut). Un téléphone n'est plus déclaré « non apte » à cause de sa seule mémoire ou de sa version d'Android : c'est la mesure réelle qui décide.

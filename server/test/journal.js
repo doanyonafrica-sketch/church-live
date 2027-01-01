@@ -12,8 +12,9 @@ function session(t,withCut){
     J.log('left',{room:'main',role:'publisher'},t+404000);J.log('join',{room:'main',role:'publisher',how:'resume'},t+425000);
     for(const x of cleanClientLog({items:[{ev:'ws-close',d:{code:1006,'bad key':1},ago:5000},{ev:'BAD EV'},{ev:'pc-failed',d:{x:'<b>a</b>'}}]},t+426000)){const{t:tt,ev,...d}=x;J.log('c:'+ev,{...d,room:'main',role:'publisher'},tt)}}
 }
-session(now-D-3*3600e3,true);   /* test d'hier */
-session(now-3600e3,false);      /* test d'aujourd'hui */
+const midnight=new Date(now).setHours(0,0,0,0);   /* chaque session tient dans sa journée, même si le test tourne juste après minuit */
+session(midnight-12*3600e3,true);   /* test d'hier */
+session(Math.max(midnight,now-3600e3),false);      /* test d'aujourd'hui */
 /* Cas du rapport réel : le téléphone tombe (1006) et ne revient pas ; une autre caméra n'a qu'OBS */
 const dir2=fs.mkdtempSync(path.join(os.tmpdir(),'j2-'));const K=createJournal(dir2),u=now-600e3;
 K.log('server-start',{},u);K.log('join',{room:'main',role:'viewer'},u+100);K.log('join',{room:'main',role:'publisher',how:'new'},u+1000);
@@ -58,7 +59,7 @@ setTimeout(()=>{
   assert(/SESSION 1/.test(all.text)&&/SESSION 2/.test(all.text));
   assert(/Coupures du téléphone : 1/.test(all.text)&&/pc-failed/.test(all.text)&&!/BAD EV/.test(all.text)&&!/<b>/.test(all.text));
   assert(/qualité 720p, priorité sharp/.test(all.text),'réglages absents');
-  const today=new Date(now-3600e3),d=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
+  const today=new Date(now),d=today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0');
   const one=summarize(J.read(1,d));assert.strictEqual(one.sessions,1,'un jour précis = une session');assert(!/Coupures du téléphone : 1/.test(one.text));
   console.log('journal : ok');
 },300);

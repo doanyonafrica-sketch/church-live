@@ -132,8 +132,9 @@ async function loadInfo(){
   $('cm-pn').hidden=true;ptzOk=true;posFail=0;pos=null;lastGoto=null;$('cm-pos').hidden=true;$('cm-imgp').hidden=true;setPtz(true);
   try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;
     const i=d.info||{};$('cm-info').textContent=[i.manufacturer,i.model,d.resolution&&d.resolution!=='0×0'?d.resolution:''].filter(Boolean).join(' · ');
-    ptzOk=!!d.ptz;setPtz(ptzOk);if(d.imaging)loadImage();
-    if(!ptzOk)$('cm-info').textContent+=(($('cm-info').textContent?' — ':'')+'Cette caméra ne propose pas la rotation par ONVIF : seule l\'image est disponible.');
+    ptzOk=!!d.ptz;setPtz(ptzOk);if(d.auto)ptzRetry(id);if(d.imaging)loadImage();
+    if(!ptzOk&&d.auto)$('cm-info').textContent='La rotation ne répond pas pour l\'instant : seule l\'image est disponible. Nouvel essai automatique…';
+    else if(!ptzOk)$('cm-info').textContent+=(($('cm-info').textContent?' — ':'')+'Cette caméra ne propose pas la rotation par ONVIF : seule l\'image est disponible.');
     /* adresse créée dès que la caméra est connectée : un seul bouton pour la copier, à coller dans OBS */
     $('cm-quick').hidden=false;
     if(d.rtspMain){const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},'Adresse'),el('code',{},d.rtspMain),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=d.rtspMain;$('cm-quick-a').append(row);
@@ -142,9 +143,16 @@ async function loadInfo(){
     for(const [nm,u] of [['Qualité maximale',d.rtspMain],['Qualité réduite (moins de réseau)',d.rtspSub]]){
       if(!u||(nm.startsWith('Qualité réduite')&&u===d.rtspMain))continue;
       const row=el('div',{className:'addr'});row.append(el('span',{className:'nm'},nm),el('code',{},u),el('button',{type:'button'},'Copier'));row.lastChild.dataset.t=u;obs.append(row)}
-  }catch(e){if(cur&&cur.id===id){$('cm-info').textContent=e.message;ptzOk=false;setPtz(false)}}
+  }catch(e){if(cur&&cur.id===id){$('cm-info').textContent=e.message+' Nouvel essai automatique…';ptzOk=false;setPtz(false);ptzRetry(id)}}
   domeLoad()
 }
+/* Un raté au moment d'ouvrir la caméra ne laisse plus la manette éteinte : on réessaie seul (3, 6, 12… 60 s), dans l'onglet Caméras PTZ comme dans le Studio */
+let retryPtz=0;
+function ptzRetry(id,wait=3000){
+  clearTimeout(retryPtz);
+  retryPtz=setTimeout(async()=>{if(!cur||cur.id!==id||ptzOk)return;
+    if(live()&&!document.hidden){try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;if(d.ptz){loadInfo();loadPresets();return}if(!d.auto)return}catch{}}
+    ptzRetry(id,Math.min(60000,wait*2))},wait)}
 function setPtz(on){
   for(const b of document.querySelectorAll('#cm-ptz button,#cm-psave,#cm-pname,#cm-pedit,#cm-tour button,#cm-tour input,#cm-pres button'))b.disabled=!on;
   $('joy').classList.toggle('off',!on);
@@ -193,14 +201,18 @@ function airSet(j){const n=new Set((j&&j.available?j.domes||[]:[]).filter(d=>d.o
   if(n.size!==AIR.size||[...n].some(x=>!AIR.has(x))){AIR=n;airApply()}}
 
 /* ── Orientation : manette proportionnelle, départs et arrêts progressifs, impulsions (clic, molette, pincement) ── */
-let chain=Promise.resolve(),cmdErr='',pend=0,pos=null,posFail=0;
+let chain=Promise.resolve(),epoch=0,cmdErr='',pend=0,pos=null,posFail=0;
 const SAFE=new Set(['stop','status','presets','tour-get','tour-stop']);
 const allowed=b=>!locked||SAFE.has(b.action)||(b.action==='goto'&&lockPos);   /* en mode direct : seuls STOP, la lecture et (au choix) les positions passent */
 function unmark(){if(lastGoto!=null){lastGoto=null;paintActive()}}
+const cmdFail=e=>{cmdErr=e.message;if(live())$('cm-info').textContent='Commande refusée : '+e.message};
 const ptz=(b)=>{const id=cur&&cur.id;if(!id||!allowed(b))return Promise.resolve();
   if(b.action==='move'||b.action==='pulse'||b.action==='home')unmark();
+  /* STOP part tout de suite, sans attendre un ordre en cours ; les mouvements encore en attente sont annulés */
+  if(b.action==='stop'){epoch++;const p=api('POST',A+'/'+id+'/ptz',b).catch(cmdFail);chain=Promise.all([chain,p]).then(()=>{});return p}
+  const ep=epoch,moves=b.action==='move'||b.action==='pulse';
   pend++;
-  chain=chain.then(()=>api('POST',A+'/'+id+'/ptz',b)).catch(e=>{cmdErr=e.message;if(live())$('cm-info').textContent='Commande refusée : '+e.message}).finally(()=>{pend--});
+  chain=chain.then(()=>moves&&ep!==epoch?null:api('POST',A+'/'+id+'/ptz',b)).catch(cmdFail).finally(()=>{pend--});
   return chain};
 /* Le « conducteur » rapproche la vitesse envoyée de la vitesse voulue (≈ 0,3 s) : pas de à-coup à l'image. Un seul ordre en vol à la fois : jamais de file d'attente. */
 /* Plus on est zoomé, plus la manette ralentit (zoom 0 → 100 %, zoom 50 % → 33 %, plein zoom → 20 %, jamais moins de 15 %). Ne touche pas au zoom lui-même. */

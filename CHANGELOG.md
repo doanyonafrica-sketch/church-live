@@ -2,6 +2,47 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Base technique et sauvegarde (01/01/2027)
+
+- **Sauvegarde des réglages** (onglet Connexion) : un fichier chiffré avec votre mot de passe (caméras et positions, code d'appairage, relais, OBS, titres, disposition). « Restaurer » marche aussi sur un autre PC, jamais pendant un direct ; les anciens réglages sont gardés à côté (`.avant`). Les miniatures des positions ne sont pas incluses.
+- **Mot de passe d'OBS chiffré par Windows**, comme ceux des caméras. L'ancien est repris puis effacé de la mémoire du navigateur.
+- **Electron 31 → 45** (la 31 n'était plus corrigée depuis janvier 2025) et electron-builder 26. À essayer sur le PC de l'église avant un culte.
+- Module réseau `ws` 8.23.4 : quatre failles corrigées.
+- Versions des modules de l'application Windows fixées (`desktop/package-lock.json`, `npm ci`) : deux compilations donnent le même programme.
+- Test : `server/test/backup.js`. Le test du journal n'échoue plus entre minuit et 1 h.
+
+## La caméra n'est plus rouverte à chaque clic (01/01/2027)
+
+- Onglet Studio : l'image directe de la caméra PTZ reste ouverte 2 minutes quand on change d'onglet (avant : détruite et reconnectée à chaque retour).
+- Onglet Caméras PTZ : l'aperçu reste ouvert 30 s après l'avoir quitté (avant : 3 s).
+- Studio : si OBS est réglé pour fermer et rouvrir la source de la caméra, un message le dit, avec le bouton « Garder la caméra ouverte » qui corrige le réglage dans OBS. Source Navigateur : « arrêter quand non visible », que chaque miniature déclenchait. Source média : « redémarrer quand la source devient active », coché d'origine.
+
+## Caméras PTZ : commandes fiables (31/12/2026)
+
+- **STOP immédiat.** Il n'attend plus la fin d'un ordre en cours, et un mouvement qui aboutit après un STOP (caméra lente) est arrêté aussitôt.
+- **Plus de pause de la manette.** Une fonction refusée par la caméra (lecture de position, par exemple) ou la relecture des 10 minutes ne fait plus refaire toute la connexion avant l'ordre suivant.
+- **La manette se rallume seule** après un raté à l'ouverture de la caméra, aussi dans le Studio (avant : il fallait rechoisir la caméra).
+- Caméra qui ferme la connexion sans prévenir : l'ordre est renvoyé une fois. Ordre perdu en route : STOP de sécurité.
+- Caméra sans zoom qui refuse l'ordre complet : l'ordre est renvoyé sans le zoom.
+- Test : `server/test/ptzfiable.js` (caméra simulée ; à confirmer avec la vraie caméra).
+
+## Outils du Studio (31/12/2026)
+
+Corrigé :
+- Au clavier (Tab), Espace ou Entrée sur un bouton appuie sur ce bouton. Avant, la scène en Aperçu partait en direct à la place.
+- Caméra PTZ ouverte dans le Studio : les touches 1 à 9 ne changent plus la scène en même temps que la position de la caméra.
+- Espace et Entrée utilisent l'effet choisi dans la liste (avant : celui d'OBS), avec la protection contre le double appui.
+- Un titre ne réapparaît plus tout seul quand on revient à une ancienne scène. **Changement :** il est retiré quand la scène en direct change, sauf si « Garder le titre quand la scène change » est coché.
+- Son : le curseur suit les réglages faits dans OBS et n'échappe plus à la souris quand un micro est coupé ou réactivé.
+- Débit calculé sur le temps réellement écoulé ; cartes toujours dans la fenêtre, même rétrécie.
+
+Ajouté :
+- Titres : première création centrée en bas, lisible, adaptée aux longs versets (le style et la place choisis ensuite dans OBS sont gardés, y compris dans les autres scènes) ; ligne « À l'écran » ; masquage automatique (10 s à 1 min) ; « Texte tel quel » ; « Jean 3 verset 16 » ; « suivant » passe au chapitre suivant.
+- Alertes : bouton « Ignorer » ; disque presque plein pendant l'enregistrement.
+- Enregistrer : place libre et temps restant. Santé : processeur et images/s d'OBS. Son : volume en dB.
+- Touche T : écrire un titre. Bouton « Ranger » : remettre les cartes en place.
+- Premier test automatique de ces outils (`server/test/studio.js`).
+
 ## Studio intelligent (27/12/2026)
 
 - Carte « Titres » : taper « Jean 3:16 » affiche le verset (Louis Segond 1910, sans Internet) ; Entrée le met à l'écran ; verset précédent / suivant.

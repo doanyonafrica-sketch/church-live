@@ -22,9 +22,9 @@ const OKX='<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body
   assert.strictEqual(got.length,2);assert(/Timeout/.test(got[0])&&!/Timeout/.test(got[1]),'refusé avec, accepté sans');assert.strictEqual(s.c.noTimeout,true);
   got.length=0;await PTZ.move(s,1,0,0);assert.strictEqual(got.length,1);assert(!/Timeout/.test(got[0]),'ensuite : directement sans délai');
   /* 3. la caméra refuse tout : erreur, rien n'est retenu */
-  mode='all';got.length=0;s=mkS();await assert.rejects(PTZ.move(s,1,0,0));assert.strictEqual(got.length,2);assert(!s.c.noTimeout,'on ne conclut rien si l\'ordre sans délai échoue aussi');
+  mode='all';got.length=0;s=mkS();await assert.rejects(PTZ.move(s,1,0,0));assert.strictEqual(got.length,4,'avec ou sans délai, avec ou sans zoom');assert(!s.c.noTimeout&&!s.c.noZoom,'on ne conclut rien si l\'ordre sans délai échoue aussi');
   /* 4. panne réseau : erreur, pas de second essai sans délai, rien n'est retenu */
-  mode='drop';got.length=0;s=mkS();await assert.rejects(PTZ.move(s,1,0,0));assert.strictEqual(got.length,1,'une panne réseau n\'est pas un refus du délai');assert(!s.c.noTimeout);
+  mode='drop';got.length=0;s=mkS();await assert.rejects(PTZ.move(s,1,0,0));assert(got.length>=1&&got.length<=2&&got.every(b=>/Timeout/.test(b)),'une panne réseau n\'est pas un refus du délai (au plus un renvoi, identique)');assert(!s.c.noTimeout);
   console.log('OK délai de sécurité : Timeout dans l\'ordre, refus géré et mémorisé, panne réseau sans effet');
   console.log('TESTS DU DÉLAI DE SÉCURITÉ PTZ PASSENT');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

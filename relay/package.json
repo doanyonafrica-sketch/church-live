@@ -6,5 +6,5 @@
  "main": "hub.js",
  "scripts": { "start": "node hub.js" },
  "engines": { "node": ">=18" },
- "dependencies": { "ws": "^8.18.0" }
+ "dependencies": { "ws": "^8.23.4" }
 }
