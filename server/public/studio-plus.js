@@ -1,9 +1,10 @@
 /* Outils du Studio : son, titres, santé du direct, enregistrement, éléments de scène, raccourcis. Cartes flottantes, fermées par défaut. */
 (()=>{
 const O=window.tprObs;if(!O||document.documentElement.classList.contains('dock'))return;
-const $=id=>document.getElementById(id),req=O.req;
+const $=id=>document.getElementById(id),req=O.req,setLabel=O.label;   /* setLabel(élément, icône, texte) : voir studio.js */
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const btn=(x,f,c)=>{const b=el('button','sx-b '+(c||''),x);b.type='button';b.onclick=()=>Promise.resolve(f(b)).catch(e=>alertBox(e.message));return b};
+const ibtn=(icon,x,f,c,after)=>{const b=btn('',f,c);setLabel(b,icon,x,after);return b};
 const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 const css=el('style');css.textContent=`
 #sx-bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:60;display:flex;gap:4px;padding:6px;border-radius:99px;max-width:96vw;overflow-x:auto}
@@ -16,27 +17,29 @@ const css=el('style');css.textContent=`
 .sx-b{border:0;border-radius:99px;padding:8px 14px;background:rgba(255,255,255,.09);color:inherit;font:inherit;cursor:pointer;white-space:nowrap}
 .sx-b:hover{background:rgba(255,255,255,.18)}.sx-b.on{background:#2fbfa4;color:#04201b}.sx-b.red{background:#ff5a4e;color:#2a0503}
 .sx-b:focus-visible{outline:2px solid #e8c47a;outline-offset:2px}.sx-small{font-size:12px;opacity:.75}.sx-air{color:#ff8a80;font-weight:600}
+.sx-card .ic,#sx-bar .ic,#sx-warns .ic{margin-right:.45em}.sx-card .ic.after{margin:0 0 0 .45em}.sx-card .ic.solo{margin:0}
 .sx-chk{display:flex;gap:8px;align-items:center}.sx-body .sx-chk input{width:auto}.sx-body .sx-row select{width:auto}
 .sx-row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .sx-body input,.sx-body select{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.3);color:inherit;padding:8px;font:inherit}
 .sx-body input[type=range]{padding:0;border:0;accent-color:#2fbfa4}
 .sx-vu{height:6px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden}.sx-vu i{display:block;height:100%;width:0;background:linear-gradient(90deg,#2fbfa4 70%,#e8c47a 88%,#ff5a4e)}
+.sx-b.recon:not(.on) .ic{color:#ff5a4e}
 .sx-big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums}.sx-warn{color:#ff8a80;font-weight:600}`;
 document.head.append(css);
 const bar=el('div');bar.id='sx-bar';bar.hidden=true;document.body.append(bar);
 const cards={};let zTop=61;
 function alertBox(t){const c=cards.health;c.open(true);c.msg.textContent=t}
-function card(id,title,draw){
+function card(id,icon,title,draw){
   const box=el('div','sx-card');box.hidden=true;const head=el('div','sx-head'),body=el('div','sx-body'),n=Object.keys(cards).length;
   /* un seul dessin à la fois : une rafale d'événements d'OBS ne laisse jamais une ancienne liste à l'écran */
   let busy=false,again=false;
   const redraw=async()=>{if(box.hidden||!O.state().on)return;if(busy){again=true;return}busy=true;
     try{do{again=false;await c.draw(body)}while(again)}catch{}finally{busy=false}};
-  const c={box,body,draw,redraw,tab:btn(title,()=>c.open(box.hidden)),open(v){box.hidden=!v;mark(v);put('sx-open-'+id,v);if(v){box.style.zIndex=++zTop;fit();redraw()}},hide(){box.hidden=true;mark(false)}};
+  const c={box,body,draw,redraw,tab:ibtn(icon,title,()=>c.open(box.hidden)),open(v){box.hidden=!v;mark(v);put('sx-open-'+id,v);if(v){box.style.zIndex=++zTop;fit();redraw()}},hide(){box.hidden=true;mark(false)}};
   const mark=v=>{c.tab.classList.toggle('on',v);c.tab.setAttribute('aria-pressed',String(v))};mark(false);
-  const close=btn('✕',()=>c.open(false));close.setAttribute('aria-label','Fermer « '+title+' »');
+  const close=ibtn('close','',()=>c.open(false));close.setAttribute('aria-label','Fermer « '+title+' »');
   box.setAttribute('role','region');box.setAttribute('aria-label',title);
-  head.append(el('span','',title),close);box.append(head,body);document.body.append(box);bar.append(c.tab);
+  const name=el('span');setLabel(name,icon,title);head.append(name,close);box.append(head,body);document.body.append(box);bar.append(c.tab);
   /* place d'origine : côte à côte, sans se recouvrir. La place voulue est gardée : une fenêtre rétrécie puis agrandie la retrouve */
   const home=()=>{const cols=Math.max(1,Math.floor((innerWidth-20)/336));return{x:20+n%cols*336,y:90+Math.floor(n/cols)*200}};
   let pos=get('sx-pos-'+id,null)||home();
@@ -55,18 +58,18 @@ const vu={},mix={};
 /* un seul ordre de volume en route à la fois : le dernier réglage gagne, OBS n'est jamais inondé */
 function volSender(inputName){let next=null,busy=false;return async v=>{next=v;if(busy)return;busy=true;
   try{while(next!=null){const x=next;next=null;await req('SetInputVolume',{inputName,inputVolumeDb:x})}}catch{}finally{busy=false}}}
-card('audio','🎚 Son',async body=>{
+card('audio','sliders','Son',async body=>{
   const list=(await req('GetInputList')).inputs||[],rows=[];
   for(const k of Object.keys(vu)){delete vu[k];delete mix[k]}
   for(const{inputName}of list){let v,m;try{v=await req('GetInputVolume',{inputName});m=await req('GetInputMute',{inputName})}catch{continue}
     const w=el('div'),top=el('div','sx-row'),s=el('input'),meter=el('div','sx-vu'),fill=el('i'),db=el('span','sx-small');meter.append(fill);vu[inputName]=fill;
     let muted=m.inputMuted,held=false;const mb=btn('',()=>req('SetInputMute',{inputName,inputMuted:!muted}).then(()=>mute(!muted)));
-    const mute=x=>{muted=x;mb.textContent=x?'🔇 Muet':'🔊 Actif';mb.className='sx-b '+(x?'red':'')};mute(muted);
-    const label=()=>db.textContent=+s.value<=-60?'silence':(+s.value).toFixed(1).replace('.',',')+' dB',send=volSender(inputName);
-    s.type='range';s.min=-60;s.max=0;s.step=.5;s.value=v.inputVolumeDb;s.setAttribute('aria-label','Volume de '+inputName);label();
+    const mute=x=>{muted=x;setLabel(mb,x?'mute':'sound',x?'Muet':'Actif');mb.className='sx-b '+(x?'red':'')};mute(muted);
+    const showDb=()=>db.textContent=+s.value<=-60?'silence':(+s.value).toFixed(1).replace('.',',')+' dB',send=volSender(inputName);
+    s.type='range';s.min=-60;s.max=0;s.step=.5;s.value=v.inputVolumeDb;s.setAttribute('aria-label','Volume de '+inputName);showDb();
     s.onpointerdown=()=>{held=true};s.onpointerup=s.onpointercancel=()=>{held=false};
-    s.oninput=()=>{label();send(+s.value<=-60?-100:+s.value)};
-    mix[inputName]={mute,vol:x=>{if(!held){s.value=x;label()}}};   /* réglé dans OBS : le curseur suit, sauf pendant qu'on le tient */
+    s.oninput=()=>{showDb();send(+s.value<=-60?-100:+s.value)};
+    mix[inputName]={mute,vol:x=>{if(!held){s.value=x;showDb()}}};   /* réglé dans OBS : le curseur suit, sauf pendant qu'on le tient */
     const nm=el('span','',inputName);nm.append(' ',db);top.append(nm,mb);w.append(top,meter,s);rows.push(w)}
   body.replaceChildren(...(rows.length?rows:[el('span','','Aucune source audio dans OBS.')]))});
 /* Titres et versets (source texte OBS « TPR Titre », créée au premier affichage) */
@@ -74,7 +77,7 @@ const TITLE='TPR Titre';let titles=get('sx-titles',[]),draft='',onAir=null,hideT
 /* les ordres d'affichage passent un par un : deux appuis rapides sur « suivant » avancent bien de deux versets */
 let chain=Promise.resolve();const serial=f=>{const p=chain.then(f);chain=p.catch(()=>{});return p};
 const airLine=el('div','sx-small');
-function paintAir(){airLine.textContent=onAir?'● À l\'écran : '+onAir.label:'Rien à l\'écran';airLine.className=onAir?'sx-air':'sx-small'}
+function paintAir(){if(onAir)setLabel(airLine,'dot','À l\'écran : '+onAir.label);else{airLine.tprLabel='';airLine.textContent='Rien à l\'écran'}airLine.className=onAir?'sx-air':'sx-small'}
 paintAir();
 /* Première création : texte lisible, centré en bas, qui rétrécit seul s'il est trop long. Ensuite, la place et le style choisis dans OBS sont respectés. */
 const STYLE={font:{face:'Segoe UI',style:'Bold',size:64,flags:1},color:0xffffff,align:'center',valign:'bottom',outline:true,outline_size:4,outline_color:0,outline_opacity:100,bk_color:0,bk_opacity:55};
@@ -134,25 +137,25 @@ const stepVerse=d=>serial(async()=>{const s=shownVerse;if(!s)throw new Error('Af
   await showVerse(ch===s.ch?{...s,v}:{n:s.n,ch,v})});
 const say=t=>serial(async()=>{await showTitle(t);shownVerse=null});
 const show=async t=>{const r=await findVerses(t);return r?serial(()=>showVerse({...r,v:r.a})):say(t)};
-card('titles','✍ Titres',function draw(body){
+card('titles','edit','Titres',function draw(body){
   const i=el('input');i.placeholder='Nom, thème ou verset (Jean 3:16…)';i.setAttribute('aria-label','Titre ou verset');i.value=draft;const found=el('div');let seq=0;
   const asIs=btn('Texte tel quel',()=>draft.trim()&&say(draft.trim()));asIs.title='Afficher ce qui est écrit, sans chercher de verset (« Cantique 5 »)';asIs.hidden=true;
   const look=async()=>{const my=++seq,r=await findVerses(draft);if(my!==seq)return;asIs.hidden=!r;
     found.replaceChildren(...(r?[el('b','',verseRef(r.n,r.ch,r.a)+(r.z>r.a?'-'+r.z:'')),el('div','',bible[r.n][r.ch-1][r.a-1])]:[]))};
   i.oninput=()=>{draft=i.value;look().catch(e=>found.textContent=e.message)};
   i.onkeydown=e=>{if(e.key==='Enter'&&draft.trim())show(draft.trim()).catch(x=>alertBox(x.message))};look().catch(()=>{});
-  const nav=el('div','sx-row');nav.append(el('span','','Verset'),btn('◀ Précédent',()=>stepVerse(-1)),btn('Suivant ▶',()=>stepVerse(1)));
+  const nav=el('div','sx-row');nav.append(el('span','','Verset'),ibtn('left','Précédent',()=>stepVerse(-1)),ibtn('right','Suivant',()=>stepVerse(1),'',true));
   const act=el('div','sx-row');act.append(btn('Afficher',()=>draft.trim()&&show(draft.trim()),'on'),btn('Masquer',()=>serial(hideTitle)),btn('Préparer',()=>{if(draft.trim()){titles.push(draft.trim());put('sx-titles',titles);draft='';draw(body)}}),asIs);
   const opt=el('div','sx-row'),dur=el('select'),fl=el('label','sx-chk'),fc=el('input');
   for(const[v,t]of[[0,'Reste affiché'],[10,'Se masque après 10 s'],[20,'Se masque après 20 s'],[30,'Se masque après 30 s'],[60,'Se masque après 1 min']]){const o=el('option','',t);o.value=v;dur.append(o)}
   dur.value=String(get('sx-title-secs',0));dur.setAttribute('aria-label','Durée d\'affichage');dur.onchange=()=>put('sx-title-secs',+dur.value);
   fc.type='checkbox';fc.checked=get('sx-title-follow',false);fc.onchange=()=>put('sx-title-follow',fc.checked);fl.append(fc,'Garder le titre quand la scène change');opt.append(dur,fl);
-  body.replaceChildren(airLine,i,found,act,nav,...titles.map((t,n)=>{const r=el('div','sx-row'),x=btn('🗑',()=>{titles.splice(n,1);put('sx-titles',titles);draw(body)});x.setAttribute('aria-label','Supprimer « '+t+' »');r.append(btn('▶ '+t,()=>show(t)),x);return r}),opt)});
+  body.replaceChildren(airLine,i,found,act,nav,...titles.map((t,n)=>{const r=el('div','sx-row'),x=ibtn('trash','',()=>{titles.splice(n,1);put('sx-titles',titles);draw(body)});x.setAttribute('aria-label','Supprimer « '+t+' »');r.append(ibtn('play',t,()=>show(t)),x);return r}),opt)});
 /* Santé du direct */
-const h=card('health','📶 Santé',()=>{});
+const h=card('health','signal','Santé',()=>{});
 const hTime=el('div','sx-big','Hors antenne'),hInfo=el('div'),hState=el('div');h.msg=el('div','sx-warn');h.body.append(hTime,hInfo,hState,h.msg);
 /* Enregistrement */
-const r=card('rec','⏺ Enregistrer',()=>{}),rTime=el('div','sx-big','00:00:00'),rAct=el('div','sx-row');let stopArmed=0;
+const r=card('rec','rec','Enregistrer',()=>{}),rTime=el('div','sx-big','00:00:00'),rAct=el('div','sx-row');let stopArmed=0;
 const rGo=btn('Démarrer',async b=>{const s=await req('GetRecordStatus');if(!s.outputActive)return req('StartRecord');
   if(Date.now()-stopArmed>3000){stopArmed=Date.now();b.textContent='Confirmer l\'arrêt';return}stopArmed=0;return req('StopRecord')},'red'),rPause=btn('Pause',()=>req('ToggleRecordPause'));
 rAct.append(rGo,rPause);r.body.append(rTime,rAct);
@@ -167,11 +170,11 @@ async function poll(){const s=O.state();if(!s.on){last=null;diskLow='';return}
     const lost=last?x.outputSkippedFrames-last.outputSkippedFrames:0,bad=x.outputActive&&(x.outputReconnecting||lost>0||x.outputCongestion>.6);
     hTime.textContent=x.outputActive?x.outputTimecode.slice(0,8):'Hors antenne';
     hInfo.textContent=(x.outputActive?Math.round(kbps)+' kbit/s · '+x.outputSkippedFrames+' images perdues sur '+x.outputTotalFrames:'')+(st?(x.outputActive?' · ':'')+'OBS : processeur '+Math.round(st.cpuUsage)+' %, '+Math.round(st.activeFps)+' images/s':'');
-    hState.textContent=!x.outputActive?'':x.outputReconnecting?'⚠ Reconnexion en cours':bad?'⚠ La diffusion faiblit':'● Diffusion stable';
+    if(x.outputActive)setLabel(hState,bad?'warn':'dot',x.outputReconnecting?'Reconnexion en cours':bad?'La diffusion faiblit':'Diffusion stable');else{hState.tprLabel='';hState.textContent=''}
     hState.className=bad?'sx-warn':'';h.tab.classList.toggle('red',!!bad);last=x;lastAt=now}catch{}
   try{const x=await req('GetRecordStatus');rTime.textContent=(x.outputTimecode||'00:00:00').slice(0,8);
     if(Date.now()-stopArmed>3000)rGo.textContent=x.outputActive?'Arrêter':'Démarrer';rPause.hidden=!x.outputActive;rPause.textContent=x.outputPaused?'Reprendre':'Pause';
-    r.tab.textContent=x.outputActive?(x.outputPaused?'⏸ ':'🔴 ')+rTime.textContent:'⏺ Enregistrer';
+    setLabel(r.tab,x.outputActive&&x.outputPaused?'pause':'rec',x.outputActive?rTime.textContent:'Enregistrer');r.tab.classList.toggle('recon',!!x.outputActive&&!x.outputPaused);
     /* place restante sur le disque des enregistrements, et le temps que cela représente au débit actuel */
     diskLow='';const free=st&&st.availableDiskSpace;
     if(free>0){const mbMin=x.outputActive&&x.outputDuration>10000?x.outputBytes/1048576/(x.outputDuration/60000):0,min=mbMin?free/mbMin:Infinity;
@@ -181,14 +184,14 @@ async function poll(){const s=O.state();if(!s.on){last=null;diskLow='';return}
 setInterval(()=>{if(polling)return;polling=true;poll().catch(()=>{}).finally(()=>polling=false)},2000);
 /* Éléments d'une scène */
 let side='program';
-card('items','👁 Éléments',async function draw(body){
+card('items','eye','Éléments',async function draw(body){
   const sceneName=O.state()[side],tabs=el('div','sx-row');
   for(const[k,n]of[['preview','Aperçu'],['program','En direct']])tabs.append(btn(n,()=>{side=k;return draw(body)},side===k?'on':''));
   const items=sceneName?(await req('GetSceneItemList',{sceneName})).sceneItems||[]:[];
   body.replaceChildren(tabs,el('b','',sceneName||'—'),...items.slice().reverse().map(it=>{const row=el('div','sx-row');
     row.append(el('span','',it.sourceName),btn(it.sceneItemEnabled?'Visible':'Masqué',async()=>{await req('SetSceneItemEnabled',{sceneName,sceneItemId:it.sceneItemId,sceneItemEnabled:!it.sceneItemEnabled});await draw(body)},it.sceneItemEnabled?'on':''));return row}))});
 /* Raccourcis clavier */
-card('keys','⌨ Raccourcis',b=>b.replaceChildren(...['1 à 9 : mettre la scène 1 à 9 en Aperçu (caméra PTZ ouverte : aller à la position 1 à 9)','Espace ou Entrée : passer en direct, avec l\'effet choisi','M : montrer ou cacher la carte Son','T : écrire un titre ou un verset','Échap : fermer les cartes (caméra PTZ ouverte : STOP)'].map(t=>el('div','',t))));
+card('keys','keys','Raccourcis',b=>b.replaceChildren(...['1 à 9 : mettre la scène 1 à 9 en Aperçu (caméra PTZ ouverte : aller à la position 1 à 9)','Espace ou Entrée : passer en direct, avec l\'effet choisi','M : montrer ou cacher la carte Son','T : écrire un titre ou un verset','Échap : fermer les cartes (caméra PTZ ouverte : STOP)'].map(t=>el('div','',t))));
 /* Au clavier (Tab), Espace et Entrée appuient sur le bouton sélectionné : ils ne lancent pas la transition à sa place */
 let tabbed=false;addEventListener('pointerdown',()=>{tabbed=false},true);
 addEventListener('keydown',e=>{const s=O.state();if(e.key==='Tab')tabbed=true;
@@ -245,10 +248,10 @@ function paintWarns(list){
   for(const[k,r]of rows)if(!now.has(k)||ignored.has(k)){r.box.remove();rows.delete(k)}
   for(const[k,t,label,fix]of list){if(ignored.has(k))continue;let r=rows.get(k);
     if(!r){const box=el('div'),txt=el('span');r={box,txt};r.go=btn(label,()=>r.fix(),'on');box.append(txt,r.go,btn('Ignorer',()=>{ignored.add(k);box.remove();rows.delete(k)}));rows.set(k,r);warn.append(box)}
-    r.fix=fix;r.go.textContent=label;if(r.txt.textContent!=='⚠ '+t)r.txt.textContent='⚠ '+t}}
+    r.fix=fix;r.go.textContent=label;setLabel(r.txt,'warn',t)}}
 setInterval(()=>{if(watching)return;watching=true;watchLive().catch(()=>{}).finally(()=>watching=false)},3000);
 /* La barre n'existe que dans l'onglet Studio connecté ; les cartes ouvertes reviennent */
-const tidy=btn('⤢ Ranger',()=>Object.values(cards).forEach(c=>c.reset()));tidy.title='Remettre les cartes à leur place d\'origine';bar.append(tidy);
+const tidy=ibtn('tidy','Ranger',()=>Object.values(cards).forEach(c=>c.reset()));tidy.title='Remettre les cartes à leur place d\'origine';bar.append(tidy);
 let vis=false;
 setInterval(()=>{const s=O.state(),v=s.on&&s.shown;if(v===vis)return;vis=v;bar.hidden=!v;
   for(const[id,c]of Object.entries(cards)){if(v){if(get('sx-open-'+id,false))c.open(true)}else c.hide()}},500);

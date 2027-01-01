@@ -2,6 +2,11 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Icônes du Studio (01/01/2027)
+
+- Onglet Studio : les emojis sont remplacés par les icônes au trait de l'application (barre du haut, scènes, cartes du bas, alertes).
+- Test : `server/test/studio.js` refuse un emoji ou une icône absente dans le Studio.
+
 ## Base technique et sauvegarde (01/01/2027)
 
 - **Sauvegarde des réglages** (onglet Connexion) : un fichier chiffré avec votre mot de passe (caméras et positions, code d'appairage, relais, OBS, titres, disposition). « Restaurer » marche aussi sur un autre PC, jamais pendant un direct ; les anciens réglages sont gardés à côté (`.avant`). Les miniatures des positions ne sont pas incluses.

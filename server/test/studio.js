@@ -42,7 +42,8 @@ const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
   const win={},trig=new El('button'),body=new El('body'),mem={},timers=[];
   const document={createElement:t=>new El(t),head:new El('head'),body,documentElement:new El('html'),getElementById:id=>id==='st-trig'?trig:null};
   const setPreview=n=>log.push(['preview',n]);
-  const ctx=vm.createContext({window:{tprObs:{req,setPreview,state:()=>({...st})}},document,innerWidth:1440,innerHeight:900,console,Promise,performance,setTimeout,clearTimeout,setInterval:(f,ms)=>timers.push([f,ms]),
+  const icons=new Set(),label=(e,icon,text)=>{icons.add(icon);e.replaceChildren(text)};
+  const ctx=vm.createContext({window:{tprObs:{req,setPreview,label,state:()=>({...st})}},document,innerWidth:1440,innerHeight:900,console,Promise,performance,setTimeout,clearTimeout,setInterval:(f,ms)=>timers.push([f,ms]),
     localStorage:{getItem:k=>mem[k]??null,setItem:(k,v)=>{mem[k]=v},removeItem:k=>{delete mem[k]}},addEventListener:(t,f)=>{(win[t]=win[t]||[]).push(f)},fetch:async()=>({ok:true,json:async()=>JSON.parse(pub('vendor/lsg.json'))})});
   vm.runInContext(pub('studio-plus.js'),ctx);
   const fire=(t,e)=>{for(const f of win[t]||[])f(e)},every=async ms=>{for(const[f,m]of timers)if(m===ms)f();await tick(60)};
@@ -67,9 +68,9 @@ const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
   const type=async t=>{const i=inp();i.value=t;i.oninput();await tick(250);i.onkeydown({key:'Enter'});await tick(80)},text=()=>inputs['TPR Titre'].text;
   await type('1 co 13 4-7');assert(text().endsWith('— 1 Corinthiens 13:4')&&T.textContent.includes('(1 sur 4)'));
   let it=find('Chaire','TPR Titre');assert(it.on&&it.tr.positionX===960&&it.tr.boundsWidth===1728&&it.tr.boundsType==='OBS_BOUNDS_MAX_ONLY','créé en bas au centre, rétréci si besoin');
-  button('Suivant ▶',T).click();button('Suivant ▶',T).click();await tick(100);assert(text().endsWith('13:6'),'deux appuis rapides avancent de deux versets');
-  await type('Jean 3 verset 36');button('Suivant ▶',T).click();await tick(60);assert(text().endsWith('Jean 4:1'),'fin de chapitre : chapitre suivant');
-  button('◀ Précédent',T).click();await tick(60);assert(text().endsWith('Jean 3:36'),'et retour');
+  button('Suivant',T).click();button('Suivant',T).click();await tick(100);assert(text().endsWith('13:6'),'deux appuis rapides avancent de deux versets');
+  await type('Jean 3 verset 36');button('Suivant',T).click();await tick(60);assert(text().endsWith('Jean 4:1'),'fin de chapitre : chapitre suivant');
+  button('Précédent',T).click();await tick(60);assert(text().endsWith('Jean 3:36'),'et retour');
   await type('Jude 3');assert(text().endsWith('Jude 1:3'));await type('Bienvenue 2027');assert.strictEqual(text(),'Bienvenue 2027');
   await type('Cantique 5');button('Texte tel quel',T).click();await tick(60);assert.strictEqual(text(),'Cantique 5','un cantique n\'est pas forcément un verset');
   it.tr.positionX=500;st.program='Chorale';obs('CurrentProgramSceneChanged',{sceneName:'Chorale'});await tick(1400);
@@ -98,6 +99,13 @@ const tick=(ms=5)=>new Promise(r=>setTimeout(r,ms));
   const again=W.kids.find(k=>/Micro/.test(k.textContent));button('Réactiver',again).click();await tick(20);assert.strictEqual(inputs.Micro.mute,false);
   rec=false;await every(2000);await every(3000);assert.strictEqual(W.textContent,'','ni diffusion ni enregistrement : aucune alerte');
   console.log('OK Studio : alertes');
+  /* icônes : plus aucun emoji dans le Studio, et chaque icône demandée existe dans control.html */
+  const page=pub('control.html'),js=pub('studio.js')+pub('studio-plus.js'),code=js.replace(/\/\*[\s\S]*?\*\//g,''),studio=page.slice(page.indexOf('<div class="st-bar">'),page.indexOf('<section id="cam"'));
+  const EMO=/[\u{1F000}-\u{1FAFF}\u2300-\u23FF\u25A0-\u27BF\u2B00-\u2BFF\u21BA]/u;
+  assert(studio.length>1000&&!EMO.test(studio),'emoji dans la page du Studio');assert(!EMO.test(code),'emoji dans les scripts du Studio');
+  for(const m of code.matchAll(/[lL]abel\(\w+(?:\.\w+)?,([^,]*),|ibtn\('(\w+)'|card\('\w+','(\w+)'/g))for(const q of m[2]||m[3]?[m[2]||m[3]]:[...m[1].matchAll(/'(\w+)'/g)].map(x=>x[1]))icons.add(q);
+  assert(icons.size>=15);for(const i of icons)assert(page.includes('<symbol id="i-'+i+'"'),'icône absente : '+i);
+  console.log('OK Studio : icônes');
   /* réouvertures de la caméra : réglages d'OBS reconnus, image gardée quand on quitte l'onglet */
   const sj=pub('studio.js'),re=vm.runInNewContext(/const reopens=(.*);\n/.exec(sj)[1]),b='browser_source',m='ffmpeg_source';
   assert(re({kind:b,st:{shutdown:true}})&&re({kind:b,st:{restart_when_active:true}})&&!re({kind:b,st:{}}),'Source Navigateur');

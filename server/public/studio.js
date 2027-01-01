@@ -4,6 +4,12 @@
 (()=>{
 const $=id=>document.getElementById(id);
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre PTZ flottante : jamais de connexion à OBS */
+/* Icône (dessin blanc ou de la couleur du texte, <symbol id="i-…"> de control.html) + texte. Rien n'est refait si rien ne change. */
+function label(e,icon,text,after){
+  const key=icon+'|'+text+'|'+!!after;if(e.tprLabel===key)return;e.tprLabel=key;
+  const ns='http://www.w3.org/2000/svg',s=document.createElementNS(ns,'svg'),u=document.createElementNS(ns,'use');
+  s.setAttribute('class','ic'+(after?' after':'')+(text?'':' solo'));s.setAttribute('aria-hidden','true');u.setAttribute('href','#i-'+icon);s.append(u);
+  e.replaceChildren(...(after?[text,s]:[s,text]))}
 const SUB=1|4|8|16|64|128|65536;   /* abonnements obs-websocket : General (1) + Scenes (4) + Transitions (16) + Outputs (64) */
 const RETRY_MS=4000;
 
@@ -41,7 +47,7 @@ function setErr(txt){stErr.hidden=!txt;stErr.textContent=txt||''}
 function paintConn(){
   stConn.disabled=false;stConn.textContent=state==='on'?'Déconnecter':(want?'Annuler':'Se connecter');
   stStream.hidden=state!=='on';cfgBtn.hidden=state!=='on';cfgCard.hidden=state==='on'&&!cfgOpen;
-  vcamBtn.hidden=state!=='on';vcamBtn.textContent='🎥 Vidéo fluide : '+(vcamWant?'activée':'désactivée');   /* connecté : les réglages se replient pour laisser la place aux aperçus */
+  vcamBtn.hidden=state!=='on';label(vcamBtn,'video','Vidéo fluide : '+(vcamWant?'activée':'désactivée'));   /* connecté : les réglages se replient pour laisser la place aux aperçus */
 }
 cfgBtn.onclick=()=>{cfgOpen=!cfgOpen;paintConn()};
 
@@ -157,7 +163,7 @@ function paintScenes(){
     if(name===program){const g=document.createElement('span');g.className='st-tag prog';g.textContent='EN DIRECT';tg.append(g)}
     const tx=document.createElement('span');tx.className='st-tx';tx.append(n,tg);
     b.append(th,tx);
-    const g=document.createElement('button');g.type='button';g.className='st-tg';g.textContent='▶ Direct';g.title='Envoyer cette scène en direct tout de suite, sans effet';g.onclick=()=>setProgram(name);
+    const g=document.createElement('button');g.type='button';g.className='st-tg';label(g,'play','Direct');g.title='Envoyer cette scène en direct tout de suite, sans effet';g.onclick=()=>setProgram(name);
     const gr=document.createElement('span');gr.className='st-grip';gr.title='Glisser : taille des scènes (double-clic : taille d\'origine)';
     t.append(b,g,gr);tiles.append(t);
   }
@@ -167,7 +173,7 @@ function paintScenes(){
 }
 function paintStream(){
   stOnair.hidden=!streaming;
-  stStream.textContent=streaming?'⏹ Arrêter le streaming':'▶ Commencer le streaming';
+  label(stStream,streaming?'stop':'play',streaming?'Arrêter le streaming':'Commencer le streaming');
   stStream.className='btn'+(streaming?' streaming':'');
 }
 
@@ -473,7 +479,7 @@ function projRelease(){
 }
 function projPaint(){
   projBtn.hidden=!(projAvail&&state==='on');
-  projBtn.textContent='🎥 Aperçu fluide : '+(!projWant?'désactivé':projStream?'activé':'en attente du projecteur d\'OBS');
+  label(projBtn,'video','Aperçu fluide : '+(!projWant?'désactivé':projStream?'activé':'en attente du projecteur d\'OBS'));
   /* PTZ en direct ou même scène que le Programme en vidéo : ces images-là passent devant */
   if(projVid){projVid.hidden=!!prevBox.querySelector('iframe')||(vidOn&&preview===program);if(!projVid.hidden&&projVid.paused)projVid.play().catch(()=>{})}
 }
@@ -584,7 +590,7 @@ async function syncPtz(){
   camSeen=cam;paintKeep();
   if(cam&&!camOff&&(side==='prev'||camStick===cam.id)){camStick=cam.id;$('st-camgo').hidden=true;dockPtz(cam,side);return}
   undockPtz();
-  if(cam){const g=$('st-camgo');g.textContent='🎮 Piloter « '+cam.name+' »'+(side==='prog'?' (en direct)':'');g.hidden=false}
+  if(cam){const g=$('st-camgo');label(g,'pad','Piloter « '+cam.name+' »'+(side==='prog'?' (en direct)':''));g.hidden=false}
 }
 $('st-camgo').onclick=()=>{if(camSeen){camOff=false;camStick=camSeen.id;syncPtz()}};
 $('st-camx').onclick=()=>{camOff=true;camStick=null;syncPtz()};
@@ -592,7 +598,7 @@ $('st-camx').onclick=()=>{camOff=true;camStick=null;syncPtz()};
 new MutationObserver(()=>{if(!$('st-ptz').hidden)$('st-ptz-msg').textContent=$('cm-info').textContent}).observe($('cm-info'),{childList:true,characterData:true,subtree:true});
 
 /* ── Reconnexion automatique : si l'opérateur était connecté, on se reconnecte au démarrage de TPR Live ── */
-window.tprObs={req,setPreview,state:()=>({on:state==='on',shown:shown(),preview,program,scenes})};   /* pour studio-plus.js */
+window.tprObs={req,setPreview,label,state:()=>({on:state==='on',shown:shown(),preview,program,scenes})};   /* pour studio-plus.js */
 paintConn();
 if(!DOCK&&store.get('tpr-obs-auto')==='1'){want=true;passReady.then(()=>setTimeout(()=>{if(want&&state==='off')connect()},800))}
 })();
