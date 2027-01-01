@@ -139,10 +139,19 @@ jobs:
         continue-on-error: true
         shell: bash
         run: bash desktop/get-mediamtx.sh
-      - name: Build et publication
+      # electron-builder envoie plusieurs fichiers en parallèle ; si la release n'existe pas, chacun essaie de la créer et l'un échoue (erreur 422).
+      # On la crée donc avant, en BROUILLON : invisible pour les PC et les téléphones tant qu'elle n'est pas complète (voir « attach »).
+      - name: Préparer la release (brouillon)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.version.outputs.v }}
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --draft --title "${TAG#v}" --notes ""
+      - name: Build et envoi dans le brouillon
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EP_GH_IGNORE_TIME: 'true'   # relance plus de 2 h après : sans cela, electron-builder n'envoie rien et ne signale pas d'erreur
           # Signature de l'installeur Windows (facultative) : secrets WIN_CSC_LINK (certificat .pfx en base64) et WIN_CSC_KEY_PASSWORD
           # Variables intermédiaires : electron-builder ne les lit pas, donc un secret absent (chaîne vide) ne casse plus le build.
           SIGN_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -173,12 +182,17 @@ jobs:
         with:
           name: church-live-apk-release
           path: apk
-      - name: Empreinte de l'APK
-        id: sha
-        run: echo "sha=$(sha256sum apk/church-live.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ needs.version.outputs.v }}
-          files: apk/church-live.apk
-          body: |
-            sha256: ${{ steps.sha.outputs.sha }}
+      - name: Ajouter l'APK, vérifier que tout est là, puis rendre la release publique
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          V: ${{ needs.version.outputs.v }}
+        run: |
+          gh release upload "v$V" apk/church-live.apk --clobber
+          gh release view "v$V" --json assets --jq '.assets[].name' | tee fichiers.txt
+          for f in church-live.apk latest.yml "TPR-Live-Setup-$V.exe" "TPR-Live-Setup-$V.exe.blockmap"; do
+            grep -qxF "$f" fichiers.txt || { echo "::error::Fichier manquant dans la release : $f (elle n'est pas rendue publique)"; exit 1; }
+          done
+          # Le téléphone lit cette ligne « sha256: » pour vérifier l'APK
+          SHA=$(sha256sum apk/church-live.apk | cut -d' ' -f1)
+          gh release edit "v$V" --notes "sha256: $SHA" --draft=false --latest
