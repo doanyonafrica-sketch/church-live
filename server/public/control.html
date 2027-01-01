@@ -495,13 +495,13 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 .rsg .btn.on{background:var(--gold);color:#1a1204;border-color:var(--gold)}
 .rsg h4{grid-column:1/-1;margin:8px 0 0;font-size:13px;color:var(--gold);text-transform:uppercase;letter-spacing:.06em}
 .rsg .recst{grid-column:1/-1;margin:0;font-size:14px;color:var(--mute)}
-#qrcard .qrrow{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
-#qrcard #qrbox{width:220px;height:220px;background:#fff;border-radius:12px;padding:6px;flex:none}
-#qrcard #qrbox svg{display:block;width:100%;height:100%}
-#qrcard .qropt{flex:1;min-width:230px;display:flex;flex-direction:column;gap:10px}
-#qrcard .qropt label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:5px}
-#qrcard #qrnote{font-size:14px;color:var(--mute);margin:0}
-#qrcard #qrnote.err{color:var(--warn)}
+.qrc .qrrow{display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start}
+.qrc .qrbox{width:220px;height:220px;background:#fff;border-radius:12px;padding:6px;flex:none}
+.qrc .qrbox svg{display:block;width:100%;height:100%}
+.qrc .qropt{flex:1;min-width:230px;display:flex;flex-direction:column;gap:10px}
+.qrc .qropt label{font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:5px}
+.qrc .qrnote{font-size:14px;color:var(--mute);margin:0}
+.qrc .qrnote.err{color:var(--warn)}
 </style><link rel="stylesheet" href="/rangement.css">
 <script>if(/[?&]dock=1(&|$)/.test(location.search))document.documentElement.classList.add('dock')</script>
 <header><img src="/logo.png" alt="Tabernacle La Parole Révélée"><div class="ttl"><h1>TPR Live</h1><p>Tabernacle La Parole Révélée</p></div>
@@ -566,13 +566,18 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 
 <div id="link" hidden>
 <div class="card"><div class="sec"><h2>Avant le culte</h2><p>Un clic pour vérifier OBS, les téléphones, le Wi-Fi, le PC et l'accès Internet.</p><div class="acts"><button class="btn" id="chk" type="button">Tout vérifier</button></div><ul class="cklist" id="chkout" aria-live="polite"></ul></div></div>
-<div class="card" id="qrcard"><h2>Connexion par QR code</h2>
+<div class="card qrc" id="appcard"><h2>Nouveau téléphone : installer l'application</h2>
+<p class="hint">Sur le nouveau téléphone Android, ouvrez l'<b>appareil photo</b> et visez ce QR code : l'application se télécharge toute seule. Ensuite, ouvrez-la et scannez le QR code « Connexion » juste en dessous.</p>
+<div class="qrrow"><div class="qrbox" id="appqr" role="img" aria-label="QR code pour installer l'application"></div>
+<div class="qropt"><label>Télécharger depuis<select id="appsrc"></select></label>
+<p class="qrnote" id="appnote" role="status"></p></div></div></div>
+<div class="card qrc" id="qrcard"><h2>Connexion par QR code</h2>
 <p class="hint">Sur le téléphone : Réglages, « Scanner le QR code du PC ». L'adresse, le code et le numéro de caméra se règlent tout seuls (plus rien à taper). Ne montrez ce QR code qu'à votre équipe : il contient le code de la caméra.</p>
-<div class="qrrow"><div id="qrbox" role="img" aria-label="QR code de connexion"></div>
+<div class="qrrow"><div class="qrbox" id="qrbox" role="img" aria-label="QR code de connexion"></div>
 <div class="qropt"><label>Caméra<select id="qrcam"><option value="1">Caméra 1 (principale)</option><option value="2">Caméra 2</option><option value="3">Caméra 3</option><option value="4">Caméra 4</option></select></label>
 <label>Réseau du téléphone<select id="qrmode"><option value="local">Wi-Fi de l'église</option><option value="internet">Internet</option></select></label>
 <label id="qraddrl">Adresse du PC<select id="qraddr"></select></label>
-<p id="qrnote" role="status"></p></div></div></div>
+<p class="qrnote" id="qrnote" role="status"></p></div></div></div>
 <div class="grid2"><div class="card"><div class="sec"><h2>Adresse à saisir sur le téléphone</h2><p>Dans Réglages de l'application, champ « Adresse du PC ».</p><div id="ips"></div><div id="pinbox" hidden><p style="margin-top:14px">Code d'appairage, à saisir une fois dans les Réglages du téléphone (champ « Code »). Il empêche un autre appareil du Wi-Fi de prendre la place d'une caméra.</p><div class="addr"><span class="nm">Code</span><code id="pin"></code><button data-c="pin">Copier</button></div></div></div>
 </div><div class="card"><div class="sec"><h2>Adresses des Sources Navigateur dans OBS</h2><p>Une source par téléphone. Largeur 1920, hauteur 1080, et cochez « Contrôler l'audio via OBS ». Le numéro de caméra se règle dans l'application du téléphone.</p><div id="obsl"></div></div>
 </div></div>
@@ -1125,6 +1130,7 @@ if(h!==window.lastObs){window.lastObs=h;$('obsl').innerHTML=h}
 if(i.pin){$('pinbox').hidden=false;$('pin').textContent=i.pin}
 $('ips').innerHTML=i.addresses.map(a=>'<div class="addr"><code>'+a+'</code><button data-t="'+a+'">Copier</button></div>').join('')||'<div class="empty">Aucun réseau détecté. Connectez le PC au Wi-Fi ou activez le partage de connexion USB du téléphone.</div>';
 try{qrCard()}catch{}
+try{appCard()}catch{}
 $('p').classList.toggle('on',!!i.publishers);$('pt').textContent=i.publishers?'Connecté':'En attente';
 $('o').classList.toggle('on',!!i.viewers);$('ot').textContent=i.viewers?'Connecté':'En attente';
 const b=$('banner'),ok=i.publishers&&i.viewers;b.className=ok?'ready':'wait';
@@ -1158,6 +1164,21 @@ function qrCard(){
   try{const q=qrcode(0,'M');q.addData(t);q.make();box.innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true});
     note.textContent='Caméra '+k+' · '+(m==='internet'?'par Internet':'Wi-Fi de l\'église')+' · '+a+'. Sur le téléphone, le QR code demande confirmation avant d\'être utilisé.'}
   catch{QRLAST='';box.textContent='';note.textContent='Impossible de générer le QR code.';note.classList.add('err')}}
+/* ===== Nouveau téléphone : ce QR code ouvre la page /app du PC (Wi-Fi, sans Internet), ou le fichier publié sur GitHub ===== */
+const APKGH='https://github.com/doanyonafrica-sketch/church-live/releases/latest/download/church-live.apk';
+const appUrl=s=>s==='internet'?APKGH:okQrAddr(String(s||''))?'http://'+s+'/app':'';
+let APPLAST='',APPOPTS='';
+function appCard(){
+  const box=$('appqr'),note=$('appnote'),sel=$('appsrc');if(!box||!INFO)return;
+  const ads=INFO.apk?INFO.addresses||[]:[],opts=ads.join('|')+'|internet';   /* le PC n'a le fichier que dans la version installée */
+  if(opts!==APPOPTS){const keep=sel.value;APPOPTS=opts;sel.textContent='';
+    for(const a of[...ads,'internet']){const o=document.createElement('option');o.value=a;o.textContent=a==='internet'?'Internet (GitHub)':'Ce PC, par le Wi-Fi ('+a+')';sel.appendChild(o)}
+    if(keep&&ads.includes(keep))sel.value=keep}
+  const s=sel.value,u=appUrl(s),k=u+'|'+INFO.apk;if(k===APPLAST)return;APPLAST=k;note.classList.remove('err');
+  try{const q=qrcode(0,'M');q.addData(u);q.make();box.innerHTML=q.createSvgTag({cellSize:4,margin:2,scalable:true});
+    note.textContent=s==='internet'?'Le téléphone doit avoir Internet. Il télécharge la dernière version publiée.':'Version '+INFO.apk+'. Le téléphone doit être sur le même Wi-Fi que ce PC ; Internet n\'est pas nécessaire. Si la page ne s\'ouvre pas, choisissez une autre adresse ou Internet.'}
+  catch{APPLAST='';box.textContent='';note.textContent='Impossible de générer le QR code.';note.classList.add('err')}}
+$('appsrc').addEventListener('change',appCard);
 ['qrcam','qrmode','qraddr'].forEach(id=>$(id).addEventListener('change',()=>{try{localStorage['qr_'+id]=$(id).value}catch{}qrCard()}));
 try{for(const id of['qrcam','qrmode']){const v=localStorage['qr_'+id];if(v)$(id).value=v}}catch{}
 /* Boutons du test d'aptitude (démarrer / arrêter) */

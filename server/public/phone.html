@@ -1089,6 +1089,7 @@ async function qrFrame(det){
   catch{}finally{qrBusy=false}}
 function qrGot(txt){
   const o=parseQR(txt);
+  if(!o&&/^https?:\/\/\S+\/(app|church-live\.apk)$/.test(String(txt).trim())){$('qrmsg').textContent='Ce QR code sert à installer l\'application, et elle est déjà installée. Scannez celui de la carte « Connexion par QR code ».';return}
   if(!o){$('qrmsg').textContent='Ce QR code n\'est pas celui de TPR Live. Scannez celui de la fenêtre TPR Live du PC.';return}
   qrPending=o;qrStop();
   /* un QR code affiché ailleurs pourrait envoyer l'image à un inconnu : on montre où il mène et on demande confirmation */

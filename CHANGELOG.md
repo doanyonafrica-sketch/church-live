@@ -2,6 +2,12 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Installer l'application avec un QR code (01/01/2027)
+
+- Onglet Connexion, carte « Nouveau téléphone » : un QR code à viser avec l'appareil photo télécharge l'application depuis le PC (Wi-Fi, sans Internet) ou depuis GitHub.
+- Dans l'application, scanner ce QR code par erreur donne un message clair.
+- Test : `server/test/installer.js`.
+
 ## Icônes du Studio (01/01/2027)
 
 - Onglet Studio : les emojis sont remplacés par les icônes au trait de l'application (barre du haut, scènes, cartes du bas, alertes).

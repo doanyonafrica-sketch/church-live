@@ -1,0 +1,46 @@
+<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Installer TPR Live</title>
+<link rel="icon" href="/favicon.ico" sizes="any">
+<style>
+body{margin:0;font:17px/1.5 system-ui,Roboto,sans-serif;background:#04171b;color:#eef7f6;padding:24px 20px 40px}
+main{max-width:460px;margin:0 auto}
+img{display:block;height:84px;margin:0 auto 14px}
+h1{font:600 26px/1.2 Georgia,serif;color:#e8c47a;margin:0 0 4px;text-align:center}
+#ver{margin:0 0 20px;text-align:center;color:#b9dad6}
+#get{display:block;text-align:center;font-weight:700;font-size:19px;border-radius:14px;padding:17px;background:#e8c47a;color:#1a1204;text-decoration:none}
+#get:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#st{margin:12px 0 0;text-align:center;color:#b9dad6}
+ol{margin:26px 0 0;padding:18px 18px 18px 40px;background:#0e2a2d;border:1px solid #1f4a4d;border-radius:14px}
+li+li{margin-top:12px}
+[hidden]{display:none!important}
+</style>
+<main>
+<img src="/logo.png" alt="">
+<h1>TPR Live</h1><p id="ver">Application pour téléphone Android</p>
+<a id="get" href="https://github.com/doanyonafrica-sketch/church-live/releases/latest/download/church-live.apk">Télécharger l'application</a>
+<p id="st" role="status"></p>
+<ol id="steps">
+<li>Si le téléphone demande une confirmation, touchez <b>Télécharger quand même</b>.</li>
+<li>Ouvrez le fichier <b>church-live.apk</b> (notification, ou dossier « Téléchargements »).</li>
+<li>Si Android le demande, autorisez votre navigateur à <b>installer des applications</b>, puis revenez en arrière.</li>
+<li>Touchez <b>Installer</b>, puis <b>Ouvrir</b>.</li>
+<li>Dans l'application : <b>Réglages</b>, <b>Scanner le QR code du PC</b>, puis scannez le QR code « Connexion » affiché sur le PC.</li>
+</ol>
+</main>
+<script>
+/* Page ouverte par le QR code « Installer l'application » du PC. Le fichier vient du PC (sans Internet) ; s'il ne l'a pas, de GitHub.
+   Aucun code d'appairage ici : cette page est visible par tous les appareils du Wi-Fi. */
+(async()=>{
+  const $=id=>document.getElementById(id),ua=navigator.userAgent;
+  if(/iPhone|iPad|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1)){
+    $('get').hidden=$('steps').hidden=true;$('st').textContent='L\'application existe seulement pour Android. Elle ne peut pas être installée sur un iPhone ou un iPad.';return}
+  let pc=false;
+  try{const r=await fetch('/apk-version.json',{cache:'no-store'}),j=r.ok?await r.json():null;
+    if(j&&/^\d+\.\d+\.\d+$/.test(j.version)){pc=true;$('get').href='/church-live.apk';$('ver').textContent='Version '+j.version+' pour téléphone Android'}}catch{}
+  if(!/Android/.test(ua)){$('st').textContent='Ouvrez cette page sur le téléphone Android à installer.';return}
+  const say=()=>{$('st').textContent=pc?'Le téléchargement commence. Sinon, touchez le bouton.':'Le téléchargement commence (Internet nécessaire). Sinon, touchez le bouton.'};
+  $('get').addEventListener('click',say);
+  /* une seule fois : revenir sur la page ne relance pas le téléchargement */
+  let done=false;try{done=sessionStorage.tprApk==='1';sessionStorage.tprApk='1'}catch{}
+  if(!done){say();setTimeout(()=>{location.href=$('get').href},600)}
+})();
+</script></html>

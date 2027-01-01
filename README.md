@@ -15,6 +15,9 @@ Onglet **Actions** du dépôt → dernier « Release » (APK et PC compilés ens
 4. Mode USB : Paramètres du téléphone → Partage de connexion → Partage par USB, puis utiliser l'adresse affichée par le PC.
 5. Autoriser TPR Live dans le pare-feu Windows (réseau privé).
 
+## Installer l'application sur un nouveau téléphone
+Fenêtre du PC, onglet **Connexion**, carte **« Nouveau téléphone : installer l'application »** : visez le QR code avec l'appareil photo du téléphone Android. Une page s'ouvre et l'application se télécharge depuis le PC, par le Wi-Fi, sans Internet (ou depuis GitHub si l'on choisit « Internet »). Android demande ensuite une confirmation pour installer : c'est normal et obligatoire. Ouvrez l'application, puis scannez le second QR code, « Connexion ». Pas de version pour iPhone.
+
 ## Code d'appairage (nouveau)
 La fenêtre du PC affiche un **code à 6 chiffres**. Saisissez-le **une seule fois** dans les Réglages du téléphone (champ « Code d'appairage »). Sans lui, un autre appareil du Wi-Fi ne peut pas se faire passer pour une caméra ou pour OBS. OBS sur le PC lui-même n'en a pas besoin ; pour une source OBS sur un autre ordinateur, ajoutez `?code=123456` à l'adresse. Après dix erreurs, l'appareil est bloqué une minute. Pour désactiver : variable d'environnement `TPR_NO_PIN=1` avant de lancer le serveur. **Les anciens APK ne connaissent pas le code : mettez le téléphone à jour (ou désactivez le code le temps de la mise à jour).**
 

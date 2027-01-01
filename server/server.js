@@ -84,6 +84,8 @@ function createServer(opts={}){
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
   let domeKick=()=>{},localFeed=()=>null;   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
   const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,panne:opts.panneCamera,log:jlog,localFeed:id=>localFeed(id),onChange:()=>domeKick()});
+  /* Nouveau téléphone : adresse courte du QR code « Installer l'application » */
+  app.get('/app',(q,r)=>r.sendFile(path.join(__dirname,'public','app.html')));
   app.use(express.static(path.join(__dirname,'public')));
   const srv=http.createServer(app),wss=new WebSocketServer({server:srv,path:'/ws',maxPayload:1<<17,
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
