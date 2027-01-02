@@ -83,7 +83,7 @@ function createServer(opts={}){
   app.get('/apk-version.json',(q,r,n)=>{r.set({'Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});n()});
   /* Caméras IP (dômes PTZ) : commande ONVIF + image dans la fenêtre du PC (réservé à 127.0.0.1) */
   let domeKick=()=>{},localFeed=()=>null;   /* branché plus bas : relit la liste des dômes quand une caméra est ajoutée, modifiée ou supprimée */
-  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,panne:opts.panneCamera,log:jlog,localFeed:id=>localFeed(id),onChange:()=>domeKick()});
+  const cams=opts.cameras===false?null:require('./camera').mount(app,express,{dataDir:opts.dataDir,cipher:opts.cipher,discover:opts.discoverCameras,snapshot:opts.snapshotCamera,panne:opts.panneCamera,log:jlog,localFeed:id=>localFeed(id),alimTest:opts.alimTest,onAir:id=>!!(natInfo().domes.find(d=>d.id===id)||{}).onair,onChange:()=>domeKick()});
   /* Nouveau téléphone : adresse courte du QR code « Installer l'application » */
   app.get('/app',(q,r)=>r.sendFile(path.join(__dirname,'public','app.html')));
   app.use(express.static(path.join(__dirname,'public')));

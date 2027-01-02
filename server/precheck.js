@@ -52,7 +52,7 @@ function build(f){
   if(mute.length)add('silent','bad',list(mute)+(mute.length>1?' ne répondent plus':' ne répond plus'),'Le téléphone est relié mais n\'envoie plus de mesures : l\'application est probablement passée en arrière-plan. Rouvrez TPR Live sur le téléphone.');
   /* Caméras PTZ : alimentation déduite des coupures (alim.js) */
   const pw=(f.power||[]).filter(p=>p.level==='probable'||p.level==='insuffisant');
-  if(pw.length)add('alim','warn','Alimentation trop faible : '+pw.map(p=>p.name).join(', '),pw.map(p=>p.text+(p.limit?' Mouvements limités : oui.':' En attendant, onglet Caméras PTZ : cochez « Limiter les mouvements ».')).join(' '));
+  if(pw.length)add('alim','warn','Alimentation trop faible : '+pw.map(p=>p.name).join(', '),pw.map(p=>p.text+(p.base==='deduit'?' (Cause probable : « Tester l\'alimentation » le confirmera.)':'')+(p.limit?' Mouvements limités : oui.':' En attendant, onglet Caméras PTZ : cochez « Limiter les mouvements ».')).join(' '));
   /* PC */
   f.cpu>=85?add('cpu','warn','Processeur du PC très chargé ('+f.cpu+' %)','Fermez les programmes inutiles avant le direct.'):add('cpu','ok','Processeur du PC calme ('+(f.cpu||0)+' %)');
   if(f.disk&&f.disk.free!=null){const g=(f.disk.free/GB);const t=g.toFixed(1).replace('.',',')+' Go libres';

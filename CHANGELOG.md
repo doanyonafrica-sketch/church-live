@@ -2,6 +2,12 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## « Tester l'alimentation » et valeur des alertes (02/01/2027)
+
+- **« Tester l'alimentation »** (onglet Caméras PTZ, sous l'image ; environ 6 minutes, hors culte) : trois séries de repos, mouvement lent, mouvement rapide, avec contrôle de la connexion chaque seconde. Le résultat donne les chiffres (« au repos : 0 coupure sur 3 ; en mouvement rapide : 3 sur 3 »). Refait après « J'ai changé le bloc d'alimentation », il prouve si c'était bien lui. STOP ou la manette l'arrête aussitôt ; une caméra à l'antenne demande une confirmation.
+- **« Mesuré » ou « cause probable »** sur les notifications et les bandeaux de la fenêtre du PC, et dans l'historique des coupures ; explication dans Aide, « Ce que valent les alertes ».
+- Test : `server/test/alimtest.js`.
+
 ## Caméras PTZ : alimentation trop faible (02/01/2027)
 
 - **Alerte** quand une caméra se coupe juste après un mouvement (signe d'un bloc d'alimentation trop faible), sur tous les onglets, avec une notification. Les coupures déjà notées dans la boîte noire comptent aussi. Aucune caméra ne mesure son courant pour le PC : c'est une déduction, donnée comme telle.

@@ -255,6 +255,9 @@ header #banner .big{font-size:16px}header #banner small{font-size:12px;margin-to
 #banner.down{border-color:var(--live);background:linear-gradient(135deg,#5a1a1a,var(--surf))}#banner.down i{background:var(--live);box-shadow:0 0 0 7px rgba(255,90,78,.22)}
 #srvalert{margin:0 0 12px;padding:12px 16px;border-radius:14px;border:1px solid var(--live);background:rgba(255,90,78,.16);font:600 16px var(--serif)}#srvalert[hidden]{display:none}
 #powalert{margin:0 0 12px;padding:12px 16px;border-radius:14px;border:1px solid var(--warn);background:rgba(242,194,96,.12)}#powalert[hidden],html.dock #powalert{display:none}#powalert b{font:600 17px var(--serif)}#powalert p{margin:4px 0 10px;font-size:15px;line-height:1.45}#powalert .acts{justify-content:flex-start;margin:0}
+/* étiquette « mesuré » / « cause probable » des alertes */
+.bs{display:inline-block;font:600 12px/1 var(--sans);letter-spacing:.02em;padding:4px 8px;border-radius:99px;background:rgba(47,191,164,.2);color:#8fe6d3;vertical-align:.12em}.bs.p{background:rgba(242,194,96,.18);color:var(--warn)}
+#cm-pt .tbar{margin:10px 0}#cm-pt ul{margin:8px 0 0;padding-left:18px;font-size:14px;line-height:1.6}
 #cm-powt.warn2{color:var(--warn)}
 #srvalert small{display:block;font:400 14px/1.4 system-ui,sans-serif;margin-top:4px}
 body.srvdown .pair,body.srvdown #camsec{opacity:.4;filter:grayscale(.7)}
@@ -553,7 +556,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
 </defs></svg>
 <nav class="tabs" role="tablist"><button role="tab" id="t-live" data-tab="live" aria-selected="true">Direct</button><button role="tab" id="t-link" data-tab="link" aria-selected="false">Connexion</button><button role="tab" id="t-cam" data-tab="cam" aria-selected="false">Caméras PTZ</button><button role="tab" id="t-studio" data-tab="studio" aria-selected="false">Studio</button><button role="tab" id="t-help" data-tab="help" aria-selected="false">Aide</button></nav>
-<div id="powalert" hidden role="alert"><b id="pow-t"></b><p id="pow-d"></p><div class="acts"><button class="btn" id="pow-yes" type="button">Limiter les mouvements</button><button class="btn sec2" id="pow-no" type="button">Ignorer</button></div></div>
+<div id="powalert" hidden role="alert"><b><span id="pow-t"></span> <span class="bs p" id="pow-b"></span></b><p id="pow-d"></p><div class="acts"><button class="btn" id="pow-yes" type="button">Limiter les mouvements</button><button class="btn sec2" id="pow-no" type="button">Ignorer</button></div></div>
 
 <div id="live">
 <div id="srvalert" hidden role="alert"></div>
@@ -638,6 +641,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <div id="help" hidden>
 <div class="card"><h2>Téléphone de référence</h2><p>Chaque téléphone qui se connecte est comparé à ces valeurs, mémorisées une fois pour toutes dans l'application. Elles viennent du téléphone qui a très bien tenu le culte du 15 novembre. Elles ne changent jamais quand un autre téléphone se connecte, même sur l'emplacement « Caméra 1 ».</p>
 <ul class="nl"><li>mémoire : 4 Go ou plus ;</li><li>Android 10 ou plus ;</li><li>Wi-Fi 5 GHz, liaison d'environ 140 Mb/s ;</li><li>30 images par seconde, latence d'environ 10 ms, aucune perte ;</li><li>branché pendant tout le direct (en direct, la batterie baissait d'environ 40 % par heure).</li></ul></div>
+<div class="card"><h2>Ce que valent les alertes</h2><ul class="nl"><li><span class="bs">Mesuré</span> le chiffre ou le fait vient directement du téléphone, de la caméra, d'OBS ou du PC (batterie, images par seconde, pertes, disque, connexion coupée…).</li><li><span class="bs p">Cause probable</span> le problème est mesuré, mais son explication est déduite : elle est à vérifier.</li><li><span class="bs">Calculé</span> à partir des volts, ampères et watts que vous avez saisis.</li><li>Pour une caméra PTZ qui part et revient, « Tester l'alimentation » (onglet Caméras PTZ) transforme une cause probable en résultat mesuré.</li></ul></div>
 <div class="card"><h2>Notifications sur le PC</h2><p>Une notification Windows apparaît, une seule fois par problème, avec un son d'alerte (trois bips pour une alerte critique, avec clignotement dans la barre des tâches) quand :</p>
 <ul class="nl"><li>le Wi-Fi 2,4 GHz est mauvais (il faut demander au téléphone de passer sur le 5 GHz) ;</li><li>la batterie d'un téléphone non branché passe sous 50 %, puis 30 %, puis 15 % ;</li><li>le téléphone signale un problème (il chauffe, le réseau est instable…) ;</li><li>OBS ne reçoit plus l'image d'un téléphone connecté ;</li><li>un téléphone relié n'envoie plus rien depuis 20 secondes (application passée en arrière-plan, téléphone figé : l'image est gelée) ;</li><li>un téléphone à l'antenne se déconnecte (et quand il revient) ;</li><li>une caméra PTZ se coupe (avec la cause probable, l'alimentation par exemple) et quand elle revient ;</li><li>le processeur du PC est surchargé depuis plus de 30 secondes ;</li><li>l'espace libre du disque où TPR Live range ses données passe sous 5 Go, puis sous 1 Go ;</li><li>le direct est terminé : bilan avec la durée, les coupures et la batterie restante.</li></ul>
 <label class="chk"><input type="checkbox" id="notifon"> Recevoir les notifications Windows</label>
@@ -731,7 +735,12 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
         <div class="panel" id="cm-pn" hidden><div class="phead"><h3 id="cm-pn-t">Recherche de panne</h3><button class="btn sec2 sm" id="cm-pn-x" type="button">Fermer</button></div>
           <p class="hint" id="cm-pn-h" role="status"></p><div id="cm-pn-ev"></div><ol id="cm-pn-st" style="margin:10px 0 0;padding-left:20px"></ol>
           <div class="cm-save"><button class="btn" id="cm-pn-re" type="button" hidden>Relancer la recherche de panne</button></div></div>
-        <div class="cm-save" id="cm-cpw"><button class="btn sec2 sm" id="cm-cp-b" type="button">Historique des coupures</button> <button class="btn sec2 sm" id="cm-fx-b" type="button">Adresses fixes</button></div>
+        <div class="cm-save" id="cm-cpw"><button class="btn sec2 sm" id="cm-cp-b" type="button">Historique des coupures</button> <button class="btn sec2 sm" id="cm-fx-b" type="button">Adresses fixes</button> <button class="btn sec2 sm" id="cm-pt-b" type="button">Tester l'alimentation</button></div>
+        <div class="panel" id="cm-pt" hidden><div class="phead"><h3>Tester l'alimentation</h3><button class="btn sec2 sm" id="cm-pt-x" type="button">Fermer</button></div>
+          <p class="hint" style="margin:0 0 10px">Environ 6 minutes, hors culte. TPR Live laisse la caméra au repos, puis la bouge lentement, puis vite, trois fois de suite, et vérifie chaque seconde si elle reste connectée. Elle peut s'éteindre et redémarrer : c'est ce qu'on cherche. Le test attend son retour tout seul.</p>
+          <div id="cm-pt-run" hidden><b id="cm-pt-ph"></b><div class="tbar"><i id="cm-pt-bar"></i></div></div><ul id="cm-pt-l"></ul>
+          <div class="res" id="cm-pt-r" hidden></div>
+          <div class="cm-save"><button class="btn" id="cm-pt-go" type="button">Démarrer le test</button></div></div>
         <div class="panel" id="cm-cp" hidden><div class="phead"><h3>Coupures de la caméra</h3><div><button class="btn sec2 sm" id="cm-cp-c" type="button">Copier le rapport</button> <button class="btn sec2 sm" id="cm-cp-x" type="button">Fermer</button></div></div><div id="cm-cp-l" class="hint"></div></div>
         <div class="panel" id="cm-fx" hidden><div class="phead"><h3>Adresses fixes</h3><div><button class="btn sec2 sm" id="cm-fx-c" type="button">Copier le tableau</button> <button class="btn sec2 sm" id="cm-fx-x" type="button">Fermer</button></div></div><div class="hint">Quand la box donne une nouvelle adresse à une caméra, TPR Live la retrouve et la reprend tout seul. Le plus sûr reste de <b>réserver</b> chaque adresse dans la box : elle ne change alors plus jamais. Dans la box : « Réseau local / LAN » → « DHCP » → « Réservation d'adresse » (ou « bail statique ») → choisir l'appareil par sa <b>MAC</b> → enregistrer → débrancher puis rebrancher la caméra (PoE) pour qu'elle reprenne son adresse. Faites-le pour chaque caméra et pour ce PC.</div><pre id="cm-fx-l" style="white-space:pre-wrap;font-size:13px;margin:8px 0 0"></pre></div>
         <p class="hint" id="cm-info"></p>
@@ -834,7 +843,7 @@ function lowBat(rs){
   const L=rs.map(x=>({x,st:x.stats&&x.stats.age<5000?x.stats:null})).filter(o=>o.st&&o.st.battery!=null&&o.st.battery<30&&!o.st.charging);
   if(!L.length)return null;
   return{cls:Math.min(...L.map(o=>o.st.battery))<15?'bad':'',
-    html:'<div>Batterie faible : '+L.map(o=>'Caméra '+(o.x.room==='main'?1:String(o.x.room).replace(/^cam/,'').replace(/[^0-9a-z]/gi,''))+' ('+o.st.battery+' %)').join(', ')+'<small>Branchez le téléphone maintenant : en direct, il peut perdre près de 40 % de batterie par heure.</small></div>'}}
+    html:'<div><span class="bs">Mesuré</span> Batterie faible : '+L.map(o=>'Caméra '+(o.x.room==='main'?1:String(o.x.room).replace(/^cam/,'').replace(/[^0-9a-z]/gi,''))+' ('+o.st.battery+' %)').join(', ')+'<small>Branchez le téléphone maintenant : en direct, il peut perdre près de 40 % de batterie par heure.</small></div>'}}
 /* Test d'aptitude d'un téléphone : bouton, progression, puis verdict avec les raisons et les conseils */
 function testHtml(t,x){
   const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -853,7 +862,7 @@ function wifiAlert(rs){
   const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const L=rs.filter(x=>x.wifi&&x.wifi.trouble);if(!L.length)return null;
   const cam=k=>k==='main'?'Caméra 1':'Caméra '+String(k).replace(/^cam/,'').replace(/[^0-9a-z]/gi,''),hm=t=>{const d=new Date(t);return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
-  return{rooms:L.map(x=>x.room),html:'<b>Connexion mauvaise sur le Wi-Fi 2,4 GHz</b>'
+  return{rooms:L.map(x=>x.room),html:'<b>Connexion mauvaise sur le Wi-Fi 2,4 GHz <span class="bs'+(L.some(x=>x.wifi.guess)?' p">Mesuré · bande probable':'">Mesuré')+'</span></b>'
     +L.map(x=>'<div class="wr"><span>'+cam(x.room)+(x.wifi.ssid?' (réseau « '+E(x.wifi.ssid)+' »)':'')+(x.wifi.guess?' : probablement le 2,4 GHz (déduit de la vitesse de liaison)':'')+'</span><button class="btn" data-notice="'+E(x.room)+'">'+(x.wifi.noticed?'Prévenir à nouveau':'Prévenir le téléphone')+'</button>'+(x.wifi.noticed?'<span>demande envoyée à '+hm(x.wifi.noticed)+'</span>':'')+'</div>').join('')
     +'<small>Android ne permet pas de changer le Wi-Fi d’un téléphone à distance. Le bouton affiche la demande sur l’écran du téléphone (avec une vibration) : la personne qui le tient doit passer sur le réseau 5 GHz (Réglages, Wi-Fi).</small>'}}
 /* Version de l'application d'un téléphone, comparée à celle que ce PC propose (« apk » de /info). Une application ancienne garde d'anciens réglages (VP8, netteté…) : on le dit. */
@@ -997,7 +1006,9 @@ function beep(crit){if(!SND)return;try{AC=AC||new(window.AudioContext||window.we
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.26);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+.28)}}catch{}}
 let flashAt=0;
 const DOCKWIN=document.documentElement.classList.contains('dock');   /* fenêtre PTZ flottante : la fenêtre principale alerte déjà, sinon chaque bip et chaque notification partent deux fois */
-function notify(title,body,tag,crit){if(!NOTIF||DOCKWIN)return false;beep(crit);
+/* Ce que vaut chaque alerte : « Mesuré » = le chiffre ou le fait vient de l'appareil ; « Mesuré · cause probable » = le fait est mesuré, l'explication est une déduction */
+const baseOf=tag=>/^(bat|disk|cpu$|obs|ph|srv|camaddr)/.test(tag||'')?'Mesuré':/^(mute|chop|chg|bad|wifi|unfit|auto|camrec)/.test(tag||'')?'Mesuré · cause probable':'';
+function notify(title,body,tag,crit){if(!NOTIF||DOCKWIN)return false;beep(crit);{const b=baseOf(tag);if(b)body+=' ['+b+']'}
   if(crit&&Date.now()-flashAt>5000){flashAt=Date.now();try{fetch('/api/flash',{method:'POST'}).catch(()=>{})}catch{}}   /* l'icône clignote dans la barre des tâches tant que la fenêtre n'est pas ouverte */
   try{if(window.Notification&&Notification.permission==='granted'){new Notification(title,{body,tag:tag||title,silent:true});return true}}catch{}return false}
 const W={},BAT={},WAS={},HADV={},AUTO={},SESS={on:false,t0:0,gap:0,drops:0,was:new Set(),gone:new Set(),bat:{}};

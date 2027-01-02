@@ -97,7 +97,7 @@ async function coupures(){
   try{const d=await api('GET',A+'/coupures');cpText=d.text||'';l.textContent='';
     if(!d.items.length){l.textContent='Aucune coupure enregistrée pour l\'instant.';return}
     for(const x of d.items){const r=document.createElement('div');r.style.cssText='padding:8px 0;border-top:1px solid rgba(255,255,255,.14)';
-      const h=document.createElement('b');h.textContent=new Date(x.t).toLocaleString('fr-FR')+' · '+x.name+' · coupée '+fmtD(x.ms);
+      const h=document.createElement('b');h.textContent=new Date(x.t).toLocaleString('fr-FR')+' · '+x.name+' · coupée '+fmtD(x.ms)+' ';{const s=x.v&&/^(adresse-changee|conflit)$/.test(x.v.code);h.append(el('span',{className:'bs'+(s?'':' p')},s?'Mesuré':'Cause probable'))}
       const p=document.createElement('div');p.style.cssText='font-size:13px;opacity:.85;margin-top:2px';p.textContent=x.v?x.v.text:'';r.append(h,p);l.append(r)}}
   catch(e){l.textContent=e.message}}
 if($('cm-cp-b')){$('cm-cp-b').onclick=coupures;$('cm-cp-x').onclick=()=>{$('cm-cp').hidden=true};
@@ -122,12 +122,13 @@ function paintPow(){
 /* une question par nouvelle coupure suspecte (12 h au plus), jamais deux fois la même */
 function powSet(l){
   for(const x of l)if(x.power)POW[x.id]=x.power;
-  if(!powBusy)paintPow();
-  const ask=DOCK?null:l.find(x=>{const p=x.power;if(!p||String(powSeen[x.id])===String(p.last))return false;
+  if(!powBusy)paintPow();testPaint();
+  const ask=DOCK?null:l.find(x=>{const p=x.power;if(!p||(p.test&&p.test.running)||String(powSeen[x.id])===String(p.last))return false;
     return p.sus||(p.level==='insuffisant'&&!p.limit)||(p.last&&p.level!=='ok'&&x.now-p.last<12*3600e3)});
   powAsk=ask?{id:ask.id,last:ask.power.last}:null;$('powalert').hidden=!ask;if(!ask)return;
   const p=ask.power;
-  $('pow-t').textContent=ask.name+(p.sus?' vient de se couper : alimentation suspecte':p.level==='possible'?' : alimentation à surveiller':p.level==='insuffisant'?' : bloc d\'alimentation trop faible':' : alimentation probablement trop faible');
+  $('pow-t').textContent=ask.name+(p.sus?' vient de se couper : alimentation suspecte':p.base==='mesure'?' : elle se coupe quand on la bouge':p.level==='possible'?' : alimentation à surveiller':p.level==='insuffisant'?' : bloc d\'alimentation trop faible':' : alimentation probablement trop faible');
+  {const m=p.base==='mesure',k=p.base==='calcul'&&!p.sus,b=$('pow-b');b.textContent=m?'Mesuré par le test':k?'Calculé':'Cause probable';b.className='bs'+(m||k?'':' p')}
   $('pow-d').textContent=(p.sus&&(p.level==='ok'||p.level==='possible')?'Elle s\'est coupée juste après un mouvement : ses moteurs demandent sans doute plus de courant que le bloc n\'en donne. Elle revient souvent d\'elle-même en une minute environ.':p.text)
     +(p.limit?' Les mouvements sont déjà limités : bougez-la le moins possible à l\'antenne et changez le bloc.':' Voulez-vous limiter ses mouvements pour la garder en ligne ? Elle bougera plus lentement.');
   $('pow-yes').hidden=p.limit;$('pow-no').textContent=p.limit?'J\'ai compris':'Ignorer'}
@@ -140,6 +141,34 @@ $('pow-yes').onclick=()=>{if(!powAsk)return;const id=powAsk.id;powDone();powPost
 $('pow-no').onclick=powDone;
 $('cm-limit').onchange=()=>{if(cur)powPost(cur.id,{limit:$('cm-limit').checked})};
 $('cm-powok').onclick=()=>{if(cur&&confirm('Le bloc d\'alimentation de « '+cur.name+' » a été remplacé ? Les anciennes coupures ne compteront plus.'))powPost(cur.id,{changed:true})};
+/* ── Tester l'alimentation (serveur : alimtest.js) ── */
+let testT=0,testBusy=false;
+const PHN={repos:'Repos',lent:'Mouvement lent',fort:'Mouvement rapide'},pOf=()=>(cur&&POW[cur.id]&&POW[cur.id].test)||{};
+function testPaint(){
+  const t=pOf(),go=$('cm-pt-go');$('cm-pt-run').hidden=!t.running;
+  if(!testBusy){go.textContent=t.running?'Arrêter le test':t.last?'Refaire le test':'Démarrer le test';go.className='btn'+(t.running?' dng':'')}
+  const l=$('cm-pt-l');l.textContent='';
+  if(t.running){
+    $('cm-pt-ph').textContent=t.waiting?'La caméra s\'est coupée : attente de son retour…':'Série '+t.round+' sur '+t.rounds+' · '+t.phase+' · encore '+Math.ceil(t.left/60)+' min environ';
+    $('cm-pt-bar').style.width=Math.round(t.r.length/(t.rounds*3)*100)+'%';
+    for(const x of t.r)l.append(el('li',0,PHN[x.p]+' : '+(x.cut?'coupée'+(x.ms?' '+fmtD(x.ms):''):'tient')))}
+  const r=$('cm-pt-r'),x=!t.running&&t.last;r.hidden=!x;
+  if(x){r.textContent='';r.className='res '+(/^(tient|repare)$/.test(x.code)?'ok':'bad');r.append(el('b',0,x.title),el('div',0,new Date(x.t).toLocaleString('fr-FR')+(x.psu&&x.psu.v&&x.psu.a?' · bloc '+(x.psu.v+' V, '+x.psu.a+' A').replace(/\./g,','):'')),el('div',0,x.text))}
+  if(t.running&&!DOCK)$('cm-pt').hidden=false;
+  clearTimeout(testT);if(t.running&&!DOCK)testT=setTimeout(linkPoll,1500)}
+$('cm-pt-b').onclick=()=>{$('cm-pt').hidden=false;testPaint();$('cm-pt').scrollIntoView({block:'nearest'})};
+$('cm-pt-x').onclick=()=>{if(!pOf().running)$('cm-pt').hidden=true};
+$('cm-pt-go').onclick=async()=>{
+  if(!cur)return;const id=cur.id,on=!pOf().running,b=$('cm-pt-go');
+  if(on&&locked){alert('Le mode direct est actif : déverrouillez les commandes avant le test.');return}
+  if(on&&!confirm('Le test bouge la caméra pendant 6 minutes et peut la faire s\'éteindre.\nNe le faites pas pendant un culte. Commencer ?'))return;
+  testBusy=true;b.disabled=true;if(on)halt();
+  const post=async force=>{const r=await fetch(A+'/'+id+'/alimentation/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({on,force})});return{ok:r.ok,d:await r.json().catch(()=>({}))}};
+  try{let x=await post(false);
+    if(!x.ok&&x.d.air){if(!confirm('Cette caméra semble À L\'ANTENNE dans OBS : le test serait vu. Continuer quand même ?')){testBusy=b.disabled=false;return}x=await post(true)}
+    if(!x.ok)throw new Error(x.d.error||'Erreur');POW[id]=x.d.power}
+  catch(e){alert('Test impossible : '+e.message)}
+  testBusy=b.disabled=false;testPaint();linkPoll()};
 if(DOCK)setInterval(async()=>{if(!document.hidden)try{powSet(await api('GET',A+'/status'))}catch{}},5000);
 
 /* ── Veille de connexion : caméra coupée → reconnexion automatique (serveur : camwatch.js) → image relancée et notification au retour ── */
@@ -153,6 +182,8 @@ async function linkPoll(){
     /* adresse changée et reprise toute seule : une notification, avec le conseil de la réserver dans la box */
     if(x.addr&&x.addr.at>(o.addr||0)){o.addr=x.addr.at;
       if(typeof notify==='function')notify('TPR Live : '+x.name+' a changé d\'adresse','Nouvelle adresse reprise automatiquement ('+x.addr.from+' → '+x.addr.to+'). Pour que cela n\'arrive plus : « Adresses fixes » sous l\'image.','camaddr'+x.id)}
+    const testing=!!(x.power&&x.power.test&&x.power.test.running);   /* pendant le test, une coupure est attendue : pas d'alarme */
+    if(testing){if(x.rec)o.rec=x.rec.at;if(x.state==='down')o.down=x.downAt}
     if(x.state==='down'&&x.downAt!==o.down){o.down=x.downAt;   /* une notification par coupure, avec la cause visible tout de suite */
       if(typeof notify==='function')notify('TPR Live : '+x.name+' s\'est coupée',x.why.charAt(0).toUpperCase()+x.why.slice(1)+'. Elle sera reprise automatiquement à son retour.','camrec'+x.id,!!x.sus)}
     if(x.rec&&x.rec.at>o.rec){o.rec=x.rec.at;

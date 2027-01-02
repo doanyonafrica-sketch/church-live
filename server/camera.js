@@ -7,7 +7,7 @@ const {discover}=require('./discover');
 const {find:findRtsp}=require('./rtspfind');
 const {diagnose,tcpTime,ping:sysPing}=require('./panne');
 const {createWatch}=require('./camwatch');
-const ALIM=require('./alim'),{createBlackbox}=require('./blackbox'),NI=require('./netinfo'),DSC=require('./discover');
+const ALIM=require('./alim'),ATEST=require('./alimtest'),{createBlackbox}=require('./blackbox'),NI=require('./netinfo'),DSC=require('./discover');
 /* Une adresse proposée ne doit JAMAIS contenir le mot de passe, quelle que soit la façon dont il est encodé : tel quel, encodeURIComponent, ou « % » partout (« ! » devient %21, que encodeURIComponent laisse passer) */
 const hasPass=(url,pw)=>{if(!pw)return false;const u=String(url);let d=u;try{d=decodeURIComponent(u)}catch{}
   return u.includes(pw)||d.includes(pw)||u.toLowerCase().includes(encodeURIComponent(pw).toLowerCase())};
@@ -310,7 +310,7 @@ function mount(app,express,opts={}){
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
     const oh=c.host,op=JSON.stringify(ALIM.cleanPsu(c.psu));Object.assign(c,f.v);if(JSON.stringify(c.psu)!==op)c.psuAt=Date.now();   /* autre bloc : les anciennes coupures ne comptent plus */
     if(c.host!==oh){c.mac='';c.uuid='';c.hw='';delete c.dhcp;c.noTimeout=false}db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
-  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);autos.delete(c.id);good.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
+  app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);stopTest(c.id,'caméra supprimée');streams.kill(c.id);sessions.delete(c.id);autos.delete(c.id);good.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
   app.post(A+'/probe',J,wrap(async(q,r)=>{const b=q.body||{},f=fields(b);if(f.error)return bad(r,400,f.error);
@@ -381,9 +381,32 @@ function mount(app,express,opts={}){
     onBack:(id,ms,rec)=>{sessions.delete(id);autos.delete(id);streams.kill(id);bb.add(rec);if(pendStop.has(id)){const c=db.get(id);if(c)sess(c).then(s=>sendStop(c,s)).catch(()=>{})}log('cam-coupure',{cam:rec.name,id,since:rec.t,ms,cause:rec.v&&rec.v.code,why:rec.v&&rec.v.short,pc:rec.pc,n:rec.n,ctx:rec.ctx});changed()}});
   const watchMs=opts.watchMs===undefined?5000:opts.watchMs,watchT=watchMs>0?setInterval(()=>watch.tick().catch(()=>{}),watchMs):null;
   if(watchT&&watchT.unref)watchT.unref();
+  /* « Tester l'alimentation » (alimtest.js). c.atests : 5 derniers résultats ; ceux d'avant psuAt ont été faits avec l'ancien bloc. */
+  const tests=new Map(),lastTest=c=>(c.atests||[]).filter(x=>x.t>=(c.psuAt||0)&&x.code!=='incomplet').pop()||null;
+  /* « en cours » tant que le résultat n'est pas enregistré et la caméra revenue à son cadrage */
+  const testInfo=c=>{const t=tests.get(c.id);return t?{...t.status(),running:true}:{running:false,last:(c.atests||[]).slice(-1)[0]||null}};
+  const stopTest=(id,why)=>{const t=tests.get(id);if(t)t.cancel(why)};
+  async function startTest(c){
+    const s=await sess(c,true);if(!s.canPtz)throw new OnvifError('Cette caméra ne propose pas la rotation : il n\'y a rien à tester.');
+    stopTour(c.id);const home=await PTZ.status(s).catch(()=>null),port=c.port;
+    const t=ATEST.createTest({alive:async()=>await tcpTime(c.host,port,1500)!=null,ready:async()=>!!await sess(c),sig:()=>NI.linkSig(c.host),
+      move:async m=>{noteMove(c.id);await PTZ.move(await sess(c),m.x,m.y,m.z,2);noteMove(c.id,true)},halt:async()=>PTZ.stop(await sess(c))},opts.alimTest);
+    tests.set(c.id,t);log('cam-test-debut',{cam:c.name,id:c.id});
+    t.done.then(async o=>{
+      const before=(c.atests||[]).filter(x=>x.t<(c.psuAt||0)&&x.code!=='incomplet').pop(),v=ATEST.judge(o.r,before),x={t:Date.now(),code:v.code,title:v.title,text:(o.stop?'Arrêté : '+o.stop+'. ':'')+v.text,psu:ALIM.cleanPsu(c.psu)};
+      c.atests=[...(c.atests||[]),x].slice(-5);db.save();log('cam-test',{cam:c.name,id:c.id,code:v.code,resultat:v.title,text:x.text});
+      if(home&&!/^(commande|caméra supprimée)/.test(o.stop))try{await PTZ.absolute(await sess(c),home,ALIM.GO)}catch{}   /* retour au cadrage de départ, doucement */
+    }).catch(e=>log('cam-erreur',{cam:c.name,id:c.id,action:'test',erreur:clean(e&&e.message)})).finally(()=>{if(tests.get(c.id)===t)tests.delete(c.id)});
+    return t}
+  app.post(A+'/:id/alimentation/test',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
+    if(b.on===false){stopTest(c.id,'arrêté par l\'opérateur');return ok(r,{power:power(c)})}
+    if(tests.size)return tests.has(c.id)?ok(r,{power:power(c)}):bad(r,409,'Un autre test est en cours.');
+    let air=false;try{air=!!(opts.onAir&&opts.onAir(c.id))}catch{}
+    if(air&&b.force!==true)return r.status(409).json({error:'Cette caméra semble à l\'antenne.',air:true});
+    await startTest(c);ok(r,{power:power(c)})}));
   /* Alimentation (voir alim.js) : ce que les coupures laissent deviner, et le mode « mouvements limités » */
-  const power=(c,x)=>{const a=ALIM.assess(bb.list(200).filter(r=>r.id===c.id),{psu:c.psu,since:c.psuAt||0,limit:!!c.limit}),s=sessions.get(c.id);
-    return{...a,limit:!!c.limit,sus:!!(x&&x.sus),last:x&&x.sus?x.downAt:a.last,noSpeed:!!(s&&s.v.c.noSpeed)}};
+  const power=(c,x)=>{const a=ALIM.assess(bb.list(200).filter(r=>r.id===c.id),{psu:c.psu,since:c.psuAt||0,limit:!!c.limit,test:lastTest(c)}),s=sessions.get(c.id);
+    return{...a,test:testInfo(c),limit:!!c.limit,sus:!!(x&&x.sus),last:x&&x.sus?x.downAt:a.last,noSpeed:!!(s&&s.v.c.noSpeed)}};
   app.get(A+'/status',(q,r)=>r.json(watch.status().map(x=>{const c=db.get(x.id);return{...x,addr:lastMoved.get(x.id)||null,power:c?power(c,x):null}})));
   app.post(A+'/:id/alimentation',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     if(typeof b.limit!=='boolean'&&b.changed!==true)return bad(r,400,'Demande invalide.');
@@ -523,6 +546,7 @@ function mount(app,express,opts={}){
     if(b.action!=='status')lastAct.set(c.id,{t:Date.now(),a:String(b.action).slice(0,20)});
     const manual=!/^(presets|status|tour-get|tour-set|tour-start|tour-stop|rename|order)$/.test(String(b.action));
     if(manual)orders.set(c.id,{n:++orderN,a:b.action});
+    if(manual||b.action==='tour-start')stopTest(c.id,'commande de l\'opérateur');   /* STOP ou manette : l'opérateur garde toujours la main */
     if(manual&&b.action!=='stop')stopTour(c.id);   /* un ordre manuel reprend la main sur la ronde */
     const sp=b.speed==null?0:Math.max(.05,Math.min(1,+b.speed||0));
     switch(b.action){
@@ -592,6 +616,6 @@ function mount(app,express,opts={}){
       return o}))}
   /* act : une commande PTZ dans les 10 dernières minutes (la caméra sert) */
   const status=()=>watch.status().map(x=>({...x,act:Date.now()-((lastAct.get(x.id)||{}).t||0)<600000}));
-  return{power:()=>db.list().map(c=>({name:c.name,...power(c)})),all:()=>db.list(),freeze:()=>db.freeze(),previewing:id=>streams.m.has(id),macs:()=>db.list().map(c=>({name:c.name,mac:c.mac||'',hw:c.hw||''})),close(){if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
+  return{testing:()=>tests.size>0,power:()=>db.list().map(c=>({name:c.name,...power(c)})),all:()=>db.list(),freeze:()=>db.freeze(),previewing:id=>streams.m.has(id),macs:()=>db.list().map(c=>({name:c.name,mac:c.mac||'',hw:c.hw||''})),close(){for(const id of tests.keys())stopTest(id,'fermeture de TPR Live');if(watchT)clearInterval(watchT);streams.killAll();for(const t of stops.values())clearTimeout(t);for(const t of focusStops.values())clearTimeout(t);for(const id of [...tours.keys()])stopTour(id)},sources,status};
 }
 module.exports={videoUrl,mount,open,PTZ,isLan,store,snapshot,readSettings,applySettings,hasPass};
