@@ -45,7 +45,7 @@ async function load(){
 }
 function select(id){
   const c=cams.find(x=>x.id===id);if(!c)return;
-  const same=cur&&cur.id===id;cur=c;store.set('ptz-cam',id);if(typeof airApply==='function')airApply();
+  const same=cur&&cur.id===id;cur=c;store.set('ptz-cam',id);paintPow();if(typeof airApply==='function')airApply();
   for(const b of $('cm-list').children)b.setAttribute('aria-pressed',b.dataset.id===id);
   halt();if(!same||!active){start()}
   loadInfo();loadPresets();
@@ -112,16 +112,49 @@ async function fixes(){
 if($('cm-fx-b')){$('cm-fx-b').onclick=fixes;$('cm-fx-x').onclick=()=>{$('cm-fx').hidden=true};
   $('cm-fx-c').onclick=()=>{const b=$('cm-fx-c');navigator.clipboard.writeText(fxText).then(()=>{b.textContent='Copié ✔'}).catch(()=>{b.textContent='Copie impossible'});setTimeout(()=>{b.textContent='Copier le tableau'},2500)}}
 
+/* ── Alimentation (serveur : alim.js) : alerte sur tous les onglets avec le bouton « Limiter les mouvements », et l'état sous la manette ── */
+const POW={};let powAsk=null,powSeen={};try{powSeen=JSON.parse(store.get('ptz-pow-vu')||'{}')||{}}catch{}
+const curPow=()=>(cur&&POW[cur.id])||{limit:!!(cur&&cur.limit)};
+function paintPow(){
+  const p=curPow(),t=$('cm-powt');$('cm-limit').checked=!!p.limit;$('cm-limit').disabled=!cur;
+  t.textContent=(p.limit?'Vitesse plafonnée, départs plus doux, rotation et zoom jamais en même temps, ronde : 30 s au moins par position.'+(p.noSpeed?' Attention : cette caméra rejoint ses positions à sa propre vitesse ; préférez la manette.':'')+' ':'')+(p.level&&(p.level!=='ok'||p.n||p.have)?p.text:'');
+  t.classList.toggle('warn2',!!p.level&&p.level!=='ok');$('cm-powok').hidden=!p.nMove&&p.level!=='probable'}
+/* une question par nouvelle coupure suspecte (12 h au plus), jamais deux fois la même */
+function powSet(l){
+  for(const x of l)if(x.power)POW[x.id]=x.power;
+  if(!powBusy)paintPow();
+  const ask=DOCK?null:l.find(x=>{const p=x.power;if(!p||String(powSeen[x.id])===String(p.last))return false;
+    return p.sus||(p.level==='insuffisant'&&!p.limit)||(p.last&&p.level!=='ok'&&x.now-p.last<12*3600e3)});
+  powAsk=ask?{id:ask.id,last:ask.power.last}:null;$('powalert').hidden=!ask;if(!ask)return;
+  const p=ask.power;
+  $('pow-t').textContent=ask.name+(p.sus?' vient de se couper : alimentation suspecte':p.level==='possible'?' : alimentation à surveiller':p.level==='insuffisant'?' : bloc d\'alimentation trop faible':' : alimentation probablement trop faible');
+  $('pow-d').textContent=(p.sus&&(p.level==='ok'||p.level==='possible')?'Elle s\'est coupée juste après un mouvement : ses moteurs demandent sans doute plus de courant que le bloc n\'en donne. Elle revient souvent d\'elle-même en une minute environ.':p.text)
+    +(p.limit?' Les mouvements sont déjà limités : bougez-la le moins possible à l\'antenne et changez le bloc.':' Voulez-vous limiter ses mouvements pour la garder en ligne ? Elle bougera plus lentement.');
+  $('pow-yes').hidden=p.limit;$('pow-no').textContent=p.limit?'J\'ai compris':'Ignorer'}
+const powDone=()=>{if(!powAsk)return;powSeen[powAsk.id]=powAsk.last;store.set('ptz-pow-vu',JSON.stringify(powSeen));powAsk=null;$('powalert').hidden=true};
+let powBusy=false;
+async function powPost(id,b){powBusy=true;
+  try{const d=await api('POST',A+'/'+id+'/alimentation',b);POW[id]=d.power}catch(e){$('cm-info').textContent=e.message}
+  powBusy=false;paintPow();if(cur&&cur.id===id&&TOUR.running)refreshTour()}
+$('pow-yes').onclick=()=>{if(!powAsk)return;const id=powAsk.id;powDone();powPost(id,{limit:true})};
+$('pow-no').onclick=powDone;
+$('cm-limit').onchange=()=>{if(cur)powPost(cur.id,{limit:$('cm-limit').checked})};
+$('cm-powok').onclick=()=>{if(cur&&confirm('Le bloc d\'alimentation de « '+cur.name+' » a été remplacé ? Les anciennes coupures ne compteront plus.'))powPost(cur.id,{changed:true})};
+if(DOCK)setInterval(async()=>{if(!document.hidden)try{powSet(await api('GET',A+'/status'))}catch{}},5000);
+
 /* ── Veille de connexion : caméra coupée → reconnexion automatique (serveur : camwatch.js) → image relancée et notification au retour ── */
 const LINK={};
 const fmtD=ms=>{const s=Math.max(1,Math.round(ms/1000));return s<60?s+' s':Math.floor(s/60)+' min'+(s%60?' '+s%60+' s':'')};
 async function linkPoll(){
   let l;try{l=await api('GET',A+'/status')}catch{return}
+  powSet(l);
   for(const x of l){
-    const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0,addr:x.addr?x.addr.at:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
+    const o=LINK[x.id]||(LINK[x.id]={rec:x.rec?x.rec.at:0,addr:x.addr?x.addr.at:0,down:0});   /* un retour déjà passé au lancement de la fenêtre n'est pas renotifié */
     /* adresse changée et reprise toute seule : une notification, avec le conseil de la réserver dans la box */
     if(x.addr&&x.addr.at>(o.addr||0)){o.addr=x.addr.at;
       if(typeof notify==='function')notify('TPR Live : '+x.name+' a changé d\'adresse','Nouvelle adresse reprise automatiquement ('+x.addr.from+' → '+x.addr.to+'). Pour que cela n\'arrive plus : « Adresses fixes » sous l\'image.','camaddr'+x.id)}
+    if(x.state==='down'&&x.downAt!==o.down){o.down=x.downAt;   /* une notification par coupure, avec la cause visible tout de suite */
+      if(typeof notify==='function')notify('TPR Live : '+x.name+' s\'est coupée',x.why.charAt(0).toUpperCase()+x.why.slice(1)+'. Elle sera reprise automatiquement à son retour.','camrec'+x.id,!!x.sus)}
     if(x.rec&&x.rec.at>o.rec){o.rec=x.rec.at;
       if(typeof notify==='function')notify('TPR Live : '+x.name+' est de nouveau connectée','Elle était coupée depuis '+fmtD(x.rec.ms)+(x.rec.v?' ('+x.rec.v.short+')':'')+'. L\'image est relancée automatiquement.','camrec'+x.id);
       if(tab==='cam'&&cur&&cur.id===x.id){retryN=0;stopImg();start();loadInfo()}}
@@ -159,7 +192,7 @@ function ptzRetry(id,wait=3000){
     if(live()&&!document.hidden){try{const d=await api('GET',A+'/'+id+'/info');if(!cur||cur.id!==id)return;if(d.ptz){loadInfo();loadPresets();return}if(!d.auto)return}catch{}}
     ptzRetry(id,Math.min(60000,wait*2))},wait)}
 function setPtz(on){
-  for(const b of document.querySelectorAll('#cm-ptz button,#cm-psave,#cm-pname,#cm-pedit,#cm-tour button,#cm-tour input,#cm-pres button'))b.disabled=!on;
+  for(const b of document.querySelectorAll('#cm-ptz button:not(#cm-powok),#cm-psave,#cm-pname,#cm-pedit,#cm-tour button,#cm-tour input,#cm-pres button'))b.disabled=!on;
   $('joy').classList.toggle('off',!on);
   $('cm-ptz').style.opacity=$('cm-pre').style.opacity=$('cm-tour').style.opacity=on?'':.55;
   if(!on){$('cm-pos').hidden=true;pos=null}
@@ -222,12 +255,13 @@ const ptz=(b)=>{const id=cur&&cur.id;if(!id||!allowed(b))return Promise.resolve(
 /* Le « conducteur » rapproche la vitesse envoyée de la vitesse voulue (≈ 0,3 s) : pas de à-coup à l'image. Un seul ordre en vol à la fois : jamais de file d'attente. */
 /* Plus on est zoomé, plus la manette ralentit (zoom 0 → 100 %, zoom 50 % → 33 %, plein zoom → 20 %, jamais moins de 15 %). Ne touche pas au zoom lui-même. */
 const zoomK=()=>adapt&&pos?Math.max(.15,1/(1+4*Math.max(0,Math.min(1,pos.zoom||0)))):1;
+/* mouvements limités : le départ est aussi deux fois plus progressif (c'est au démarrage que les moteurs demandent le plus de courant) */
 const drive={t:[0,0,0],c:[0,0,0],timer:null,last:0,sent:[0,0,0],moving:false};
 let joyV={x:0,y:0},kx=0,ky=0,kz=0,zv=0,ax=0,ay=0,arrId=null;   /* ax, ay : flèche de la manette tenue appuyée */
 function driveSet(x,y,z){drive.t=[x,y,z];if(!drive.timer)drive.timer=setInterval(driveTick,90)}
 function driveTick(){
   const t=drive.t,c=drive.c;
-  for(let i=0;i<3;i++){const d=t[i]-c[i];c[i]=Math.abs(d)<.04?t[i]:c[i]+d*(t[i]===0?.6:.4)}
+  for(let i=0;i<3;i++){const d=t[i]-c[i];c[i]=Math.abs(d)<.04?t[i]:c[i]+d*(t[i]===0?.6:curPow().limit?.18:.4)}
   const k=zoomK(),v=[c[0]*speed*k,c[1]*speed*k,c[2]];
   if(v.every(n=>Math.abs(n)<.02)&&t.every(n=>n===0)){c.fill(0);clearInterval(drive.timer);drive.timer=null;if(drive.moving){drive.moving=false;ptz({action:'stop'})}return}
   if(pend>0)return;
@@ -417,7 +451,7 @@ let brT=null;
 $('cm-br').oninput=()=>{const v=+$('cm-br').value;$('cm-brv').textContent=Math.round(v);clearTimeout(brT);brT=setTimeout(()=>imgApi({action:'brightness',v}).catch(e=>imsg(e.message)),250)};
 
 /* ── Mode direct : verrouille tout ce qui pourrait bouger la caméra par erreur ── */
-const LOCK_SEL='#cm-ptz button:not(#cm-stop):not(#cm-lock),#cm-psave,#cm-pname,#cm-pset,#cm-pedit,#cm-tour input,#cm-imgp button,#cm-imgp input';
+const LOCK_SEL='#cm-ptz button:not(#cm-stop):not(#cm-lock):not(#cm-powok),#cm-psave,#cm-pname,#cm-pset,#cm-pedit,#cm-tour input,#cm-imgp button,#cm-imgp input';
 function lockDisable(){
   for(const b of document.querySelectorAll(LOCK_SEL))b.disabled=true;
   joy.classList.add('off');
@@ -447,10 +481,10 @@ const res=(t,c)=>{const r=$('f-res');r.hidden=!t;r.textContent=t||'';r.className
 function openForm(c){
   editing=c||null;res('');$('cm-ft').textContent=c?'Réglages de la caméra':'Ajouter une caméra';
   $('f-name').value=c?c.name:'';$('f-host').value=c?c.host:'';$('f-port').value=c?c.port:80;$('f-user').value=c?c.user:'';
-  $('f-pass').value='';$('f-pass').placeholder=c&&c.hasPass?'(inchangé)':'';$('f-rtsp').value=c?c.rtsp:'';
+  $('f-pass').value='';$('f-pass').placeholder=c&&c.hasPass?'(inchangé)':'';$('f-rtsp').value=c?c.rtsp:'';for(const k of['v','a','w'])$('f-p'+k).value=c&&c.psu&&c.psu[k]||'';
   $('f-del').hidden=!c;dlg.showModal();$('f-host').focus();
 }
-const body=()=>({name:$('f-name').value,host:$('f-host').value.trim(),port:+$('f-port').value||80,user:$('f-user').value,pass:$('f-pass').value,rtsp:$('f-rtsp').value.trim()});
+const body=()=>({name:$('f-name').value,host:$('f-host').value.trim(),port:+$('f-port').value||80,user:$('f-user').value,pass:$('f-pass').value,rtsp:$('f-rtsp').value.trim(),psu:{v:$('f-pv').value,a:$('f-pa').value,w:$('f-pw').value}});
 $('cm-add').onclick=()=>openForm();
 $('cm-edit').onclick=()=>cur&&openForm(cur);
 $('f-cancel').onclick=()=>dlg.close();

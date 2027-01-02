@@ -50,6 +50,9 @@ function build(f){
   if(soft.length)add('encoder','warn','Image encodée par le processeur du téléphone : '+list(soft),'Il chauffe et se vide plus vite (journal du 29/11 : 44 % de batterie par heure, contre 17 à 21 % avec la puce vidéo). Réglages du téléphone, compression : H.264.');
   const mute=pubs.filter(r=>r.silent);
   if(mute.length)add('silent','bad',list(mute)+(mute.length>1?' ne répondent plus':' ne répond plus'),'Le téléphone est relié mais n\'envoie plus de mesures : l\'application est probablement passée en arrière-plan. Rouvrez TPR Live sur le téléphone.');
+  /* Caméras PTZ : alimentation déduite des coupures (alim.js) */
+  const pw=(f.power||[]).filter(p=>p.level==='probable'||p.level==='insuffisant');
+  if(pw.length)add('alim','warn','Alimentation trop faible : '+pw.map(p=>p.name).join(', '),pw.map(p=>p.text+(p.limit?' Mouvements limités : oui.':' En attendant, onglet Caméras PTZ : cochez « Limiter les mouvements ».')).join(' '));
   /* PC */
   f.cpu>=85?add('cpu','warn','Processeur du PC très chargé ('+f.cpu+' %)','Fermez les programmes inutiles avant le direct.'):add('cpu','ok','Processeur du PC calme ('+(f.cpu||0)+' %)');
   if(f.disk&&f.disk.free!=null){const g=(f.disk.free/GB);const t=g.toFixed(1).replace('.',',')+' Go libres';

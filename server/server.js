@@ -191,7 +191,7 @@ function createServer(opts={}){
     else if(own&&u.state==='open'&&u.externalIp){addr=u.externalIp+':'+own;probe={kind:'direct',...await(opts.probe||precheck.probe)('http://'+addr+'/')}}
     readDisk();
     let conflicts=null;try{conflicts=await(opts.conflicts||require('./netinfo').addressConflicts)();if(Array.isArray(conflicts)){const known=cams?cams.macs():[];conflicts=conflicts.map(x=>({...x,who:(known.find(c=>c.mac===x.mac||c.hw===x.mac)||{}).name||''}))}}catch{conflicts=null}
-    r.json({ok:true,...precheck.build({conflicts,cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
+    r.json({ok:true,...precheck.build({power:cams?cams.power():[],conflicts,cpu:cpuPct(),disk,obsUrl:'http://localhost:'+srv.address().port+'/obs.html',addr,probe,firewall:hi.firewall,
       hub:{configured:hi.configured,own,state:hi.state,error:hi.error,ownError:hi.ownError,phones:hi.phones},upnp:u,tunnel:t,
       apk:apkVer(),rooms:[...rooms.entries()].map(([k,x])=>roomFacts(k,x))})})});
   /* Adresse publique de la box (à saisir sur les téléphones) */

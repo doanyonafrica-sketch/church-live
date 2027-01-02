@@ -315,6 +315,8 @@ function cameraReport(ev,L,names){
     else if(e.ev==='cam-absente')add(e.t,'INJOIGNABLE depuis le lancement de TPR Live : '+e.why);
     else if(e.ev==='cam-down'){c.cuts++;add(e.since||e.t,'DÉCONNECTÉE'+(e.why?' : '+e.why:''))}
     else if(e.ev==='cam-coupure')add(e.since?e.since+e.ms:e.t,'RECONNECTÉE après '+fmtDur(e.ms/1000)+' ; cause probable : '+(e.why||e.cause||'inconnue'));
+    else if(e.ev==='cam-limite')add(e.t,e.on?'mouvements LIMITÉS par l\'opérateur (alimentation faible)':'mouvements de nouveau normaux');
+    else if(e.ev==='cam-bloc')add(e.t,'bloc d\'alimentation changé (signalé par l\'opérateur)');
     else if(e.ev==='cam-blip')add(e.t,'raté bref, sans coupure');
     else if(e.ev==='cam-adresse')add(e.t,'adresse changée : '+e.de+' → '+e.vers);
     else if(e.ev==='cam-video')add(e.t,e.erreur?'adresse vidéo indisponible : '+e.erreur:'adresse vidéo de nouveau disponible');

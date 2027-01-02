@@ -2,6 +2,14 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Caméras PTZ : alimentation trop faible (02/01/2027)
+
+- **Alerte** quand une caméra se coupe juste après un mouvement (signe d'un bloc d'alimentation trop faible), sur tous les onglets, avec une notification. Les coupures déjà notées dans la boîte noire comptent aussi. Aucune caméra ne mesure son courant pour le PC : c'est une déduction, donnée comme telle.
+- **« Limiter les mouvements »** (bouton de l'alerte, ou case sous la manette) : vitesse plafonnée à 35 %, positions à 25 %, départs plus doux, jamais rotation et zoom ensemble, ronde de 30 s au moins par position. Appliqué par le PC, donc partout (manette, Studio, fenêtre flottante), et gardé au redémarrage.
+- **Calcul du bloc** : volts et ampères du bloc, watts de la caméra (Réglages de la caméra, « Alimentation ») ; TPR Live dit s'il suffit et lequel prendre. « J'ai changé le bloc d'alimentation » remet le compte à zéro.
+- Repris dans « Tout vérifier », l'historique des coupures et le rapport. Une notification part maintenant à chaque coupure d'une caméra PTZ.
+- Test : `server/test/alim.js`.
+
 ## Audit complet : pannes corrigées (01/01/2027)
 
 Téléphone

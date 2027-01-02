@@ -10,7 +10,7 @@
      et le retour est gardé dans `status()` (champ `rec`) pour que la fenêtre du PC envoie une notification.
    Sans dépendance. */
 'use strict';
-const {verdict}=require('./blackbox');
+const {verdict}=require('./blackbox'),{afterMove}=require('./alim');
 const sa=async(f,d=null)=>{try{return await f()}catch{return d}};
 function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},context=()=>null,sig=()=>'',
   onDown=()=>{},onBack=()=>{},onMoved=()=>{},onBlip=()=>{},onUp=()=>{},onAbsent=()=>{},need=2,calm=0,findAfter=12000,findEvery=20000,absentEvery=60000,keep=40,now=Date.now}){
@@ -20,14 +20,14 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
   const sample=(s,p)=>{s.S.push({t:now()-s.failAt,ping:p.ping==null?null:!!p.ping,tcp:!!p.tcp,mac:p.mac||null});if(s.S.length>keep)s.S.splice(10,1)};
   function confirm(c,s,idn,sg){
     const ms=s.back-s.downAt,mac0=c.mac||null,mac1=idn&&idn.mac||null;
-    const v=verdict({ms,samples:s.S,mac0,mac1,moved:s.moved,pc:s.pc});
+    const v=verdict({ms,samples:s.S,mac0,mac1,moved:s.moved,pc:s.pc,ctx:s.ctx});
     const rec={t:s.downAt,ms,id:c.id,name:c.name,host:c.host,v,moved:s.moved,pc:s.pc,mac0,mac1,n:s.S.length,
       s:s.S.map(x=>[Math.round(x.t/1000),x.ping==null?'-':x.ping?1:0,x.tcp?1:0,x.mac||'']),ctx:s.ctx};
     s.rec={at:now(),ms,v,moved:s.moved};
     s.up=true;s.fails=0;s.back=0;s.S=[];s.moved=null;s.conflict=null;s.sig=sg;
     try{onBack(c.id,ms,rec)}catch{}}
   /* Cause visible dès la coupure (le verdict complet n'arrive qu'au retour, qui peut ne jamais venir) */
-  const hint=s=>{if(s.conflict)return'un autre appareil répond à son adresse';if(s.pc)return'le PC a perdu son réseau';const p=s.S.filter(x=>x.ping!=null);
+  const hint=s=>{if(s.conflict)return'un autre appareil répond à son adresse';if(s.pc)return'le PC a perdu son réseau';if(afterMove(s.ctx))return'coupée juste après un mouvement : alimentation suspecte (bloc trop faible ?)';const p=s.S.filter(x=>x.ping!=null);
     return!p.length?'ne répond plus':p.some(x=>x.ping)?'répond au ping mais plus ses services (caméra figée, saturée ou en redémarrage)':'ne répond plus du tout, même au ping (alimentation, câble, switch ou Wi-Fi)'};
   async function one(c){
     const s=m.get(c.id)||fresh();m.set(c.id,s);s.k++;
@@ -72,7 +72,7 @@ function createWatch({list,alive,probe=null,ident=null,find=null,learn=()=>{},co
   const status=()=>list().map(c=>{const s=m.get(c.id)||{};
     return{id:c.id,name:c.name,state:s.up===true?'up':s.up===false?'down':'unknown',downAt:s.up===false?s.downAt:0,rec:s.rec||null,
       absent:s.up===null&&s.fails>=need,searching:!!s.searching,moved:s.up===true?null:s.moved||null,
-      conflict:s.up===false?s.conflict||null:null,back:s.up===false?s.back||0:0,blips:s.blips||0,now:now()}});
+      conflict:s.up===false?s.conflict||null:null,why:s.up===false?hint(s):'',sus:s.up===false&&!s.conflict&&!s.pc&&afterMove(s.ctx),back:s.up===false?s.back||0:0,blips:s.blips||0,now:now()}});
   return{tick,status};
 }
 module.exports={createWatch};
