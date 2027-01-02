@@ -494,9 +494,11 @@ let recT=0,recBusy=false,recTries=0,zeroFps=0,blackSec=0,w24ask=false;
 function scheduleRecover(ms){if(!running)return;plog('cam-recover');clearTimeout(recT);recT=setTimeout(recoverCam,ms)}
 async function recoverCam(){
   if(!running||recBusy)return;recBusy=true;
+  const tOn=$('torch').classList.contains('on'),z=+$('zoom').value;   /* à remettre après : sinon le cadrage saute au grand angle, à l'antenne */
   try{
     msg('Caméra interrompue : reprise automatique…');
     await Promise.race([cam(),new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),10000))]);   /* getUserMedia peut ne jamais répondre (application masquée) : on abandonne et on réessaie, au lieu de rester bloqué */
+    await keepView(tOn,z);
     if(pc)for(const sd of pc.getSenders()){
       const k=sd.track&&sd.track.kind,t=k==='video'?stream.getVideoTracks()[0]:k==='audio'?(outS||stream).getAudioTracks()[0]:null;
       if(t)await sd.replaceTrack(t);
@@ -504,7 +506,7 @@ async function recoverCam(){
     plog('cam-recover-ok',{n:recTries});recTries=0;zeroFps=0;msg('');
     /* une négociation demandée par OBS pendant que la caméra était coupée a été mise en attente : la liaison est neuve, on la refait maintenant */
     if(pendingOffer){pendingOffer=false;if(!pc||pc.connectionState!=='connected')await offer().catch(()=>{})}
-  }catch(err){recTries++;plog('cam-recover-fail',{e:String(err&&err.name||'?').slice(0,24),n:recTries});scheduleRecover(Math.min(3000*recTries,15000))}   /* la raison de l'échec est notée dans le journal */
+  }catch(err){if(err&&err.obsolete){if(running)msg('');return}recTries++;plog('cam-recover-fail',{e:String(err&&err.name||'?').slice(0,24),n:recTries});scheduleRecover(Math.min(3000*recTries,15000))}   /* la raison de l'échec est notée dans le journal */
   finally{recBusy=false}
 }
 document.addEventListener('visibilitychange',()=>{
@@ -514,7 +516,7 @@ document.addEventListener('visibilitychange',()=>{
    ou la caméra arrière « logique », rien ne démarrait (alors que ces mêmes téléphones marchaient avec Iriun, qui ne passe pas par le navigateur).
    Maintenant : 1) tout, 2) image seule, 3) contraintes assouplies, 4) sans contrainte, 5) chaque objectif un par un. Le son est ajouté à part :
    sans micro, le direct part quand même en image seule. L'essai qui a réussi est noté dans le journal (cam-mode) pour repérer les téléphones difficiles. */
-let camMode='';
+let camMode='',camN=0,starting=false;   /* camN : numéro de la dernière ouverture demandée ; starting : « Démarrer » a été touché, la caméra s'ouvre */
 const errName=e=>String(e&&e.name||'?').slice(0,24);
 async function openMedia(h){
   const md=navigator.mediaDevices,AUD={echoCancellation:false,noiseSuppression:false,autoGainControl:false};
@@ -541,9 +543,12 @@ async function openMedia(h){
   return s;
 }
 async function cam(){
+  const my=++camN;
   if(stream)stream.getTracks().forEach(t=>t.stop());
-  const h=+$('q').value;
-  stream=await openMedia(h);
+  const h=+$('q').value,s=await openMedia(h);
+  /* direct terminé, ou autre ouverture demandée entre-temps : cette image ne sert plus à personne. Sans cela la caméra restait allumée après « Terminer » (batterie, chaleur). */
+  if(my!==camN||(!running&&!starting)){s.getTracks().forEach(t=>t.stop());throw Object.assign(new Error('obsolete'),{obsolete:true})}
+  stream=s;
   const vt=stream.getVideoTracks()[0],c=vt.getCapabilities?vt.getCapabilities():{};capsCur=c;$('torch').classList.remove('on');
   try{vt.contentHint=PRIO_HINT[$('prio').value]===undefined?'':PRIO_HINT[$('prio').value]}catch{}
   await lowLight(vt,c);
@@ -552,7 +557,7 @@ async function cam(){
   $('v').srcObject=stream;document.body.classList.add('cam');applyPreview();
   $('torch').classList.toggle('show',!!c.torch);$('zoomwrap').classList.toggle('show',!!c.zoom);
   if(c.zoom){$('zoom').min=c.zoom.min;$('zoom').max=c.zoom.max;$('zoom').step=c.zoom.step||.1;$('zoom').value=c.zoom.min}
-  audioChain();camAids(c);
+  audioChain();camAids(c);recRenew();
 }
 $('v').onresize=()=>{layoutAids();const v=$('v');if(v.videoHeight>v.videoWidth&&running)alertBox('Tenez le téléphone à l\'horizontale pour obtenir une image 16:9 dans OBS.')};
 /* Son : filtre les basses parasites, baisse le volume (réglable) et limite les pics. Sans cela, un micro de téléphone trop fort « siffle » dès qu'il capte les haut-parleurs. */
@@ -581,13 +586,14 @@ function connect(){
     sj({type:'device',...devInfo()});   /* à CHAQUE connexion : si le PC a redémarré entre-temps, il ne sait plus rien de ce téléphone (modèle, mémoire, version de l'application) */
     if(!devSent){devSent=true;plog('device',devInfo())}   /* modèle du téléphone, pour comprendre les différences entre appareils : au journal une seule fois par ouverture de l'application */reportSet();pill('En attente d\'OBS','wait');msg('Connecté au PC. Ouvrez la source dans OBS.')};
   w.onclose=e=>{if(w!==ws)return;if(running){setAir(null);plog('ws-close',{code:e.code})}
-    if(e.code===4003&&running){$('go').click();msg('Code d\'appairage manquant ou incorrect. Saisissez celui '+(NETMODE()==='internet'?'du serveur Internet':'de la fenêtre TPR Live')+' (Réglages).');alertBox('Code d\'appairage incorrect.');openSet();return}
+    if(e.code===4003&&running){stopLive();   /* stopLive et non un clic sur le bouton : avec l'arrêt protégé (réglage par défaut), ce clic n'arrêtait rien et le téléphone restait bloqué, sans se reconnecter */
+      msg('Code d\'appairage manquant ou incorrect. Saisissez celui '+(NETMODE()==='internet'?'du serveur Internet':'de la fenêtre TPR Live')+' (Réglages).');alertBox('Code d\'appairage incorrect.');openSet();return}
     /* caméra déjà prise par un AUTRE téléphone : on n'écrase pas son direct, on attend un peu puis on abandonne */
-    if(e.code===4001&&running){if(++busy>8){$('go').click();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}
+    if(e.code===4001&&running){if(++busy>8){stopLive();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}
       pill('Caméra occupée…','wait');msg('Cette caméra est déjà utilisée par un autre téléphone. Nouvelle tentative…');setTimeout(connect,3000);return}
     /* relais Internet : le PC n'est pas relié (4010), ne répond pas (4011) ou le relais est plein (1013) → on réessaie calmement, sans harceler le relais */
     if((e.code===4010||e.code===4011||e.code===1013)&&running){pill('PC injoignable','wait');msg(e.code===1013?'Le relais Internet est occupé. Nouvelle tentative…':'Le PC de l\'église n\'est pas relié au relais Internet. Vérifiez que TPR Live est ouvert sur le PC et qu\'il a Internet. Nouvelle tentative…');setTimeout(connect,5000);return}
-    if(e.code===4000&&running){$('go').click();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}if(running){if(!ok&&++fails%3===0){if(NETMODE()==='local')discover();follow()}if(!pc||pc.connectionState!=='connected'){pill('Reconnexion…','wait');msg('Connexion au PC perdue. Nouvelle tentative…')}setTimeout(connect,1000)}};
+    if(e.code===4000&&running){stopLive();msg('Cette caméra est déjà utilisée par un autre téléphone. Choisissez un autre numéro dans les Réglages.');alertBox('Caméra '+$('cam').value+' déjà utilisée par un autre téléphone.');return}if(running){if(!ok&&++fails%3===0){if(NETMODE()==='local')discover();follow()}if(!pc||pc.connectionState!=='connected'){pill('Reconnexion…','wait');msg('Connexion au PC perdue. Nouvelle tentative…')}setTimeout(connect,1000)}};
   w.onmessage=async e=>{lastRx=Date.now();let m;try{m=JSON.parse(e.data)}catch{return}
     try{await onMsg(m)}catch{
       /* négociation vidéo en échec : on le dit et on recommence, au lieu de rester « connecté » sans image */
@@ -846,8 +852,10 @@ function stopLive(){
 $('go').onclick=async()=>{
   if(Date.now()-holdDone<800)return;   /* le doigt se lève après l'arrêt par maintien : ce « clic » ne doit pas relancer le direct */
   if(running){if(guardOn()){holdHint();return}stopLive();return}
+  if(starting)return;   /* la caméra met une à deux secondes à s'ouvrir : un second appui l'ouvrait deux fois, et l'une des deux ne s'éteignait plus */
   if(!ADDR()){msg(NETMODE()==='internet'?'Saisissez l\'adresse du serveur Internet dans les réglages.':'Saisissez l\'adresse du PC dans les réglages.');openSet();if(NETMODE()==='local')discover();return}
   if(!navigator.mediaDevices){msg('Caméra bloquée par le navigateur. Utilisez l\'application TPR Live (APK).');return}
+  starting=true;
   try{try{await document.documentElement.requestFullscreen();await screen.orientation.lock('landscape')}catch{}await cam();running=true;keepAlive(true);document.body.classList.add('run');showUI();goLabel();pill('Connexion…','wait');msg(NETMODE()==='internet'?'Connexion au serveur…':'Connexion au PC…');
     try{wl=await navigator.wakeLock.request('screen')}catch{}connect();applyRec()}
   catch(e){const n=e&&e.name;
@@ -855,8 +863,10 @@ $('go').onclick=async()=>{
       :n==='NotReadableError'||n==='AbortError'?'La caméra est utilisée par une autre application (Iriun, WhatsApp, Appareil photo…). Fermez-la, puis réessayez. ('+n+')'
       :n==='NotFoundError'||n==='OverconstrainedError'?'Aucune caméra utilisable trouvée sur ce téléphone. ('+n+')'
       :'La caméra ne démarre pas. ('+(n||'?')+')')}
+  finally{starting=false}
 };
-$('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(!stream)return;await cam();
+$('flip').onclick=async()=>{facing=facing==='user'?'environment':'user';if(!stream)return;
+  try{await cam()}catch(err){if(!(err&&err.obsolete))scheduleRecover(1500);return}
   if(pc)for(const x of pc.getSenders()){const t=(outS||stream).getTracks().find(t=>x.track&&t.kind===x.track.kind);if(t)await x.replaceTrack(t)}};
 $('mute').onclick=()=>setMuted(!muted);
 $('torch').onclick=()=>setTorch(!$('torch').classList.contains('on'));
@@ -1100,7 +1110,7 @@ $('qrok').onclick=()=>{const o=qrPending;qrClose();if(o)applyQR(o)};
 try{$('qrdlg').addEventListener('close',qrStop)}catch{}
 
 /* — 7) Enregistrement de secours dans le téléphone (nécessite la dernière version de l'application : le fichier est écrit par Android) — */
-const REC={mr:null,name:'',t0:0,bytes:0,q:Promise.resolve(),err:'',down:0,up:0,auto:false};
+const REC={mr:null,name:'',t0:0,bytes:0,q:Promise.resolve(),err:'',down:0,up:0,auto:false,cut:false};   /* cut : l'enregistrement s'est arrêté tout seul parce que la caméra a été coupée */
 const RECBR={480:1.5e6,720:3e6,1080:5e6};
 const recSupported=()=>typeof MediaRecorder!=='undefined';
 const recNative=()=>{try{return!!(window.TPRNative&&TPRNative.recAppend)}catch{return false}};
@@ -1125,11 +1135,15 @@ async function recStart(why){
       try{const t=await toB64(blob);if(TPRNative.recAppend(name,t)===false)throw new Error('write');REC.bytes+=blob.size}
       catch{REC.err='Écriture impossible (téléphone plein ?) : enregistrement arrêté.';plog('rec-fail',{why:'write'});recStop(true)}})};
   mr.onerror=()=>{REC.err='Erreur d\'enregistrement : arrêté.';plog('rec-fail',{why:'mr'});recStop(true)};
-  mr.onstop=()=>{REC.q.then(()=>{plog('rec-stop',{sec:Math.round((Date.now()-REC.t0)/1000),mb:Math.round(REC.bytes/1e6)});recFiles();recUI()})};
+  mr.onstop=()=>{if(REC.mr===mr){REC.mr=null;REC.cut=true}REC.q.then(()=>{plog('rec-stop',{sec:Math.round((Date.now()-REC.t0)/1000),mb:Math.round(REC.bytes/1e6)});recFiles();recUI()})};
   try{mr.start(2000)}catch(x){REC.mr=null;REC.err='L\'enregistrement ne démarre pas.';plog('rec-fail',{why:'start'});recUI();return false}
   plog('rec-start',{why:String(why||'').slice(0,20),mt:e});recUI();reportSetSoon();return true}
+/* La caméra vient d'être rouverte (qualité, caméra avant/arrière, reprise) : l'enregistreur est lié à l'ANCIENNE image, il ne recevait plus rien alors que « REC » restait affiché. On continue dans un nouveau fichier. */
+function recRenew(){
+  if(!REC.mr&&!REC.cut)return;
+  const a=REC.auto;recStop();REC.auto=a;recStart('camera')}
 function recStop(failed){
-  const mr=REC.mr;if(!mr)return;REC.mr=null;
+  REC.cut=false;const mr=REC.mr;if(!mr)return;REC.mr=null;
   try{if(mr.state!=='inactive')mr.stop()}catch{}
   recUI();reportSetSoon()}
 function recUI(){
@@ -1191,20 +1205,22 @@ async function applyPrio(){
   if(sd){const p=sd.getParameters();if(p.encodings&&p.encodings.length){const dg=PRIO_DEG[pr];if(dg)p.degradationPreference=dg;else delete p.degradationPreference;p.encodings[0].maxFramerate=fpsCap();await sd.setParameters(p).catch(()=>{})}}
   if(pr==='sharp'&&lvl>0)await setLevel(0)   /* mode netteté : on rend tout de suite la définition et le débit */
 }
+/* Remet le flash et le zoom après une réouverture de la caméra */
+async function keepView(tOn,z){
+  const vt=stream.getVideoTracks()[0],adv=[];
+  if(tOn&&capsCur.torch){adv.push({torch:true});$('torch').classList.add('on')}
+  if(capsCur.zoom&&z>capsCur.zoom.min&&z<=capsCur.zoom.max){adv.push({zoom:z});$('zoom').value=z;markPresets(z)}
+  if(adv.length)await vt.applyConstraints({advanced:advWith(...adv)}).catch(()=>{})}
 /* Rouvre la caméra (nouvelle définition) en gardant flash et zoom ; avec reneg, renégocie aussi la liaison (nouveau débit maximal / codec). */
 async function restartCam(reneg){
   for(let i=0;i<50&&recBusy;i++)await new Promise(r=>setTimeout(r,200));
   if(!running||recBusy)return;recBusy=true;
   const tOn=$('torch').classList.contains('on'),z=+$('zoom').value;
   try{
-    await cam();
-    const vt=stream.getVideoTracks()[0],adv=[];
-    if(tOn&&capsCur.torch){adv.push({torch:true});$('torch').classList.add('on')}
-    if(capsCur.zoom&&z>capsCur.zoom.min&&z<=capsCur.zoom.max){adv.push({zoom:z});$('zoom').value=z}
-    if(adv.length)await vt.applyConstraints({advanced:advWith(...adv)}).catch(()=>{});
+    await cam();await keepView(tOn,z);
     if(reneg){peakH=0;if(pc)await offer()}
     else if(pc)for(const sd of pc.getSenders()){const k=sd.track&&sd.track.kind,t=k==='video'?stream.getVideoTracks()[0]:k==='audio'?(outS||stream).getAudioTracks()[0]:null;if(t)await sd.replaceTrack(t)}
-  }catch{scheduleRecover(3000)}
+  }catch(err){if(!(err&&err.obsolete))scheduleRecover(3000)}
   finally{recBusy=false}
 }
 /* Les changements sont traités l'un après l'autre (jamais deux redémarrages de caméra en même temps). */
@@ -1335,7 +1351,7 @@ async function checkUpdate(manual){
     return{v:(j.tag_name||'').replace(/^v/,''),sha:m?m[1].toLowerCase():'',url:a&&a.browser_download_url}}catch{return{err:'injoignable (pas d\'Internet ?)'}}};
   try{
     /* 1) auprès du PC (fonctionne sans Internet : le PC se met à jour seul, puis fournit l'APK au téléphone) */
-    const base=NETMODE()==='internet'?'':$('addr').value.trim().replace(/^wss?:\/\//,'').replace(/\/ws$/,'');
+    const base=NETMODE()==='internet'?'':hostOf($('addr').value);
     let pc=null,pcErr='';
     if(!base)pcErr=NETMODE()==='internet'?'non consulté (mode Internet : la mise à jour passe par GitHub)':'adresse du PC non saisie';
     else{try{const r=await fetch('http://'+base+'/apk-version.json',{cache:'no-store'});if(!r.ok)throw 0;const j=await r.json();if(j&&j.version)pc=j;else pcErr='le PC ne propose aucune version'}catch{pcErr='le PC ne répond pas (ou n\'a pas de version de l\'application à proposer)'}}
@@ -1365,7 +1381,7 @@ window.onTprUpdateFailed=(t,kind)=>{
   const l=$('upd').querySelector('a');if(l)l.textContent='Échec de la mise à jour : toucher pour réessayer';
   clearFail();const f=document.createElement('div');f.className='uf';f.appendChild(document.createTextNode(t));
   if(kind==='signature'||kind==='conflict'){
-    const base=$('addr').value.trim().replace(/^wss?:\/\//,'').replace(/\/ws$/,'');
+    const base=hostOf($('addr').value);
     const p=document.createElement('div');p.style.marginTop='6px';p.append('Après la désinstallation, ouvrez dans Chrome : ');const c=document.createElement('code');c.textContent='http://'+(base||'adresse-du-PC:3000')+'/church-live.apk';p.appendChild(c);f.appendChild(p);
     const b=document.createElement('button');b.textContent='Désinstaller TPR Live maintenant';b.onclick=()=>{try{TPRNative.uninstallSelf()}catch{}};f.appendChild(b)}
   $('upd').appendChild(f);updSay(t)};

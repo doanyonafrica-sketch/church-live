@@ -7,6 +7,7 @@ const node=js=>({cmd:process.execPath,args:['-e',js]});
 (async()=>{
   assert.strictEqual(tunnel.URL_RE.exec('x https://abc-12.lhr.life tunneled')[1],'abc-12.lhr.life');
   assert(!tunnel.URL_RE.exec('https://evil.example/lhr.life')&&!tunnel.URL_RE.exec('https://x.lhr.life.evil.com/'),'adresses étrangères refusées');
+  assert.strictEqual(tunnel.URL_RE.exec('custom domains go to https://admin.localhost.run/ then https://abc-12.lhr.life')[1],'abc-12.lhr.life','l\'adresse d\'administration du message d\'accueil n\'est pas celle du tunnel');
   /* 1. cas normal puis arrêt */
   const ev=[];let t=tunnel.create({command:()=>node("console.error('** tunnel **');console.log('https://abc-12.lhr.life tunneled with tls termination');setInterval(()=>{},1000)"),log:(e,d)=>ev.push(d.state)});
   assert.strictEqual(t.status().state,'off');t.start(8080);assert.strictEqual(t.status().state,'starting');

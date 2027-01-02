@@ -59,6 +59,7 @@ Onglet **Caméras PTZ** dans la fenêtre du PC : image en direct, rotation (haut
 Onglet **Studio**, une fois connecté à OBS : la barre du bas ouvre des cartes à déplacer (Son, Titres, Santé, Enregistrer, Éléments, Raccourcis) ; **Ranger** les remet en place.
 - **Titres** : tapez un nom ou un verset (« Jean 3:16 », « 1 co 13 4-7 ») puis Entrée. La source « TPR Titre » est créée dans OBS, centrée en bas ; changez-y sa police et sa place si besoin, elles sont gardées. Le titre est retiré quand la scène en direct change, sauf si la case « Garder le titre » est cochée.
 - **Clavier** : 1 à 9 = scène en Aperçu, Espace ou Entrée = passer en direct, T = titre, M = son, Échap = fermer. Caméra PTZ ouverte : 1 à 9 = positions, Échap = STOP.
+- **Arrêter le streaming** : deux appuis (« Confirmer l'arrêt »), pour qu'un clic malheureux ne coupe pas la diffusion.
 - **Alertes** pendant la diffusion ou l'enregistrement : micro coupé, silence, image figée, disque presque plein. « Ignorer » fait taire une alerte jusqu'à ce que le problème cesse puis revienne.
 
 ## Sauvegarder les réglages
@@ -144,7 +145,7 @@ Pendant chaque direct, le PC tient un journal (connexions, coupures, reprises, m
 
 ## Limites connues
 - Windows uniquement pour le PC (pas de Mac) ; Android uniquement pour le téléphone (pas d'iPhone).
-- Réseau local ou partage USB uniquement : aucun serveur externe n'est configuré, donc pas de direct par la 4G.
+- Par défaut, réseau local ou partage USB. La 4G demande le mode Internet (facultatif, onglet Connexion) ; sans serveur TURN, certains réseaux mobiles restent bloqués.
 - La vidéo et le code d'appairage circulent en clair sur le réseau local (pas de HTTPS) : Wi-Fi de confiance seulement.
 
 ## Dernières améliorations (fluidité, son, interface)

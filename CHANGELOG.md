@@ -2,6 +2,25 @@
 
 Les numéros de version sont attribués automatiquement à chaque envoi sur `main` (voir « Publier une nouvelle version » dans le README) ; l'historique complet est dans les **Releases** GitHub. Ce fichier résume les changements par lot.
 
+## Audit complet : pannes corrigées (01/01/2027)
+
+Téléphone
+- **Code refusé ou caméra déjà prise** : le direct s'arrête vraiment et les réglages s'ouvrent. Avec « Terminer » protégé (réglage par défaut), le téléphone restait bloqué « en direct » sans jamais se reconnecter.
+- **Message du PC** : « Compris » arrive enfin au PC (une erreur du serveur le perdait à chaque fois).
+- **Enregistrement de secours** : il continue, dans un nouveau fichier, quand la caméra est rouverte (qualité, avant/arrière, reprise). Avant, « REC » restait affiché sans que l'image soit enregistrée.
+- **Reprise de la caméra** : le zoom et le flash sont remis. Un double appui sur « Démarrer » n'ouvre plus deux caméras, et la caméra ne reste plus allumée après l'arrêt.
+- **Micro refusé (Android 14 et plus)** : le service « Direct en cours » ne demande plus le micro, ce qui pouvait fermer l'application.
+
+PC
+- **Port 3000 déjà utilisé** : le message s'affiche. Avant, TPR Live tournait sans fenêtre ni explication.
+- **Tunnel Internet** : l'adresse et le QR code donnés sont ceux du tunnel, plus ceux de la box.
+- **« Ouvrir le rapport »** et **« Renommer » une position PTZ** marchent dans l'application Windows ; la corbeille d'une position est revenue sous sa position.
+- **« Arrêter le streaming »** demande une confirmation (deux appuis).
+- **Fenêtre PTZ flottante** : plus d'alertes en double ; fermer la fenêtre principale quitte bien TPR Live.
+- **Caméras PTZ** : quitter l'aperçu pendant la connexion ne laisse plus un ffmpeg ouvert sur la caméra ; changer l'adresse d'une caméra efface l'identité de l'ancienne.
+- **Notifications Windows** : TPR Live s'identifie comme son raccourci, ce que Windows demande pour les afficher (à vérifier sur le PC de l'église).
+- Test : `server/test/regressions.js`, et les tests du téléphone, du programme Windows, du tunnel et d'Android complétés.
+
 ## Installer l'application avec un QR code (01/01/2027)
 
 - Onglet Connexion, bouton « Installer sur un nouveau téléphone » : un QR code à viser avec l'appareil photo télécharge l'application depuis le PC (Wi-Fi, sans Internet) ou depuis GitHub.

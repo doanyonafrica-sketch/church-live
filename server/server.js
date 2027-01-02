@@ -91,6 +91,8 @@ function createServer(opts={}){
     /* Refuse les pages d'autres sites (détournement depuis un navigateur du PC) et le DNS rebinding */
     verifyClient:({req})=>{const local=isLocalAddr(req.socket.remoteAddress);
       return originOk(req.headers.origin,req.headers.host,local)&&(!local||hostOk(req.headers.host))}});
+  /* ws renvoie ici les erreurs du serveur HTTP (port déjà utilisé…). Sans écouteur, Node lève une exception AVANT que l'application Windows ne soit prévenue : ni fenêtre, ni message. */
+  wss.on('error',()=>{});
   const rooms=new Map();
   const live=w=>!!w&&w.readyState===1;
   /* Relais Internet (facultatif) : adresse, secret et « code Internet » enregistrés dans le dossier de données (lecture réservée au PC) */
@@ -523,7 +525,7 @@ function createServer(opts={}){
         return;
       }
       /* Battement de coeur applicatif : le client sait ainsi que la liaison vit (un Wi-Fi coupé sans fermeture propre ne se voit pas autrement) */
-      if(m.type==='ack'){if(role==='publisher'&&r.msg&&MSG.validId(m.id)&&r.msg.id===m.id&&!r.msg.ack){r.msg.ack=Date.now();jlog('msg-ack',{room,ms:r.msg.ack-r.msg.at})}return}
+      if(m.type==='ack'){const x=role==='publisher'&&rooms.get(room),g=x&&x.msg;if(g&&MSG.validId(m.id)&&g.id===m.id&&!g.ack){g.ack=Date.now();jlog('msg-ack',{room,ms:g.ack-g.at})}return}
       if(m.type==='ping'){send(ws,{type:'pong'});return}
       /* Réseaux Wi-Fi vus par le téléphone, en réponse à la recherche lancée depuis la fenêtre du PC */
       if(m.type==='wifilist'){if(role==='publisher')for(const job of scans)if(job.need.delete(ws)){

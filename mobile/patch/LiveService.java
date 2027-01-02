@@ -7,6 +7,7 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -49,7 +50,13 @@ public class LiveService extends Service {
             }
             Notification n = b.build();
             if (Build.VERSION.SDK_INT >= 30) {
-                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+                /* Micro refusé par l'utilisateur : Android 14 et plus refuse alors le type « micro », et un service qui ne passe pas au premier plan
+                   fait planter toute l'application. Le direct part en image seule : on ne demande que le type « caméra ». */
+                int type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) {
+                    type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+                }
+                startForeground(NOTIF_ID, n, type);
             } else {
                 startForeground(NOTIF_ID, n);
             }

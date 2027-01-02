@@ -171,9 +171,12 @@ function paintScenes(){
   mirror();
   syncPtz();
 }
+/* Arrêter la diffusion demande deux appuis (le second entre 0,4 et 4 s après) : un clic malheureux, ou un double clic, coupait le direct de tous les spectateurs */
+let stopArm=0;const stopArmed=()=>Date.now()-stopArm<4000;
 function paintStream(){
   stOnair.hidden=!streaming;
-  label(stStream,streaming?'stop':'play',streaming?'Arrêter le streaming':'Commencer le streaming');
+  if(!streaming)stopArm=0;
+  label(stStream,streaming?'stop':'play',!streaming?'Commencer le streaming':stopArmed()?'Confirmer l\'arrêt':'Arrêter le streaming');
   stStream.className='btn'+(streaming?' streaming':'');
 }
 
@@ -322,7 +325,10 @@ tbar.addEventListener('change',()=>{
 });
 
 stStream.onclick=async()=>{
-  setErr('');stStream.disabled=true;
+  setErr('');
+  if(streaming){const since=Date.now()-stopArm;if(since<400)return;
+    if(since>=4000){stopArm=Date.now();paintStream();setTimeout(paintStream,4050);return}}
+  stopArm=0;stStream.disabled=true;
   try{await req(streaming?'StopStream':'StartStream')}catch(e){setErr(e.message)}
   stStream.disabled=false;
 };

@@ -5,6 +5,7 @@ const html=fs.readFileSync(path.join(__dirname,'../public/phone.html'),'utf8'),m
 const a=html.indexOf('let tick=0,dev={},updShown=false,updBusy=false;'),b=html.indexOf("checkUpdate();$('addr').addEventListener('change'");
 assert(a>0&&b>a,'repères du code de mise à jour introuvables');
 const code=html.slice(a,b);
+const HOSTOF=/const hostOf=[^\n]*\n/.exec(fs.readFileSync(path.join(__dirname,'../public/phone.html'),'utf8'))[0];   /* adresse du PC sans schéma ni chemin (vraie fonction de la page) */
 const SHA1='a'.repeat(64),SHA2='b'.repeat(64);
 
 function make({version,pc,gh,addr='192.168.1.10:3000',native=true,mode='local'}){
@@ -22,7 +23,7 @@ function make({version,pc,gh,addr='192.168.1.10:3000',native=true,mode='local'})
       if(u.includes('apk-version.json')){if(!pc)throw new Error('réseau');return{ok:true,json:async()=>pc}}
       if(u.includes('api.github.com')){if(!gh)throw new Error('pas d\'Internet');if(gh.status)return{ok:false,status:gh.status};return{ok:true,json:async()=>({tag_name:'v'+gh.v,body:gh.sha?'sha256: '+gh.sha:'',assets:gh.url===false?[]:[{name:'church-live.apk',browser_download_url:'https://github.com/x/church-live.apk'}]})}}
       throw new Error('url inattendue '+u)}};
-  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(code,ctx);
+  ctx.window=ctx;vm.createContext(ctx);vm.runInContext(HOSTOF+code,ctx);
   return {ctx,els,log,msgs,installs,fetched,link:()=>{const u=mk('upd');return u.children.find(c=>c.tag==='a')||null}};
 }
 const txt=n=>(n.textContent||'')+' '+(n.children||[]).map(txt).join(' ');

@@ -23,6 +23,7 @@ assert.doesNotThrow(()=>run(()=>({TPRNative:{keepAlive(){throw new Error('refus 
 assert(/class LiveService extends Service/.test(svc)&&/package africa\.doanyon\.churchlive;/.test(svc));
 assert(/try\s*\{[\s\S]*startForeground[\s\S]*\}\s*catch\s*\(Throwable[\s\S]*stopSelf\(\)/.test(svc),'échec de startForeground : le service s\'arrête sans planter');
 assert(/FOREGROUND_SERVICE_TYPE_CAMERA\s*\|\s*ServiceInfo\.FOREGROUND_SERVICE_TYPE_MICROPHONE/.test(svc),'types caméra + micro');
+assert(/checkSelfPermission\("android\.permission\.RECORD_AUDIO"\)[\s\S]*type = ServiceInfo\.FOREGROUND_SERVICE_TYPE_CAMERA;[\s\S]*startForeground\(NOTIF_ID, n, type\)/.test(svc),'micro refusé : type « caméra » seul (sinon Android 14 ferme l\'application)');
 assert(/stopService\(new Intent\(this, LiveService\.class\)\)/.test(main),'MainActivity arrête le service en se fermant');
 
 /* 3) workflow : le service et ses permissions sont ajoutés au manifeste, l'APK est de type release, signé, et contrôlé */

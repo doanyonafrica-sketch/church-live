@@ -99,7 +99,7 @@ code.i{font:13px Consolas,monospace;background:var(--bg);padding:1px 6px;border-
 .pre .live{position:absolute;bottom:4px;right:4px;height:18px;padding:0 6px;border-radius:6px;background:var(--live);color:#fff;font:700 10.5px/18px system-ui,sans-serif;letter-spacing:.05em}
 .pre .em{display:flex}.pre .em button{flex:1;background:var(--surf2);color:var(--mute);border:1px solid var(--line);border-left-width:0;padding:5px 0;font-size:14px}
 .pre .em button:first-child{border-left-width:1px;border-radius:8px 0 0 8px}.pre .em button:last-child{border-radius:0 8px 8px 0}
-.pre .em button:hover:not(:disabled){color:var(--text)}.pre .em button:disabled{opacity:.35}.pre .em .x:hover:not(:disabled){color:var(--live)}
+.pre .em button:hover:not(:disabled){color:var(--text)}.pre .em button:disabled{opacity:.35}.pre .em .rm:hover:not(:disabled){color:var(--live)}
 .cm-save{display:flex;gap:8px;margin-top:10px}
 .joy{position:relative;flex:1 1 0;min-width:0;max-width:220px;aspect-ratio:1/1;margin:0;border-radius:50%;background:radial-gradient(circle at 50% 50%,var(--surf2) 0,var(--bg) 100%);border:1px solid var(--line);touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
 .joy.on{border-color:var(--warn);cursor:grabbing}.joy.off{opacity:.5;pointer-events:none}
@@ -650,7 +650,7 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
 <li><b>Téléphone :</b> l'application affiche en direct la cause (processeur, réseau ou lumière). Suivez le conseil affiché en haut de l'écran.</li>
 <li><b>Réseau :</b> utilisez le Wi-Fi 5 GHz près du routeur, ou le partage de connexion USB. Le PC de préférence en câble.</li>
 <li><b>OBS :</b> réglez les images par seconde sur 30 (Paramètres, Vidéo) et activez l'accélération matérielle (Paramètres, Avancé).</li>
-<li><b>Tampon :</b> ajoutez <code class="i">?delay=300</code> à l'adresse OBS pour une image plus fluide (un peu plus de latence), ou <code class="i">?delay=100</code> pour plus de réactivité. Par défaut : 180 ms.</li>
+<li><b>Tampon :</b> ajoutez <code class="i">?delay=300</code> à l'adresse OBS pour une image plus fluide (un peu plus de latence), ou <code class="i">?delay=100</code> pour plus de réactivité. Par défaut : 250 ms.</li>
 <li><b>Mesures côté OBS :</b> ajoutez <code class="i">?debug=1</code> à l'adresse pour afficher ce qu'OBS reçoit.</li></ul></details>
 
 </div>
@@ -789,6 +789,8 @@ body:has(#studio:not([hidden])) .tabs{margin:0 0 12px}
     <div class="acts"><button type="button" class="btn dng l" id="f-del" hidden>Supprimer</button><button type="button" class="btn sec2" id="f-test">Tester la connexion</button><button type="button" class="btn sec2" id="f-cancel">Annuler</button><button type="submit" class="btn" id="f-ok">Enregistrer</button></div>
   </form></dialog>
 </section>
+<!-- hors des onglets : le panneau des positions passe aussi dans l'onglet Studio, une boîte placée dans un onglet caché ne s'afficherait pas -->
+<dialog id="askdlg" aria-labelledby="askt"><form method="dialog" id="askf" autocomplete="off"><h2 id="askt"></h2><div class="fld"><input type="text" id="askv" maxlength="40" aria-labelledby="askt"></div><div class="acts"><button type="button" class="btn sec2" id="askno">Annuler</button><button type="submit" class="btn">Enregistrer</button></div></form></dialog>
 
 <script src="/vendor/qrcode.js"></script>
 <script>
@@ -987,7 +989,8 @@ function beep(crit){if(!SND)return;try{AC=AC||new(window.AudioContext||window.we
   const n=crit?3:1,f=crit?988:784;for(let k=0;k<n;k++){const t=AC.currentTime+k*.32,o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f;
     g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.35,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.26);o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+.28)}}catch{}}
 let flashAt=0;
-function notify(title,body,tag,crit){if(!NOTIF)return false;beep(crit);
+const DOCKWIN=document.documentElement.classList.contains('dock');   /* fenêtre PTZ flottante : la fenêtre principale alerte déjà, sinon chaque bip et chaque notification partent deux fois */
+function notify(title,body,tag,crit){if(!NOTIF||DOCKWIN)return false;beep(crit);
   if(crit&&Date.now()-flashAt>5000){flashAt=Date.now();try{fetch('/api/flash',{method:'POST'}).catch(()=>{})}catch{}}   /* l'icône clignote dans la barre des tâches tant que la fenêtre n'est pas ouverte */
   try{if(window.Notification&&Notification.permission==='granted'){new Notification(title,{body,tag:tag||title,silent:true});return true}}catch{}return false}
 const W={},BAT={},WAS={},HADV={},AUTO={},SESS={on:false,t0:0,gap:0,drops:0,was:new Set(),gone:new Set(),bat:{}};
@@ -1241,6 +1244,10 @@ function hubSummary(j){
         act:tun?'tunnel':'upnp',label:tun?'Utiliser le tunnel gratuit':'Réessayer',ready:false}}
     return{lvl:'work',t:'Mise en route…',d:'Recherche de la box (jusqu\'à 30 secondes).',act:null,ready:false}}
   return{lvl:'warn',t:'Redirection automatique coupée',d:'Redirigez le port '+own+' (TCP) vers ce PC dans la box'+(u.available===false?'.':', ou réactivez la redirection automatique.'),act:u.available===false?null:'upnp',label:'Réactiver la redirection automatique',ready:false}}
+/* Adresse à saisir sur les téléphones */
+function hubAddr(j,ip){const own=j.own||0,t=j.tunnel||{};
+  if(!own)return(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'');
+  return t.enabled&&t.state==='up'&&t.host?t.host:(ip||'(adresse publique en recherche…)')+':'+own}
 let HS=null;
 function hubPaint(j){
   const s=HS=hubSummary(j),b=$('hsum'),m=$('hmain');
@@ -1267,11 +1274,11 @@ function hubShow(j){
     $('tunst').textContent=tn.state==='up'?'Tunnel actif, adresse à saisir sur les téléphones : '+tn.host+(tn.changes?' (ATTENTION : l\'adresse a changé, ressaisissez-la sur les téléphones).':' (cette adresse change si le tunnel redémarre).')+' Service gratuit sans garantie ; la vidéo reste en chemin direct, sans relais TURN.'
       :tn.state==='error'?tn.error:'Ouverture du tunnel…';
     $('tunst').className='hint '+(tn.state==='up'?'ok':tn.state==='error'?'err':'');
-    if(tn.state==='up')$('hadr').textContent=tn.host;
     if(!tn.enabled&&u.enabled&&(u.state==='cgnat'||u.state==='error'))$('upnpst').textContent+=' Essayez le tunnel gratuit ci-dessous.'}
-  $('hcode').textContent=j.code||'';hubPaint(j);try{qrCard()}catch{}
-  if(own){if(!hubIp)hubIpLoad();$('ownport').textContent=own;$('hadr').textContent=(hubIp||'(adresse publique en recherche…)')+':'+own}
-  else $('hadr').textContent=(j.url||'').replace(/^wss?:\/\//,'').replace(/\/+$/,'')}
+  /* L'adresse d'abord, le QR code ensuite (il la reprend). Tunnel ouvert : c'est son adresse à lui, jamais celle de la box (injoignable, c'est pour cela qu'on a pris le tunnel). */
+  if(own){if(!hubIp)hubIpLoad();$('ownport').textContent=own}
+  $('hadr').textContent=hubAddr(j,hubIp);
+  $('hcode').textContent=j.code||'';hubPaint(j);try{qrCard()}catch{}}
 async function hubLoad(){try{hubShow(await hubCall('GET'))}catch{}}
 /* le bouton principal : une seule action à la fois, selon l'état */
 $('hmain').onclick=async()=>{const a=HS&&HS.act;if(!a)return;const b=$('hmain');b.disabled=true;

@@ -99,5 +99,11 @@ module.exports={autoUpdater:u};`);
   T.fwin.emit('closed');fl=await get(port,'/api/float');assert.strictEqual(fl.on,false,'croix : la fenêtre est fermée, le bouton le sait');
   fl=await post(port,'/api/float',{on:true});assert.strictEqual(fl.on,true,'réouverture possible');
   fl=await post(port,'/api/float',{on:false});assert.strictEqual(fl.on,false,'le bouton la ferme');
+  /* « Ouvrir le rapport » : seule nouvelle fenêtre permise (avant, toutes étaient refusées et le bouton ne faisait rien) */
+  {let h=null;const wc={setWindowOpenHandler(f){h=f},on(){}};app.emit('web-contents-created',{},wc);const o=u=>h({url:u}).action;
+    assert.strictEqual(o('http://localhost:'+port+'/rapport.html'),'allow','le rapport s\'ouvre');
+    for(const u of['https://exemple.org/rapport.html','http://localhost:'+port+'/control.html','http://localhost:1/rapport.html','file:///rapport.html','','javascript:1'])assert.strictEqual(o(u),'deny','refusé : '+u)}
+  /* fermer la fenêtre principale quitte le programme, même si la fenêtre PTZ flottante est ouverte (sinon : plus aucun moyen de retrouver la fenêtre principale) */
+  await post(port,'/api/float',{on:true});const qn=T.quit;T.win.emit('closed');assert.strictEqual(T.quit,qn+1,'le programme se ferme avec sa fenêtre principale');
   console.log('OK programme Windows (fermeture, anti-veille, mises à jour, journal, chiffrement, alertes jamais ralenties, rechargement après plantage, fenêtre PTZ flottante)');process.exit(0);
 })().catch(e=>{console.error(e);process.exit(1)});

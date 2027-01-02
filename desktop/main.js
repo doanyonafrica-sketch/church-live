@@ -1,6 +1,8 @@
 const {app,BrowserWindow,dialog,Menu,powerSaveBlocker,safeStorage,session,desktopCapturer}=require('electron');
 const fs=require('fs'),path=require('path'),{execFile}=require('child_process');
 const {createServer,loadPin}=require('./server/server');
+/* Windows n'affiche les notifications d'un programme que si son identifiant est celui de son raccourci (appId de package.json, posé par l'installeur) */
+try{if(process.platform==='win32')app.setAppUserModelId('africa.doanyon.churchlive.desktop')}catch{}
 let srv,win=null,fwin=null,forceQuit=false;
 const PORT=+process.env.TPR_PORT||3000;   /* la règle du pare-feu et les adresses affichées supposent 3000 : ne changer que pour les tests */
 const stopServer=()=>{try{srv&&srv.shutdown&&srv.shutdown()}catch{}};
@@ -180,7 +182,8 @@ function start(){
       }
     });
     win.on('focus',()=>{try{win.flashFrame&&win.flashFrame(false)}catch{}});   /* l'alerte a été vue : la barre des tâches arrête de clignoter */
-    win.on('closed',()=>{win=null});
+    /* Fermer la fenêtre principale quitte TPR Live (c'est ce qu'annonce la question ci-dessus). Sans cela, la fenêtre PTZ flottante gardait le programme ouvert, sans aucun moyen de retrouver la fenêtre principale. */
+    win.on('closed',()=>{win=null;app.quit()});
     if(app.isPackaged){try{updates()}catch(e){log('Mises à jour indisponibles : '+e.message)}firewall()}
   });
 }
@@ -188,9 +191,10 @@ function start(){
 /* Une seule copie de TPR Live à la fois : relancer le programme ramène simplement la fenêtre au premier plan */
 if(!app.requestSingleInstanceLock()){app.quit()}
 else{
-  /* Les fenêtres de TPR Live n'affichent que les pages de ce PC : aucune nouvelle fenêtre, aucune navigation ailleurs */
+  /* Les fenêtres de TPR Live n'affichent que les pages de ce PC : aucune navigation ailleurs, et une seule nouvelle fenêtre possible, le rapport du direct (bouton « Ouvrir le rapport ») */
+  const reportUrl=u=>{try{const x=new URL(u);return x.origin==='http://localhost:'+PORT&&x.pathname==='/rapport.html'}catch{return false}};
   app.on('web-contents-created',(e,wc)=>{
-    try{wc.setWindowOpenHandler(()=>({action:'deny'}));
+    try{wc.setWindowOpenHandler(({url})=>reportUrl(url)?{action:'allow',overrideBrowserWindowOptions:{width:900,height:760,backgroundColor:'#0e2a2d',autoHideMenuBar:true,title:'TPR Live - Rapport du direct',icon:path.join(__dirname,'build','icon.png')}}:{action:'deny'});
       wc.on('will-navigate',(ev,url)=>{let h='';try{h=new URL(url).host}catch{}if(h!=='localhost:'+PORT)ev.preventDefault()})}catch(er){log('Protection des fenêtres : '+er.message)}});
   app.on('second-instance',()=>{if(win){if(win.isMinimized())win.restore();win.focus()}});
   app.whenReady().then(start);

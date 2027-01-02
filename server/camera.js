@@ -308,7 +308,7 @@ function mount(app,express,opts={}){
     const c={id:crypto.randomBytes(5).toString('hex'),...f.v};db.add(c);changed();ok(r,{camera:pub(c)})}));
   app.put(A+'/:id',J,wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;const b=q.body||{};
     const f=fields({...c,...b,pass:b.pass===undefined||b.pass===''?c.pass:b.pass});if(f.error)return bad(r,400,f.error);
-    const oh=c.host;Object.assign(c,f.v);if(c.host!==oh){c.mac='';c.uuid='';c.noTimeout=false}db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
+    const oh=c.host;Object.assign(c,f.v);if(c.host!==oh){c.mac='';c.uuid='';c.hw='';delete c.dhcp;c.noTimeout=false}db.save();sessions.delete(c.id);autos.delete(c.id);streams.kill(c.id);changed();ok(r,{camera:pub(c)})}));
   app.delete(A+'/:id',wrap(async(q,r)=>{const c=cam(q,r);if(!c)return;stopTour(c.id);streams.kill(c.id);sessions.delete(c.id);autos.delete(c.id);good.delete(c.id);thumbDelAll(c.id);db.del(c.id);changed();ok(r)}));
 
   /* Détection : essaie les ports ONVIF usuels puis renvoie ce que la caméra sait faire. */
@@ -422,6 +422,7 @@ function mount(app,express,opts={}){
     let url;
     try{const f=await feed(c);url=f.sub||f.main}catch(e){return bad(r,e.auth?401:502,e.message)}
     if(!url)return bad(r,502,'Adresse du flux vidéo introuvable : saisissez l\'adresse RTSP dans les réglages de la caméra.');
+    if(r.destroyed)return;   /* aperçu quitté pendant que la caméra répondait : sans cela, ffmpeg démarrait pour personne et gardait la caméra occupée sans fin */
     url=withAuth(url,c.user,c.pass);
     r.writeHead(200,{'Content-Type':'multipart/x-mixed-replace;boundary=frame','Cache-Control':'no-store','Connection':'close'});
     const lo=localOk(c.id);streams.add(c.id,lo||url,r);

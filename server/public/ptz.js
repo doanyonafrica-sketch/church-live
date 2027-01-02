@@ -9,6 +9,11 @@ async function api(method,url,body){
 const ic=n=>{const sp=document.createElement('span');sp.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-'+n+'"/></svg>';return sp.firstChild};
 const lab=(b,n,x)=>{b.textContent='';b.append(ic(n),x)};
 const el=(t,p,txt)=>{const e=document.createElement(t);if(p)Object.assign(e,p);if(txt!=null)e.textContent=txt;return e};
+/* Petite question écrite. prompt() n'existe pas dans l'application Windows (Electron) : « Renommer » n'y faisait rien. Réponse vide ou « Annuler » = '' */
+function ask(title,value){return new Promise(done=>{const d=$('askdlg'),i=$('askv');let out='';
+  $('askt').textContent=title;i.value=value||'';
+  $('askf').onsubmit=e=>{e.preventDefault();out=i.value.trim();d.close()};$('askno').onclick=()=>d.close();d.onclose=()=>done(out);
+  d.showModal();i.focus();i.select()})}
 const badge=(t,c)=>{const b=$('cm-st');b.textContent=t;b.className='badge '+(c||'')};
 
 const DOCK=document.documentElement.classList.contains('dock');   /* fenêtre flottante : le panneau Orientation seul, sans image (pas de second flux vers la caméra) */
@@ -41,7 +46,7 @@ async function load(){
 function select(id){
   const c=cams.find(x=>x.id===id);if(!c)return;
   const same=cur&&cur.id===id;cur=c;store.set('ptz-cam',id);if(typeof airApply==='function')airApply();
-  for(const b of $('cm-list').children)b.setAttribute('aria-pressed',b.textContent===c.name);
+  for(const b of $('cm-list').children)b.setAttribute('aria-pressed',b.dataset.id===id);
   halt();if(!same||!active){start()}
   loadInfo();loadPresets();
 }
@@ -268,7 +273,7 @@ window.addEventListener('blur',halt);
 const pressed=new Set(),KEYS={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r','+':'z','=':'z','-':'w','_':'w'};
 const keyVec=()=>{kx=(pressed.has('r')?1:0)-(pressed.has('l')?1:0);ky=(pressed.has('u')?1:0)-(pressed.has('d')?1:0);kz=(pressed.has('z')?1:0)-(pressed.has('w')?1:0);apply()};
 document.addEventListener('keydown',e=>{
-  if(!live()||$('cm-form').open||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(!live()||$('cm-form').open||$('askdlg').open||e.ctrlKey||e.metaKey||e.altKey)return;
   const a=document.activeElement;if(a&&(/^(TEXTAREA|SELECT)$/.test(a.tagName)||(a.tagName==='INPUT'&&/^(text|password|number|search|range)$/.test(a.type))))return;
   if(e.key==='Escape'){e.preventDefault();$('cm-stop').click();return}   /* STOP, même en mode direct */
   if(/^[1-9]$/.test(e.key)){e.preventDefault();if(!e.repeat)gotoPreset(PRES[+e.key-1]);return}
@@ -346,10 +351,10 @@ function drawPresets(){
       const em=el('div',{className:'em'});
       const mk=(t,title,fn,dis)=>{const b=el('button',{type:'button',title,'aria-label':title});b.append(t);b.disabled=!!dis||locked;b.onclick=fn;return b};
       const swap=d=>{const a=PRES.map(x=>x.token);[a[i],a[i+d]]=[a[i+d],a[i]];act({action:'order',tokens:a})};
-      em.append(mk(ic('edit'),'Renommer',()=>{const n=prompt('Nouveau nom de la position',p.name);if(n&&n.trim())act({action:'rename',token:p.token,name:n.trim()})}),
+      em.append(mk(ic('edit'),'Renommer',async()=>{const id=cur.id,n=await ask('Nouveau nom de la position',p.name);if(n&&n!==p.name&&cur&&cur.id===id)act({action:'rename',token:p.token,name:n})}),
         mk(ic('up'),'Monter',()=>swap(-1),i===0),mk(ic('down'),'Descendre',()=>swap(1),i===PRES.length-1),
         mk(ic('cam'),'Mettre à jour avec le cadrage actuel (position, photo, réglages)',()=>{if(confirm('Remplacer la position « '+p.name+' » par le cadrage actuel de la caméra ?'))resave(p)}),
-        Object.assign(mk(ic('trash'),'Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'x'}));
+        Object.assign(mk(ic('trash'),'Supprimer cette position',()=>{if(confirm('Supprimer la position « '+p.name+' » ?'))act({action:'remove',token:p.token})}),{className:'rm'}));
       w.append(em)}
     box.append(w)});
   paintActive()

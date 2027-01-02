@@ -4,7 +4,8 @@
    Seules les adresses du service attendu sont acceptées. Relancé tout seul (attente croissante) s'il s'arrête. */
 'use strict';
 const {spawn}=require('child_process');
-const URL_RE=/https:\/\/([a-z0-9][a-z0-9-]*\.(?:lhr\.life|localhost\.run))(?![\w.-])/i;
+/* « admin.localhost.run » est dans le message d'accueil du service : ce n'est pas l'adresse du tunnel */
+const URL_RE=/https:\/\/(?!(?:admin|www|docs)\.)([a-z0-9][a-z0-9-]*\.(?:lhr\.life|localhost\.run))(?![\w.-])/i;
 const cmdFor=port=>({cmd:'ssh',args:['-T','-o','BatchMode=yes','-o','StrictHostKeyChecking=accept-new','-o','ServerAliveInterval=30','-o','ServerAliveCountMax=3','-o','ExitOnForwardFailure=yes','-R','80:127.0.0.1:'+port,'nokey@localhost.run']});
 function create(o={}){
   const log=o.log||(()=>{}),retryBase=o.retryMs||15000;

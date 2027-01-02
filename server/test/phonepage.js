@@ -495,5 +495,37 @@ const rep=(n,v)=>Array(n).fill(v);
     assert(Math.abs(rf(0,9.8,0))<.01&&Math.abs(rf(9.8,0,90))<.01,'téléphone droit : 0°');assert(Math.abs(rf(1.7,9.65,0)+10)<.2,'penché de 10° : '+rf(1.7,9.65,0));
   }
 
+  /* 35) code refusé ou caméra prise : le direct s'arrête VRAIMENT, même avec l'arrêt protégé (réglage par défaut). Avant, le téléphone restait bloqué « en direct », sans se reconnecter. */
+  for(const code of[4003,4000]){b=load();await b.start();await b.connect();assert.strictEqual(b.ev('guardOn()'),true);b.sock().drop(code);await tick();
+    assert.strictEqual(b.ev('running'),false,'fermeture '+code+' : direct arrêté');assert(b.streams.every(s=>s.getVideoTracks()[0].readyState==='ended'),'caméra éteinte')}
+  b=load();await b.start();for(let i=0;i<9;i++){b.sock().drop(4001);const t=b.timers.filter(x=>x.ms===3000).pop();if(b.ev('running'))t.f()}
+  assert.strictEqual(b.ev('running'),false,'caméra occupée trop longtemps : on abandonne');
+
+  /* 36) deux appuis rapides sur « Démarrer » (la caméra met une ou deux secondes à s'ouvrir) : une seule caméra, une seule liaison */
+  b=load();b.$('addr').value='192.168.1.10:3000';await Promise.all([b.$('go').onclick(),b.$('go').onclick()]);await tick();
+  assert.strictEqual(b.gum,1,'caméra ouverte une seule fois');assert.strictEqual(b.sockets.length,1,'une seule connexion au PC');
+
+  /* 37) direct terminé pendant que la caméra se rouvre : elle s'éteint dès qu'elle répond */
+  {b=load();await b.start();await b.connect();const md=b.ctx.navigator.mediaDevices,real=md.getUserMedia;let go;md.getUserMedia=()=>new Promise(r=>{go=async()=>r(await real())});
+    const p=b.ev('recoverCam()');await tick();b.ev('stopLive()');await go();await p;await tick();
+    assert(b.streams.every(s=>s.getTracks().every(t=>t.kind!=='video'||t.readyState==='ended')),'aucune caméra ne reste allumée après l\'arrêt');assert.strictEqual(b.ev('stream'),null)}
+
+  /* 38) reprise de la caméra : le zoom et le flash sont remis (le cadrage ne saute pas à l'antenne) */
+  b=load();await b.start();await b.connect();b.ev('setZoom(2.5)');await b.ev('setTorch(true)');{const n=b.cons.length;await b.ev('recoverCam()');await tick();
+    assert(b.cons.slice(n).some(c=>{const t=JSON.stringify(c);return t.includes('"zoom":2.5')&&t.includes('"torch":true')}),'zoom et flash redemandés');assert.strictEqual(+b.$('zoom').value,2.5)}
+
+  /* 39) enregistrement de secours : il continue, dans un nouveau fichier, quand la caméra est rouverte (avant : « REC » affiché, mais plus rien d'enregistré) */
+  {const recs=[];class MR{constructor(s){this.s=s;this.state='inactive';recs.push(this)}start(){this.state='recording'}stop(){this.state='inactive';this.onstop&&this.onstop()}static isTypeSupported(){return true}}
+    const native=()=>({recAppend:()=>true,recFree:()=>5e9,recList:()=>'[]',status:()=>'{}'});
+    b=load({ls:{rec:'on'},extra:{MediaRecorder:MR},native});await b.start();await b.connect();assert.strictEqual(recs.length,1,'enregistrement démarré avec le direct');
+    await b.ev('recoverCam()');await tick();assert.strictEqual(recs.length,2,'nouvel enregistreur sur la nouvelle image');assert.deepStrictEqual(recs.map(r=>r.state),['inactive','recording']);
+    recs[1].stop();assert.strictEqual(b.ev('REC.mr'),null,'arrêté tout seul (caméra coupée) : plus affiché comme actif');
+    await b.ev('recoverCam()');await tick();assert.strictEqual(recs.length,3,'il repart avec la caméra');
+    b.ev('recStop()');await b.ev('recoverCam()');await tick();assert.strictEqual(recs.length,3,'arrêté exprès : il ne repart pas')}
+
+  /* 40) adresse du PC écrite avec http:// (acceptée pour le direct) : la recherche de mise à jour la comprend aussi */
+  {const asked=[];b=load({ls:{addr:'http://192.168.1.10:3000/'},extra:{fetch:async u=>{asked.push(u);throw new Error('x')}},script:script.replace("const VERSION='dev'","const VERSION='1.0.0'")});await tick();
+    assert(asked.includes('http://192.168.1.10:3000/apk-version.json'),'adresse demandée : '+asked)}
+
   console.log('OK page téléphone complète (suivi du PC si son adresse change, départ doux, paliers, Internet/TURN, économie, reprise, réglages hérités, plus d image, 2,4 GHz, caméra muette, écran sombre, annonce du modèle et de la version)');
 })().catch(e=>{console.error(e);process.exit(1)});
